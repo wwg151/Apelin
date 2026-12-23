@@ -177,7 +177,7 @@ struct EnvironmentAndContextTests {
             try await session.prompt(prompt, messageID: UUID()); await session.waitForIdle()
         }
         let loggedTexts = try await session.log.records(afterSeq: 0).compactMap {
-            if case let .userMessage(_, t, _) = $0.event {
+            if case let .userMessage(_, t, _, _) = $0.event {
                 t
             } else {
                 nil

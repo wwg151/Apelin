@@ -37,6 +37,20 @@ func approvalLedgerAndRelayChecks() async throws {
             await (try? AgentApprovals.authorize(AgentRunCodeRequest(sessionID: e.sessionID, spec: spec, workingDirectory: dir, approval: approval), entry: e, registry: env.registry, ledger: env.ledger, installRoot: "/")) != nil
         }
 
+        let q = await env.session("agent-question")
+        await env.ask(q, "choice", tool: AgentToolName.questionAsk.rawValue, detail: .object(["question": .object([:])]))
+        await env.ask(q, "run", tool: "shell_run", detail: makeCmd)
+        let answer = AgentQuestionAnswer(selected: ["A"])
+        func reply(_ id: String, scope: ApprovalScope) async throws -> Bool {
+            let request = AgentApproveRequest(sessionID: q.sessionID, approvalID: id, decision: .approve, scope: scope, answer: answer)
+            return try await AgentApprovals.relay(request, registry: env.registry, ledger: env.ledger, forward: { true }, accepted: { $0 })
+        }
+        await expectErrorAsync("no question session grant", code: .badRequest) { _ = try await reply("choice", scope: .session) }
+        await expectErrorAsync("no answer on an operation", code: .badRequest) { _ = try await reply("run", scope: .once) }
+        let forwarded = try await reply("choice", scope: .once)
+        let current = await AgentSessionTable.shared.entry(q.sessionID)
+        check(forwarded && current != nil && current?.approvals["choice"] == nil, "an answer is forwarded without granting permission")
+
         let long = await env.session("agent-long")
         for i in 0 ..< 1200 {
             await env.registry.append(long.task.taskID, kind: "text", payload: .object(["text": .string("\(i)")]))

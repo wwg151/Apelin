@@ -18,6 +18,9 @@ try managedPackagesAndDebChecks()
 try await installBridgeAndConflictsChecks()
 try await toolchainPruneChecks()
 try await installServiceDiagnosisChecks()
+try qqBotChecks()
+try await qqPushChecks()
+try await qqImageChecks()
 try peerAuthenticatorChecks()
 
 if let harness = ProcessInfo.processInfo.environment["APELIN_ENVIRONMENT_HARNESS"], !harness.isEmpty {

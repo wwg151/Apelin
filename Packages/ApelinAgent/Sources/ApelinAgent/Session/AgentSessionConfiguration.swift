@@ -25,6 +25,8 @@ struct AgentSessionConfiguration: Sendable {
     var systemState: SystemStateSource = .device
     var network: NetworkPath = .system
     var hostRestarted = false
+    /// What opened the conversation besides the app or an agent: `wechat` or `qq`.
+    var origin: String?
     var toolExtensionPolicy = ToolManifestPolicy()
 }
 

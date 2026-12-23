@@ -12,7 +12,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case logStream, crashList, crashOpen, crashSymbolicate
     case confirmLoaded, confirmLoadedAttach, confirmLoadedCancel, captureScreen, readUITree, uiAction
     case devicePasscodeState, devicePasscodeSave, devicePasscodeRemove
-    case agentOpen, agentPrompt, agentSteer, agentAbort, agentCompact, agentApprove, agentUpdatePolicy, agentAttach, agentList, agentClose
+    case agentOpen, agentPrompt, agentSteer, agentAbort, agentCompact, agentConfigure, agentApprove, agentUpdatePolicy, agentAttach, agentList, agentClose
     case agentRunCode, agentCredentialImport, agentAccountList, agentSkillList, agentAPIConfiguration
     case agentModelList, agentModelActivate, agentSignIn, agentSignInRespond, agentSignInCancel, agentSignOut
     case toolHostOpen, toolHostClose, toolHostCall
@@ -25,6 +25,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case distributionRepositoryUnlink, distributionPublish, distributionPackages, distributionIconStatus, distributionIconPublish, distributionWithdraw, distributionRelease
     case feedbackSend, feedbackRead, feedbackEdit, feedbackStarState, feedbackStar
     case transferExport, transferInspect, transferImport
+    case channelStatus, channelSignIn, channelVerifyCode, channelConfigure, channelSignOut, channelSend
 
     public var domain: OperationDomain {
         switch self {
@@ -40,7 +41,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .logStream, .crashList, .crashOpen, .crashSymbolicate: .logs
         case .confirmLoaded, .confirmLoadedAttach, .confirmLoadedCancel, .captureScreen, .readUITree, .uiAction,
              .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove: .diagnostics
-        case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentApprove, .agentUpdatePolicy, .agentAttach, .agentList,
+        case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach, .agentList,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList, .agentAPIConfiguration,
              .agentModelList, .agentModelActivate, .agentSignIn, .agentSignInRespond, .agentSignInCancel, .agentSignOut: .agent
         case .toolHostOpen, .toolHostClose, .toolHostCall: .toolHost
@@ -50,6 +51,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
              .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview, .gitResetToRemote,
              .gitBranchList, .gitBranchSwitch: .git
         case .transferExport, .transferInspect, .transferImport: .transfer
+        case .channelStatus, .channelSignIn, .channelVerifyCode, .channelConfigure, .channelSignOut, .channelSend: .channel
         case .distributionRepositoryList, .distributionRepositoryCreate, .distributionRepositoryLink,
              .distributionRepositoryUnlink, .distributionPublish, .distributionPackages, .distributionIconStatus,
              .distributionIconPublish, .distributionWithdraw, .distributionRelease,
@@ -110,6 +112,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentSteer: AgentSteerRequest.self
         case .agentAbort: AgentAbortRequest.self
         case .agentCompact: AgentCompactRequest.self
+        case .agentConfigure: AgentConfigureRequest.self
         case .agentApprove: AgentApproveRequest.self
         case .agentUpdatePolicy: AgentUpdatePolicyRequest.self
         case .agentAttach: AgentAttachRequest.self
@@ -177,13 +180,19 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .transferExport: TransferExportRequest.self
         case .transferInspect: TransferInspectRequest.self
         case .transferImport: TransferImportRequest.self
+        case .channelStatus: ChannelStatusRequest.self
+        case .channelSignIn: ChannelSignInRequest.self
+        case .channelVerifyCode: ChannelVerifyCodeRequest.self
+        case .channelConfigure: ChannelConfigureRequest.self
+        case .channelSignOut: ChannelSignOutRequest.self
+        case .channelSend: ChannelSendRequest.self
         }
     }
 }
 
 public enum OperationDomain: String, Codable, CaseIterable, Sendable {
     case hello, toolchain, sdk, environment, project, build, install, files
-    case terminal, logs, diagnostics, agent, toolHost, git, transfer, distribution
+    case terminal, logs, diagnostics, agent, toolHost, git, transfer, distribution, channel
 }
 
 public protocol OperationRequest: Codable, Sendable {

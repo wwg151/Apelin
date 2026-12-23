@@ -22,6 +22,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         AlertControllerConfiguration.accentColor = AppAccent.color(glass: .systemBlue)
         AlertControllerConfiguration.accentForegroundColor = AppAccent.foreground(glass: .white)
         ConsoleLaunch.start()
+        // The chat channels answer in the app's own language, which the host
+        // cannot read for itself: told at launch, and again when the channel's
+        // page opens. The host may still be starting, hence the retries.
+        Task { await ChannelLanguage.pushWeChatIfChanged(retries: 5) }
         return true
     }
 

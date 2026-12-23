@@ -21,6 +21,8 @@ struct SessionMetadata: Sendable, Hashable, Codable {
     var provider: ProviderConfiguration
     var mode: ApprovalMode
     var created: Date
+    /// What opened the conversation besides the app or an agent: `wechat` or `qq`.
+    var origin: String?
 }
 
 /// Persists `sessions/<id>/` (`session.json`, `events.jsonl`, `transcript.json`).
@@ -70,7 +72,7 @@ actor SessionEventLog {
         mutating func add(_ record: SessionEventRecord) {
             lastSeq = record.seq
             switch record.event {
-            case let .userMessage(id, _, _): userMessageIDs.insert(id)
+            case let .userMessage(id, _, _, _): userMessageIDs.insert(id)
             case .titleUpdated: hasTitle = true
             case let .approvalRequested(request): openApprovals.append(request.id)
             case let .approvalResolved(id, _): openApprovals.removeAll { $0 == id }
@@ -129,6 +131,12 @@ actor SessionEventLog {
 
     var lastSeq: UInt64 {
         nextSeq - 1
+    }
+
+    /// The on-disk boundary a worker marks as historical when reopening.
+    func replayBoundary() throws -> UInt64 {
+        try flush()
+        return lastSeq
     }
 
     func append(_ event: AgentSessionEvent) throws {

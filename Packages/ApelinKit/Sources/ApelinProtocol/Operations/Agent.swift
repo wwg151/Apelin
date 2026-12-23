@@ -19,13 +19,18 @@ public struct AgentSessionSummary: Codable, Sendable, Equatable {
     public var state: TaskState
     public var updatedAt: Date
     public var parentSessionID: String?
+    /// What opened it besides the app or an agent: `wechat` or `qq` for a
+    /// conversation a chat channel opened (`AgentOpenRequest.origin`).
+    public var origin: String?
 
     public init(
         sessionID: String, task: TaskHandle, projectID: String? = nil, projectName: String? = nil,
         title: String? = nil, state: TaskState, updatedAt: Date, parentSessionID: String? = nil,
+        origin: String? = nil,
     ) {
         self.sessionID = sessionID; self.task = task; self.projectID = projectID; self.projectName = projectName
         self.title = title; self.state = state; self.updatedAt = updatedAt; self.parentSessionID = parentSessionID
+        self.origin = origin
     }
 }
 
@@ -199,6 +204,10 @@ public struct AgentOpenRequest: OperationRequest {
     public var closeWhenFinished: Bool?
     public var title: String?
     public var hostRestarted: Bool?
+    /// What opened the conversation besides the app or an agent: `ChatChannel.weChat` or `ChatChannel.qq`.
+    public var origin: String?
+    /// A phone cannot unlock the screen; the setting stays the app's.
+    public var allowsUnlock: Bool?
 
     public init(
         projectID: String? = nil, projectName: String? = nil, temporaryID: String? = nil,
@@ -207,7 +216,7 @@ public struct AgentOpenRequest: OperationRequest {
         approvalMode: ApprovalMode = .confirm, asksBeforeScreen: Bool? = nil,
         reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil,
         modelLimits: AgentModelLimits? = nil, prompt: String? = nil, closeWhenFinished: Bool? = nil,
-        title: String? = nil, hostRestarted: Bool? = nil,
+        title: String? = nil, hostRestarted: Bool? = nil, origin: String? = nil, allowsUnlock: Bool? = nil,
     ) {
         self.projectID = projectID; self.projectName = projectName; self.temporaryID = temporaryID
         self.sessionID = sessionID; self.provider = provider; self.model = model
@@ -215,6 +224,7 @@ public struct AgentOpenRequest: OperationRequest {
         self.approvalMode = approvalMode; self.asksBeforeScreen = asksBeforeScreen
         self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier; self.modelLimits = modelLimits
         self.prompt = prompt; self.closeWhenFinished = closeWhenFinished; self.title = title; self.hostRestarted = hostRestarted
+        self.origin = origin; self.allowsUnlock = allowsUnlock
     }
 }
 
@@ -285,18 +295,23 @@ public struct AgentPromptRequest: OperationRequest {
     public var approvalMode: ApprovalMode?
     public var asksBeforeScreen: Bool?
     public var fromSessionID: String?
+    /// Which chat channel sent the message: `ChatChannel.weChat` or `ChatChannel.qq`.
+    public var source: String?
+    /// A phone cannot unlock the screen; the setting stays the app's.
+    public var allowsUnlock: Bool?
 
     public init(
         sessionID: String, text: String, messageID: UUID? = nil, attachments: [AgentInputAttachment]? = nil,
         provider: AgentProvider? = nil, model: String? = nil, modelDefaults: AgentModelDefaults? = nil,
         reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil, modelLimits: AgentModelLimits? = nil, approvalMode: ApprovalMode? = nil,
-        asksBeforeScreen: Bool? = nil, fromSessionID: String? = nil,
+        asksBeforeScreen: Bool? = nil, fromSessionID: String? = nil, source: String? = nil, allowsUnlock: Bool? = nil,
     ) {
         self.sessionID = sessionID; self.text = text; self.messageID = messageID; self.provider = provider
         self.model = model; self.modelDefaults = modelDefaults; self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier
         self.modelLimits = modelLimits; self.attachments = attachments; self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen; self.fromSessionID = fromSessionID
+        self.source = source; self.allowsUnlock = allowsUnlock
     }
 
     /// Attachments one message carries, counting a video and its frames once.
@@ -370,9 +385,44 @@ public struct AgentApproveRequest: OperationRequest {
     public var decision: ApprovalDecision
     public var scope: ApprovalScope?
     public var ownerVerified: Bool?
+    /// The reader's answer, with `approve`, to a request whose `detail.question` asked one (`AgentQuestion`).
+    public var answer: AgentQuestionAnswer?
+    /// What the reader added to their answer, when the card offered a field for it.
+    public var note: String?
 
-    public init(sessionID: String, approvalID: String, decision: ApprovalDecision, scope: ApprovalScope? = nil, ownerVerified: Bool? = nil) {
+    public init(sessionID: String, approvalID: String, decision: ApprovalDecision, scope: ApprovalScope? = nil, ownerVerified: Bool? = nil, answer: AgentQuestionAnswer? = nil, note: String? = nil) {
         self.sessionID = sessionID; self.approvalID = approvalID; self.decision = decision; self.scope = scope; self.ownerVerified = ownerVerified
+        self.answer = answer; self.note = note
+    }
+}
+
+/// The model the next message will use, applied to an already-open session.
+public struct AgentConfigureRequest: OperationRequest {
+    public typealias Response = AgentConfigureResponse
+    public static let operation = AppOperation.agentConfigure
+    public var sessionID: String
+    public var provider: AgentProvider
+    public var model: String
+    public var reasoningEffort: AgentReasoningEffort?
+    public var serviceTier: AgentServiceTier?
+
+    public init(
+        sessionID: String, provider: AgentProvider, model: String,
+        reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil,
+    ) {
+        self.sessionID = sessionID; self.provider = provider; self.model = model
+        self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier
+    }
+}
+
+public struct AgentConfigureResponse: Codable, Sendable, Equatable {
+    /// False when a run was going: nothing changed, and the choice is the next prompt's to take.
+    public var applied: Bool
+    public var tokens: Int?
+    public var window: Int?
+
+    public init(applied: Bool, tokens: Int? = nil, window: Int? = nil) {
+        self.applied = applied; self.tokens = tokens; self.window = window
     }
 }
 
@@ -609,8 +659,12 @@ public extension ApelinService {
         _ = try await send(AgentCompactRequest(sessionID: sessionID, modelDefaults: modelDefaults))
     }
 
-    func agentApprove(sessionID: String, approvalID: String, decision: ApprovalDecision, scope: ApprovalScope? = nil, ownerVerified: Bool? = nil) async throws {
-        _ = try await send(AgentApproveRequest(sessionID: sessionID, approvalID: approvalID, decision: decision, scope: scope, ownerVerified: ownerVerified))
+    func agentApprove(sessionID: String, approvalID: String, decision: ApprovalDecision, scope: ApprovalScope? = nil, ownerVerified: Bool? = nil, answer: AgentQuestionAnswer? = nil, note: String? = nil) async throws {
+        _ = try await send(AgentApproveRequest(sessionID: sessionID, approvalID: approvalID, decision: decision, scope: scope, ownerVerified: ownerVerified, answer: answer, note: note))
+    }
+
+    func agentConfigure(_ request: AgentConfigureRequest) async throws -> AgentConfigureResponse {
+        try await send(request)
     }
 
     func agentUpdatePolicy(sessionID: String, approvalMode: ApprovalMode? = nil, asksBeforeScreen: Bool? = nil) async throws {

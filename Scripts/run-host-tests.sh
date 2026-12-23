@@ -104,6 +104,8 @@ session-host)
         Apelind/Session/Agent/AgentApprovals.swift Apelind/Session/Agent/AgentConversationRules.swift
         Apelind/Session/Agent/AgentConversationList.swift Apelind/Session/Agent/AgentActionRules.swift
         Apelind/Session/Notice/AgentNotices.swift Apelind/Session/Patience.swift
+        Apelind/Session/Channel/QQBotTransport.swift Apelind/Session/Channel/QQChannel.swift
+        Apelind/Session/Channel/ChannelDirectory.swift Apelind/Session/Channel/WeChatChannel.swift
     )
     ;;
 *)

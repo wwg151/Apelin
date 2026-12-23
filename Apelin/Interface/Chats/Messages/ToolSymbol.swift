@@ -69,6 +69,7 @@ enum ToolSymbol {
             "🗣️"
         case .webFetch:
             "🌐"
+        case .questionAsk: "❓"
         case .notificationSend:
             "🔔"
         case .feedbackSend, .feedbackRead, .feedbackEdit:

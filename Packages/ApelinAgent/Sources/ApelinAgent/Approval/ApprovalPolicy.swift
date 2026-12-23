@@ -164,6 +164,7 @@ struct ApprovalPolicy: Sendable, Hashable {
 
     static func reason(for detail: ApprovalDetail, facts: InvocationFacts) -> String {
         switch detail {
+        case let .question(value): return value.question
         case let .skillChange(change):
             return "\(change.action == "remove" ? "Removes the skill \(change.name) from the skills folder." : "Saves the skill \(change.name)\(change.replacing ? ", replacing the one of that name," : "") to the skills folder: every later conversation, in every project, lists it and may follow it.") Each change to the skills needs your approval."
         case let .toolchainSetup(setup):

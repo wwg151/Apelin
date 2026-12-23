@@ -244,7 +244,11 @@ final class ChatRuntime {
         }
         isReconciled = true
         onChange?()
-        live.forEach { adopt(ChatAdoption.record(session: $0, records: Array(records.values))) }
+        live.forEach { session in
+            let adopted = Array(records.values)
+            adopt(ChatAdoption.record(session: session, records: adopted)
+                ?? ChatAdoption.record(channel: session, records: adopted))
+        }
     }
 
     private func adopt(_ record: ChatRecord?) {
@@ -497,13 +501,13 @@ final class ChatRuntime {
         changed(id)
     }
 
-    func approve(_ messageID: UUID, in id: UUID, decision: ApprovalDecision, ownerVerified: Bool? = nil, alwaysAllowScreen: Bool = false) async throws {
+    func approve(_ messageID: UUID, in id: UUID, decision: ApprovalDecision, ownerVerified: Bool? = nil, alwaysAllowScreen: Bool = false, answer: AgentQuestionAnswer? = nil) async throws {
         guard let sessionID = records[id]?.sessionID, let approvalID = transcript(id).approvalIDs[messageID] else { return }
         if alwaysAllowScreen, decision == .approve {
             AgentPermissions.asksBeforeScreen = false
             await syncPolicyToLiveSessions()
         }
-        try await ApelinService.app.agentApprove(sessionID: sessionID, approvalID: approvalID, decision: decision, ownerVerified: ownerVerified)
+        try await ApelinService.app.agentApprove(sessionID: sessionID, approvalID: approvalID, decision: decision, ownerVerified: ownerVerified, answer: answer)
     }
 
     func stop(_ id: UUID) async throws {

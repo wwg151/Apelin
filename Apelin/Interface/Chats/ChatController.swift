@@ -92,9 +92,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
 
         composer.delegate = self
-        composer.approvalSection.onDecision = { [weak self] request, decision, alwaysAllowScreen in
+        composer.approvalSection.onDecision = { [weak self] request, decision, alwaysAllowScreen, answer in
             guard let self, let chat else { return }
-            Task { await self.decide(request, decision, in: chat.id, alwaysAllowScreen: alwaysAllowScreen) }
+            Task { await self.decide(request, decision, in: chat.id, alwaysAllowScreen: alwaysAllowScreen, answer: answer) }
         }
         composer.modelBar.onEffortChanged = { ComposerModelPreferences.effort = $0 }
         composer.modelBar.onTierChanged = { ComposerModelPreferences.tier = $0 }
@@ -106,7 +106,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(updateModelSelection), name: .composerModelSelectionChanged, object: nil)
-        center.addObserver(self, selector: #selector(ensureModelSelection), name: .enabledModelsChanged, object: nil)
+        center.addObserver(self, selector: #selector(enabledModelsChanged), name: .enabledModelsChanged, object: nil)
         center.addObserver(self, selector: #selector(ensureModelSelection), name: ModelLimitsStore.didChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         updateModelSelection()
@@ -456,7 +456,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
-    private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID, alwaysAllowScreen: Bool = false) async {
+    private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID, alwaysAllowScreen: Bool = false, answer: AgentQuestionAnswer? = nil) async {
         var ownerVerified: Bool?
         if decision == .approve, request.runsAsRoot {
             guard checkingOwner == nil else { return }
@@ -470,7 +470,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             ownerVerified = true
         }
         let allowScreen = alwaysAllowScreen && request.isScreenControl && !request.runsAsRoot && AgentPermissions.mode != .confirm
-        do { try await runtime.approve(request.id, in: chatID, decision: decision, ownerVerified: ownerVerified, alwaysAllowScreen: allowScreen) }
+        do { try await runtime.approve(request.id, in: chatID, decision: decision, ownerVerified: ownerVerified, alwaysAllowScreen: allowScreen, answer: answer) }
         catch { presentNotice(title: "Unable to Send Decision", message: error.readableMessage) }
     }
 
@@ -630,6 +630,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         selectionCheck = Task { [weak self] in
             guard let listed = try? await AccountCatalogCache.shared.accounts(forceRefresh: false), !Task.isCancelled else { return }
             self?.applyModelSelection(from: listed)
+        }
+    }
+
+    /// A model disabled in Settings stops being the one the next message uses,
+    /// and the chat channels hear the new list as the channel page does.
+    @objc private dynamic func enabledModelsChanged() {
+        ensureModelSelection()
+        Task {
+            await WeChatModelList.pushIfChanged()
+            await ChannelLanguage.pushWeChatIfChanged()
         }
     }
 

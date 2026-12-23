@@ -65,7 +65,7 @@ enum AgentApprovals {
     ) async throws -> Reply {
         let sessions = AgentSessionTable.shared
         let entry = await sessions.entry(approve.sessionID)
-        let asked = if let entry, approve.decision == .approve {
+        let asked = if let entry {
             await requested(approve.approvalID, entry: entry, registry: registry)
         } else {
             JSONValue?.none
@@ -74,6 +74,12 @@ enum AgentApprovals {
         if approve.decision == .approve, approve.ownerVerified != true, isRootRequest(asked) {
             throw ApelinError(.denied, "a command that runs as root is approved only in the conversation, with Face ID, Touch ID or the passcode")
         }
+        // Questions are not permissions, even temporarily while the worker validates them.
+        if asked?["tool"]?.stringValue == AgentToolName.questionAsk.rawValue {
+            guard approve.scope != .session else { throw ApelinError(.badRequest, "A question is not a session grant.") }
+            return await forward()
+        }
+        guard approve.answer == nil else { throw ApelinError(.badRequest, "This request did not ask a question.") }
         let previous = entry?.approvals[approve.approvalID]
         await sessions.record(approve.sessionID, approvalID: approve.approvalID, decision: approve.decision)
         var grant: LedgerGrant?
@@ -282,6 +288,7 @@ actor AgentSessionTable {
         var runCodeGrants: [RunCodeGrant] = []
         var parentSessionID: String?
         var depth = 0
+        var origin: String?
         var startedTasks: Set<TaskID> = []
         var reachableProjects: Set<String> = []
     }
@@ -405,7 +412,7 @@ actor AgentSessionTable {
                 sessionID: entry.sessionID, task: entry.task, projectID: entry.project.id,
                 projectName: entry.project.isTemporary ? nil : entry.project.name, title: entry.title,
                 state: record?.state ?? .interrupted, updatedAt: record?.updatedAt ?? entry.createdAt,
-                parentSessionID: entry.parentSessionID,
+                parentSessionID: entry.parentSessionID, origin: entry.origin,
             ))
         }
         return result

@@ -28,6 +28,11 @@ public struct DataFolder: Sendable, Equatable {
         folder("Environment")
     }
 
+    /// `WeChatChannel/`: the WeChat ClawBot channel's sign-in, its settings and the phones it talks to.
+    public var weChatChannel: URL {
+        folder("WeChatChannel")
+    }
+
     public var toolchains: URL {
         environment.appendingPathComponent("Toolchains", isDirectory: true)
     }

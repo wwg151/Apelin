@@ -70,7 +70,8 @@ struct ChatTranscript {
                 queued.removeAll { $0.id == messageID }
                 if firstRows[messageID] == nil {
                     var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
-                    message.sender = payload?["from"]?.stringValue.map { Self.senderLine(conversationTitle($0)) }
+                    message.sender = Self.sourceLine(payload?["source"]?.stringValue)
+                        ?? payload?["from"]?.stringValue.map { Self.senderLine(conversationTitle($0)) }
                     add(message)
                 }
                 (unanswered, isWorking) = (messageID, true)
@@ -79,6 +80,8 @@ struct ChatTranscript {
                       firstRows[messageID] == nil, !queued.contains(where: { $0.id == messageID }) else { break }
                 var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
                 message.isQueued = true
+                message.sender = Self.sourceLine(payload?["source"]?.stringValue)
+                    ?? payload?["from"]?.stringValue.map { Self.senderLine(conversationTitle($0)) }
                 queued.append(message)
             case "queueDropped":
                 let ids = Self.identifiers(in: payload?["ids"])
@@ -150,9 +153,15 @@ struct ChatTranscript {
                     ?? Self.toolTitle(payload?["tool"]?.stringValue ?? "", values: Self.decodeJSON(payload?["arguments"]?.stringValue))
                 let callReason = payload?["toolCallID"]?.stringValue.flatMap { callReasons[$0] }
                 var request = ChatMessage(id: rowID, role: .approval(nil), text: title + "\n\n" + ApprovalCardText.detail(payload, title: title, callReason: callReason))
+                if payload?["tool"]?.stringValue == AgentToolName.questionAsk.rawValue,
+                   let question = try? payload?["detail"]?[AgentQuestionRules.detailKey]?.decode(AgentQuestion.self) {
+                    request.question = question
+                    request.tool = AgentToolName.questionAsk.rawValue
+                    request.text = question.question + "\n\n" + question.options.map(\.label).joined(separator: "\n")
+                }
                 request.runsAsRoot = ApprovalCardText.isRoot(payload)
                 request.isScreenControl = payload?["detail"]?[ScreenConsent.detailKey] != nil
-                request.approvalSections = ApprovalCardText.sections(payload, title: title, callReason: callReason)
+                request.approvalSections = request.question != nil ? [] : ApprovalCardText.sections(payload, title: title, callReason: callReason)
                 add(request)
             case "approvalResolved":
                 guard let approvalID = payload?["approvalID"]?.stringValue, let index = firstRows[Self.rowID(approvalID)] else { break }
@@ -346,6 +355,17 @@ struct ChatTranscript {
         return String(localized: "From \(title)")
     }
 
+    /// A message a chat channel sent is marked with that channel's own name
+    /// over its bubble; a source this build does not know names nothing.
+    static func sourceLine(_ source: String?) -> String? {
+        guard let source else { return nil }
+        switch source {
+        case ChatChannel.weChat: return senderLine(String(localized: "WeChat"))
+        case ChatChannel.qq: return senderLine(String(localized: "QQ ClawBot"))
+        default: return nil
+        }
+    }
+
     private static func decodeJSON(_ raw: String?) -> JSONValue? {
         raw.flatMap { try? JSONCoding.decode(JSONValue.self, from: Data($0.utf8)) }
     }
@@ -422,6 +442,7 @@ struct ChatTranscript {
         case .conversationRead: return String(localized: "Read a chat")
         case .conversationStop: return String(localized: "Stop a chat")
         case .conversationCompact: return String(localized: "Compact the context")
+        case .questionAsk: return String(localized: "Ask a question")
         case .notificationSend: return String(localized: "Send a notification")
         case .webFetch:
             let host = values?["url"]?.stringValue.flatMap { URLComponents(string: $0)?.host } ?? ""

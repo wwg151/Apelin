@@ -99,7 +99,7 @@ struct SessionPromptBehaviorTests {
             try #require(sent.count == 3 && blocks.count == 3)
             #expect(!blocks[0].contains(Self.restartNote) && !blocks[2].contains(Self.restartNote))
             #expect(blocks[1].contains(Self.restartNote) && blocks[1].contains("(install root now: \(root))") && blocks[1].contains("the Environment section of the system prompt is current"))
-            for case let .userMessage(_, text, _) in events {
+            for case let .userMessage(_, text, _, _) in events {
                 #expect(!text.contains(Self.restartNote) && !text.contains(SystemState.openingTag))
             }
 
@@ -462,7 +462,7 @@ struct SessionPromptBehaviorTests {
             try await session.prompt("What is this?", messageID: UUID(), files: Self.video("cat", frames: 2))
             await session.waitForIdle()
             let saved = try await session.log.records(afterSeq: 0).compactMap { record -> [ApelinProtocol.AgentAttachment]? in
-                if case let .userMessage(_, _, files) = record.event {
+                if case let .userMessage(_, _, files, _) = record.event {
                     files
                 } else {
                     nil
@@ -499,7 +499,7 @@ struct SessionPromptBehaviorTests {
             await session.waitForIdle()
             try await session.prompt("Read this", messageID: id, files: [PromptFile(name: "../notes.md", mimeType: "text/markdown", data: data)])
             let messages = try await session.log.records(afterSeq: 0).compactMap { record -> [ApelinProtocol.AgentAttachment]? in
-                if case let .userMessage(messageID, _, files) = record.event, messageID == id {
+                if case let .userMessage(messageID, _, files, _) = record.event, messageID == id {
                     files
                 } else {
                     nil

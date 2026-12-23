@@ -20,6 +20,31 @@ final class SessionHost: @unchecked Sendable {
     let terminals: TerminalHost
     let toolHosts: ToolHostSessions
     let notices: AgentNotices
+    /// WeChat ClawBot: sign-in, long poll, and the conversation each phone talks in.
+    /// Made on first use; its requests go through the dispatcher as the app's caller.
+    lazy var weChatChannel: WeChatChannel = {
+        let host = self
+        return WeChatChannel(folder: dataFolder.weChatChannel, home: host.home, registry: host.registry) { request, descriptors in
+            let handled = await Dispatcher.handle(
+                HostRequest(request: request, descriptors: descriptors, caller: .app),
+                host: host,
+            )
+            return handled.0
+        }
+    }()
+    /// QQ ClawBot: its own binding and connection, sharing the model list and
+    /// conversation inheritance with the WeChat channel.
+    lazy var qqChannel: QQChannel = {
+        QQChannel(file: stateDirectory.appendingPathComponent("qq-channel.json"), home: home, selectModel: { [weak self] project, excludedSession, readsHistory in
+            await self?.weChatChannel.inheritedModel(projectName: project, excludingSession: excludedSession, readsHistory: readsHistory)
+        }, listModels: { [weak self] in
+            await self?.weChatChannel.models() ?? []
+        }) { [weak self] request in
+            guard let self else { return .failure(request.requestID, ApelinError(.unavailable, "Session host stopped.")) }
+            let handled = await Dispatcher.handle(HostRequest(request: request, descriptors: [], caller: .app), host: self)
+            return handled.0
+        }
+    }()
     private var resumers: [TaskKind: @Sendable (TaskRegistry.Record) async -> Bool] = [:]
     private let proxy: WorkerChannel
     private var lastReport: WorkReport?
@@ -58,6 +83,9 @@ final class SessionHost: @unchecked Sendable {
         }
         resumers[.build] = { await restart.resume($0) }
         resumers[.environment] = { await restart.resume($0) }
+        // Resolve both lazy properties before relay and request tasks can race on first use.
+        _ = weChatChannel
+        _ = qqChannel
     }
 
     @objc dynamic func run() -> Never {
@@ -85,6 +113,10 @@ final class SessionHost: @unchecked Sendable {
                     }
                     await registry.append(taskID, kind: kind, payload: payload)
                     await notices.relayed(record, kind: kind, payload: payload)
+                    if worker.role == .agent {
+                        await weChatChannel.relayed(sessionID: worker.key, taskID: taskID, kind: kind, payload: payload)
+                        await qqChannel.relayed(sessionID: worker.key, taskID: taskID, kind: kind, payload: payload)
+                    }
                 case let .exit(worker):
                     await registry.ownerExited(role: worker.role, key: worker.key)
                     if worker.role == .agent {
@@ -112,6 +144,8 @@ final class SessionHost: @unchecked Sendable {
                 await registry.interrupt(record.id)
             }
             await install.beginStartupMaintenance()
+            await weChatChannel.resume()
+            await qqChannel.resume()
             ready.signal()
         }
         ready.wait()
@@ -134,7 +168,12 @@ final class SessionHost: @unchecked Sendable {
 
     private func reportWork() async {
         await workers.sweep()
-        let report = await WorkReport(activeTasks: registry.activeCount, workers: workers.count, toolHosts: toolHosts.count, tasksByKind: registry.activeByKind)
+        // A channel that is on and signed in holds the host up too, so the
+        // phone is answered while the app is closed.
+        let weChatHolding = await weChatChannel.isHolding
+        let qqHolding = await qqChannel.isHolding
+        let holding = weChatHolding || qqHolding
+        let report = await WorkReport(activeTasks: registry.activeCount + (holding ? 1 : 0), workers: workers.count, toolHosts: toolHosts.count, tasksByKind: registry.activeByKind)
         guard report != lastReport else { return }
         lastReport = report
         try? proxy.sendControl(WorkerControl.work, body: report)
@@ -145,6 +184,8 @@ final class SessionHost: @unchecked Sendable {
             await terminals.stopAll()
             await toolHosts.stopAll()
             await workers.stopAll()
+            await qqChannel.stop()
+            await weChatChannel.stop()
             AgentRunCode.stopAll()
             unlink(pidFile.path)
             exit(0)

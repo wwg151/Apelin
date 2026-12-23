@@ -23,7 +23,7 @@ struct TraceStep: Hashable {
         case let .approval(decision):
             icon = ToolSymbol.emoji(for: message.tool)
             title = message.approvalTitle
-            subtitle = Self.decisionText(decision, runsAsRoot: message.runsAsRoot)
+            subtitle = Self.decisionText(decision, runsAsRoot: message.runsAsRoot, isQuestion: message.question != nil)
             hasDetail = !message.approvalDetail.isEmpty
         default:
             icon = ToolSymbol.emoji(for: message.tool)
@@ -61,8 +61,15 @@ struct TraceStep: Hashable {
         return line
     }
 
-    static func decisionText(_ decision: ApprovalDecision?, runsAsRoot: Bool) -> String {
-        switch decision {
+    static func decisionText(_ decision: ApprovalDecision?, runsAsRoot: Bool, isQuestion: Bool = false) -> String {
+        if isQuestion {
+            switch decision {
+            case nil: return String(localized: "Answer Needed")
+            case .approve: return String(localized: "Answered")
+            case .deny: return String(localized: "Skipped")
+            }
+        }
+        return switch decision {
         case nil: runsAsRoot ? String(localized: "Root Approval Required") : String(localized: "Approval Required")
         case .approve: String(localized: "Allowed Once")
         case .deny: String(localized: "Denied")

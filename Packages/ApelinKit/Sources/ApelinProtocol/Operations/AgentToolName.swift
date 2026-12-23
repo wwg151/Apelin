@@ -13,6 +13,7 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case screenReadTree = "apelin_screen_read_tree", screenInteract = "apelin_screen_interact"
     case memoryList = "apelin_memory_list", memorySave = "apelin_memory_save", memoryDelete = "apelin_memory_delete"
     case skillList = "apelin_skill_list", skillRead = "apelin_skill_read", skillSave = "apelin_skill_save", skillRemove = "apelin_skill_remove"
+    case questionAsk = "apelin_question_ask"
     case notificationSend = "apelin_notification_send", webFetch = "apelin_web_fetch"
     case feedbackSend = "apelin_feedback_send", feedbackRead = "apelin_feedback_read", feedbackEdit = "apelin_feedback_edit"
     case projectCheckDistribution = "apelin_project_check_distribution", templateList = "apelin_template_list"

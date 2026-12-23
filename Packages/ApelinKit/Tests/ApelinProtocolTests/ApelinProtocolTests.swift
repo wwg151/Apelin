@@ -5,6 +5,31 @@ import Foundation
 import XCTest
 
 final class OperationTableTests: XCTestCase {
+    func testChannelSelectorIsBackwardCompatible() throws {
+        func request<R: OperationRequest>(for request: R) throws -> R {
+            try WireRequest(request).decode(R.self)
+        }
+        let legacy = Data("{}".utf8)
+        XCTAssertNil(try JSONCoding.decode(ChannelStatusRequest.self, from: legacy).kind)
+        XCTAssertNil(try JSONCoding.decode(ChannelSignInRequest.self, from: legacy).kind)
+        XCTAssertNil(try JSONCoding.decode(ChannelSignOutRequest.self, from: legacy).kind)
+        XCTAssertNil(try JSONCoding.decode(ChannelConfigureRequest.self, from: legacy).kind)
+        XCTAssertEqual(try request(for: ChannelStatusRequest(kind: .qqClawBot)).kind, .qqClawBot)
+        XCTAssertEqual(try request(for: ChannelSignInRequest(kind: .qqClawBot)).kind, .qqClawBot)
+        XCTAssertEqual(try request(for: ChannelSignOutRequest(kind: .qqClawBot)).kind, .qqClawBot)
+        let settings = try request(for: ChannelConfigureRequest(projectName: "Sandbox", approvalMode: .relaxed, kind: .qqClawBot))
+        XCTAssertEqual(settings.kind, .qqClawBot)
+        XCTAssertEqual(settings.projectName, "Sandbox")
+        XCTAssertEqual(settings.approvalMode, .relaxed)
+        XCTAssertNil(try JSONCoding.decode(ChannelSignInRequest.self, from: legacy).qqCredentials)
+        let manual = try request(for: ChannelSignInRequest(
+            kind: .qqClawBot, qqCredentials: .init(appID: "10001", appSecret: "test-only")
+        ))
+        XCTAssertEqual(manual.kind, .qqClawBot)
+        XCTAssertEqual(manual.qqCredentials?.appID, "10001")
+        XCTAssertEqual(manual.qqCredentials?.appSecret, "test-only")
+    }
+
     func testEveryOperationHasItsOwnRequestTypeAndAttachKinds() {
         var seen = Set<String>()
         for op in AppOperation.allCases {

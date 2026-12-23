@@ -1,11 +1,14 @@
+import struct ApelinProtocol.AgentQuestionAnswer
+import enum ApelinProtocol.AgentQuestionRules
 import Foundation
 import KWWKAI
 
 enum ApprovalError: Error, Equatable, LocalizedError {
-    case unknownRequest
+    case unknownRequest, answerDoesNotFit
 
     var errorDescription: String? {
-        "This approval request is no longer waiting for a decision."
+        if self == .answerDoesNotFit { return "This answer does not fit the question." }
+        return "This approval request is no longer waiting for a decision."
     }
 }
 
@@ -46,7 +49,23 @@ actor ApprovalGate {
         }
     }
 
-    func resolve(_ id: String, decision: ApprovalDecision) async throws {
+    private var answers: [String: AgentQuestionAnswer] = [:]
+
+    func ask(_ prompt: ApprovalRequest, cancellation: CancellationHandle?) async -> AgentQuestionAnswer? {
+        guard case .approve = await request(prompt, cancellation: cancellation) else { return nil }
+        return answers.removeValue(forKey: prompt.id)
+    }
+
+    func resolve(_ id: String, decision: ApprovalDecision, answer: AgentQuestionAnswer? = nil) async throws {
+        guard let entry = waiting[id] else { throw ApprovalError.unknownRequest }
+        switch (entry.request.detail, decision) {
+        case let (.question(question), .approve(.once)):
+            guard let answer, AgentQuestionRules.accepts(answer, for: question) else { throw ApprovalError.answerDoesNotFit }
+            answers[id] = answer
+        case (.question, .approve(.session)): throw ApprovalError.answerDoesNotFit
+        default:
+            guard answer == nil else { throw ApprovalError.answerDoesNotFit }
+        }
         guard await finish(id, decision: decision) else { throw ApprovalError.unknownRequest }
     }
 

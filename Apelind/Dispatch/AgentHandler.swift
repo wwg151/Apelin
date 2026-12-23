@@ -14,6 +14,7 @@ enum AgentHandler {
         case .agentSteer: return await forward(request, AgentSteerRequest.self, host: host) { $0.sessionID }
         case .agentAbort: return await abort(request, host: host)
         case .agentCompact: return await forward(request, AgentCompactRequest.self, host: host) { $0.sessionID }
+        case .agentConfigure: return await forward(request, AgentConfigureRequest.self, host: host) { $0.sessionID }
         case .agentApprove: return await approve(request, host: host)
         case .agentUpdatePolicy: return await updatePolicy(request, host: host)
         case .agentAttach: return await attach(request, host: host)
@@ -190,6 +191,7 @@ enum AgentHandler {
                     asksBeforeScreen: asksBeforeScreen, title: title ?? existing?.title, createdAt: Date(),
                     parentSessionID: opener?.sessionID ?? existing?.parentSessionID ?? saved?.parentSessionID,
                     depth: opener.map { $0.depth + 1 } ?? existing?.depth ?? saved?.depth ?? 0,
+                    origin: open.origin ?? existing?.origin,
                 ),
                 releasingReservation: opener != nil,
             )

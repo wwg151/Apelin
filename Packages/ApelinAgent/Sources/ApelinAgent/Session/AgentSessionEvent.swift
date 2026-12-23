@@ -4,8 +4,10 @@ import Foundation
 /// Persisted to `events.jsonl` with a sequence number before delivery so a reattaching app misses nothing.
 enum AgentSessionEvent: Sendable, Hashable, Codable {
     case promptSubmitted(text: String, from: String? = nil)
-    case userMessage(id: UUID, text: String, attachments: [AgentAttachment])
-    case userMessageQueued(id: UUID, text: String, attachments: [AgentAttachment])
+    /// `source` names the chat channel that sent it (`ChatChannel`), kept
+    /// with the event so a replayed transcript still marks it.
+    case userMessage(id: UUID, text: String, attachments: [AgentAttachment], source: String? = nil)
+    case userMessageQueued(id: UUID, text: String, attachments: [AgentAttachment], source: String? = nil)
     case queuedMessagesDropped(ids: [UUID])
     case titleUpdated(String)
     case projectNameSuggested(String)

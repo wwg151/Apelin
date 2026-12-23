@@ -219,6 +219,8 @@ actor ToolRunner {
             guard case let .skillChange(change) = facts.detail else { throw ToolDeniedError(message: "the skill to change could not be identified") }
             let tools = try skillTools()
             return name == .skillSave ? try json(tools.save(change)) : try json(tools.remove(change))
+        case .questionAsk:
+            return try await askQuestion(arguments, toolCallID: toolCallID, cancellation: cancellation)
         case .notificationSend:
             guard let record else { throw ToolDeniedError(message: "Notifications are unavailable.") }
             let notice = try notices.take(arguments, now: Date())

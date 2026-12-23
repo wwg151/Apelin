@@ -45,6 +45,19 @@ enum EnabledModels {
         ComposerModelSelection.forgetRetiredProvider(in: defaults)
     }
 
+    /// The models enabled in Settings ▸ Models, by provider id, for the chat
+    /// channels' `/model` list.
+    static func selectedModelIDs() -> [String: [String]] {
+        var selected: [String: [String]] = [:]
+        let providers = AgentProvider.allCases + AgentProvider.endpointNumbers.map(AgentProvider.openAICompatibleEndpoint)
+        for provider in providers {
+            let ids = ids(for: provider)
+                .subtracting(hiddenIDs(for: provider))
+            if !ids.isEmpty { selected[provider.rawValue] = ids.sorted() }
+        }
+        return selected
+    }
+
     static func accounts(from accounts: [AgentAccount]) -> [AgentAccount] {
         accounts.compactMap { account in
             guard account.signedIn else { return nil }

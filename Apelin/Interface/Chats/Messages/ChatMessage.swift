@@ -58,6 +58,7 @@ struct ChatMessage: Identifiable, Hashable {
     var receivedSettles = false
     var runsAsRoot = false
     var isScreenControl = false
+    var question: AgentQuestion?
     var approvalSections: [ApprovalCardText.Section] = []
 
     var activityTitle: String {

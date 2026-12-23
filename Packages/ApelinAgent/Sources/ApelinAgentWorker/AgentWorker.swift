@@ -49,13 +49,15 @@ public enum AgentWorker {
                 }
                 if let provider = prompt.provider {
                     do {
-                        try await session.configure(
+                        let applied = try await session.configure(
                             provider: AgentWorker.provider(AgentOpenRequest(provider: provider, model: prompt.model)),
                             thinking: .init(rawValue: prompt.reasoningEffort?.rawValue ?? "off") ?? .off,
                             serviceTier: AgentWorker.serviceTier(prompt.serviceTier), modelLimits: prompt.modelLimits, credentials: keychain,
                         )
+                        if applied {
+                            await state.modelChoice.set(provider: provider, model: prompt.model, reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier, modelLimits: prompt.modelLimits)
+                        }
                     } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
-                    await state.modelChoice.set(provider: provider, model: prompt.model, reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier, modelLimits: prompt.modelLimits)
                 }
                 guard prompt.isWithinAttachmentLimits else { throw ApelinError(.badRequest, "invalid attachment descriptor") }
                 let limit = AgentSession.maximumAttachmentBytes
@@ -77,7 +79,7 @@ public enum AgentWorker {
                 } else {
                     nil
                 }
-                try await session.prompt(prompt.text, messageID: prompt.messageID, files: files, from: sender)
+                try await session.prompt(prompt.text, messageID: prompt.messageID, files: files, from: sender, source: prompt.source)
                 await session.generateTitle(for: prompt.text)
             }
         case .agentSteer: await serveAcknowledged(AgentSteerRequest.self, request) { try await state.session($0.sessionID).steer($0.text) }
@@ -87,6 +89,20 @@ public enum AgentWorker {
                 let session = try await state.session(compact.sessionID)
                 await session.setModelDefaults(compact.modelDefaults)
                 try await session.compact()
+            }
+        case .agentConfigure:
+            await WorkerMain.serve(AgentConfigureRequest.self, request) { change in
+                let session = try await state.session(change.sessionID)
+                do {
+                    let applied = try await session.configure(
+                        provider: AgentWorker.provider(AgentOpenRequest(provider: change.provider, model: change.model)),
+                        thinking: .init(rawValue: change.reasoningEffort?.rawValue ?? "off") ?? .off,
+                        serviceTier: AgentWorker.serviceTier(change.serviceTier), modelLimits: nil, credentials: AgentWorker.keychain,
+                    )
+                    guard applied else { return AgentConfigureResponse(applied: false) }
+                } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
+                await state.modelChoice.set(provider: change.provider, model: change.model, reasoningEffort: change.reasoningEffort, serviceTier: change.serviceTier, modelLimits: nil)
+                return AgentConfigureResponse(applied: true)
             }
         case .agentApprove: await serveAcknowledged(AgentApproveRequest.self, request) { try await state.approve($0) }
         case .agentUpdatePolicy:
@@ -214,6 +230,7 @@ actor WorkerState {
                     serviceTier: AgentWorker.serviceTier(open.serviceTier), modelLimits: open.modelLimits,
                     modelDefaults: open.modelDefaults ?? .init(),
                     installRoot: context.assignment.installRoot, hostRestarted: open.hostRestarted == true,
+                    origin: open.origin,
                 ),
                 host: HostClient(service: context.host, sessionID: sessionID, project: identity, projectURL: projectURL, projectsURL: dataRoot.projects, modelChoice: modelChoice),
                 credentials: AgentWorker.keychain,
@@ -236,11 +253,12 @@ actor WorkerState {
 
     func serve(_ session: AgentSession, taskID: TaskID, context: WorkerContext, closeWhenFinished: Bool = false) async throws {
         self.session = session; self.taskID = taskID; self.context = context; self.closeWhenFinished = closeWhenFinished
+        let boundary = try await session.replayBoundary()
         let events = try await session.events(afterSeq: 0), relay = EventRelay(context: context, taskID: taskID)
         self.relay = Task { [weak self] in
             for await record in events {
-                await relay.relay(record.event)
-                if case let .finished(reason) = record.event {
+                await relay.relay(record.event, historical: record.seq <= boundary)
+                if record.seq > boundary, case let .finished(reason) = record.event {
                     await relay.flush(); await self?.runFinished(reason)
                 }
             }
@@ -256,7 +274,7 @@ actor WorkerState {
     func approve(_ approve: AgentApproveRequest) async throws {
         let session = try session(approve.sessionID)
         guard await session.pendingApprovals.contains(where: { $0.id == approve.approvalID }) else { throw ApelinError(.notFound, "This approval request is no longer waiting for a decision.") }
-        try await session.approve(requestID: approve.approvalID, decision: Self.decision(approve))
+        try await session.approve(requestID: approve.approvalID, decision: Self.decision(approve), answer: approve.answer)
     }
 
     static func decision(_ approve: AgentApproveRequest) -> ApelinAgentWorker.ApprovalDecision {
@@ -317,6 +335,9 @@ actor WorkerState {
 actor EventRelay {
     private let emit: @Sendable (String, ApelinCore.JSONValue?) -> Void
     private var waiting = 0
+    /// True while the records being relayed were read back from the log
+    /// before this worker opened, not produced by its current turn.
+    private var historical = false
 
     init(context: WorkerContext, taskID: TaskID) {
         self.init { context.emit(taskID, $0, $1) }
@@ -326,21 +347,44 @@ actor EventRelay {
         self.emit = emit
     }
 
-    func relay(_ event: AgentSessionEvent) {
+    func relay(_ event: AgentSessionEvent, historical: Bool = false) {
+        self.historical = historical
         for (kind, payload) in Self.events(for: event, waiting: &waiting) {
-            emit(kind, payload)
+            emitEvent(kind, payload)
         }
+    }
+
+    /// A replay's payload is the record's own, with `historical` beside it
+    /// so the app and the chat channels know none of it is happening now.
+    private func emitEvent(_ kind: String, _ payload: ApelinCore.JSONValue?) {
+        guard historical else {
+            emit(kind, payload)
+            return
+        }
+        var values: [String: ApelinCore.JSONValue] = [:]
+        if let payload, case let .object(held) = payload {
+            values = held
+        }
+        values["historical"] = .bool(true)
+        emit(kind, .object(values))
     }
 
     func flush() {}
 
     static func events(for event: AgentSessionEvent, waiting: inout Int) -> [(String, ApelinCore.JSONValue?)] {
-        func messageEvent(_ kind: String, _ id: UUID, _ text: String, _ attachments: some Encodable) -> [(String, ApelinCore.JSONValue?)] {
-            [(kind, .object(["id": .string(id.uuidString), "text": .string(text), "attachments": encode(attachments, fallback: .array([]))]))]
+        func messageEvent(_ kind: String, _ id: UUID, _ text: String, _ attachments: some Encodable, _ source: String?) -> [(String, ApelinCore.JSONValue?)] {
+            [(
+                kind,
+                object(
+                    ("id", .string(id.uuidString)), ("text", .string(text)),
+                    ("attachments", encode(attachments, fallback: .array([]))),
+                    ("source", source.map(ApelinCore.JSONValue.string)),
+                )
+            )]
         }
         switch event {
-        case let .userMessage(id, text, attachments): return messageEvent("prompt", id, text, attachments)
-        case let .userMessageQueued(id, text, attachments): return messageEvent("queued", id, text, attachments)
+        case let .userMessage(id, text, attachments, source): return messageEvent("prompt", id, text, attachments, source)
+        case let .userMessageQueued(id, text, attachments, source): return messageEvent("queued", id, text, attachments, source)
         case let .queuedMessagesDropped(ids): return [("queueDropped", .object(["ids": .array(ids.map { .string($0.uuidString) })]))]
         case let .promptSubmitted(text, from): return [("prompt", object(("text", .string(text)), ("from", from.map(ApelinCore.JSONValue.string))))]
         case let .titleUpdated(text): return [("title", .object(["text": .string(text)]))]
@@ -406,6 +450,7 @@ actor EventRelay {
             .object([key: encode(value)])
         }
         switch detail {
+        case let .question(value): return tagged(AgentQuestionRules.detailKey, value)
         case .none: return nil
         case let .descriptionChanged(kind, digest, diff): return .object(["descriptionChanged": .object(["kind": .string(kind.rawValue), "digest": .string(digest), "diff": .string(diff)])])
         case let .command(v): return tagged("command", v)

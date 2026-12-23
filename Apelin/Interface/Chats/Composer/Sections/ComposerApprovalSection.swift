@@ -2,7 +2,8 @@ import ApelinProtocol
 import UIKit
 
 final class ComposerApprovalSection: ComposerSectionView {
-    var onDecision: ((ChatMessage, ApprovalDecision, _ alwaysAllowScreen: Bool) -> Void)?
+    var onDecision: ((ChatMessage, ApprovalDecision, _ alwaysAllowScreen: Bool, AgentQuestionAnswer?) -> Void)?
+    private var answer = AgentQuestionAnswer()
     private var request: ChatMessage?
     @objc dynamic var isPresentingRequest: Bool {
         request != nil
@@ -65,6 +66,7 @@ final class ComposerApprovalSection: ComposerSectionView {
 
     func show(_ message: ChatMessage?) {
         guard request != message else { return }
+        endEditing(true)
         let replacing = request != nil
         let wasShowingAlways = showsAlwaysAllowScreen
         let nowShowingAlways = showsAlwaysAllowScreen(for: message)
@@ -107,7 +109,8 @@ final class ComposerApprovalSection: ComposerSectionView {
         let button = UIButton(configuration: config)
         button.addAction(UIAction { [weak self] _ in
             guard let self, let request else { return }
-            onDecision?(request, decision, false)
+            let response = decision == .approve ? request.question.map { AgentQuestionRules.fitting(answer, to: $0) } : nil
+            onDecision?(request, decision, false, response)
         }, for: .touchUpInside)
         return button
     }
@@ -125,7 +128,7 @@ final class ComposerApprovalSection: ComposerSectionView {
         let button = UIButton(configuration: config)
         button.addAction(UIAction { [weak self] _ in
             guard let self, let request, showsAlwaysAllowScreen else { return }
-            onDecision?(request, .approve, true)
+            onDecision?(request, .approve, true, nil)
         }, for: .touchUpInside)
         return button
     }
@@ -143,11 +146,69 @@ final class ComposerApprovalSection: ComposerSectionView {
         return label
     }
 
+    private func showOptions(_ question: AgentQuestion) {
+        let other = UITextField()
+        other.borderStyle = .roundedRect
+        other.placeholder = String(localized: "Other")
+        other.accessibilityLabel = other.placeholder
+        for option in question.options {
+            var config = UIButton.Configuration.gray()
+            config.title = option.label
+            config.subtitle = option.detail
+            config.titleLineBreakMode = .byWordWrapping
+            config.subtitleLineBreakMode = .byWordWrapping
+            config.imagePadding = 10
+            let button = UIButton(configuration: config)
+            button.contentHorizontalAlignment = .leading
+            button.addAction(UIAction { [weak self, weak other] _ in
+                guard let self else { return }
+                if !question.multiple {
+                    other?.text = nil
+                    answer = AgentQuestionAnswer(selected: [option.label])
+                } else if answer.selected.contains(option.label) {
+                    answer.selected.removeAll { $0 == option.label }
+                } else {
+                    answer.selected.append(option.label)
+                }
+                updateOptions(question)
+            }, for: .touchUpInside)
+            detailViews.append(button)
+        }
+        other.addAction(UIAction { [weak self, weak other] _ in
+            guard let self else { return }
+            answer.other = other?.text
+            if !question.multiple, !(answer.other ?? "").isEmpty { answer.selected = [] }
+            updateOptions(question)
+        }, for: .editingChanged)
+        detailViews.append(other)
+        detailViews.forEach(textScroll.addSubview)
+        textScroll.contentOffset = .zero
+        updateOptions(question)
+    }
+
+    private func updateOptions(_ question: AgentQuestion) {
+        for (view, option) in zip(detailViews, question.options) {
+            guard let button = view as? UIButton else { continue }
+            button.isSelected = answer.selected.contains(option.label)
+            let shape = question.multiple ? "square" : "circle"
+            button.configuration?.image = UIImage(systemName: button.isSelected ? "checkmark.\(shape).fill" : shape)
+        }
+        approveButton.isEnabled = AgentQuestionRules.accepts(answer, for: question)
+    }
+
     private func setText(of message: ChatMessage) {
         titleLabel.text = message.approvalTitle
         rootLabel.isHidden = !message.runsAsRoot
         detailViews.forEach { $0.removeFromSuperview() }
         detailViews = []
+        answer = AgentQuestionAnswer()
+        approveButton.configuration?.title = message.question == nil ? String(localized: "Approve") : String(localized: "Send")
+        denyButton.configuration?.title = message.question == nil ? String(localized: "Deny") : String(localized: "Skip")
+        approveButton.isEnabled = message.question == nil
+        if let question = message.question {
+            showOptions(question)
+            return
+        }
         let callout = UIFont.preferredFont(forTextStyle: .callout)
         let sections = message.approvalSections.isEmpty ? [ApprovalCardText.Section(text: message.approvalDetail)] : message.approvalSections
         for section in sections where !section.text.isEmpty {

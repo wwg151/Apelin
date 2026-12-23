@@ -1,3 +1,4 @@
+import struct ApelinProtocol.AgentQuestion
 import enum ApelinProtocol.ApprovalMode
 import struct ApelinProtocol.GitCommitSummary
 import enum ApelinProtocol.GitRepositoryVisibility
@@ -13,6 +14,7 @@ struct ApprovalRequest: Sendable, Hashable, Codable {
 
 /// Wire contract: every case name and payload structure matches Apelind's approval rules and `Tests/SessionHost`.
 enum ApprovalDetail: Sendable, Hashable, Codable {
+    case question(AgentQuestion)
     case none
     case descriptionChanged(kind: DescriptionKind, digest: String, diff: String)
     case command(RunCodeInvocation), rootCommand(RunCodeInvocation)

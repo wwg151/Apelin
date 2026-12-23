@@ -80,6 +80,19 @@ func checkChatAdoption() {
     check(missed?.summary.projectName == "Clock" && missed?.summary.title == "Docs" && missed?.sessionID == childSession && ChatAdoption.record(session: listed(.running, parent: openerSession), records: [opener, missed!]) == nil)
     check(ChatAdoption.record(session: listed(.succeeded, parent: openerSession), records: [opener]) == nil && ChatAdoption.record(session: listed(.running, parent: nil), records: [opener]) == nil && ChatAdoption.record(session: listed(.running, parent: "unknown"), records: [opener]) == nil)
     check(ChatAdoption.record(session: listed(.running, parent: openerSession, project: "Far"), records: [general])?.summary.projectName == "Far")
+    var phone = AgentSessionSummary(sessionID: childSession, task: agentTask("chat-task"), title: "From the phone",
+                                    state: .running, updatedAt: Date(timeIntervalSince1970: 9), origin: ChatChannel.weChat)
+    phone.projectName = "Clock"
+    let phoneRecord = ChatAdoption.record(channel: phone, records: [opener])
+    check(phoneRecord?.sessionID == childSession && phoneRecord?.summary.projectName == "Clock"
+            && phoneRecord?.summary.title == "From the phone" && phoneRecord?.summary.isWorking == true,
+          "a channel conversation is listed in its own project")
+    check(ChatAdoption.record(channel: phone, records: [opener, phoneRecord!]) == nil)
+    var withoutOrigin = phone; withoutOrigin.origin = nil
+    var child = phone; child.parentSessionID = openerSession
+    check(ChatAdoption.record(channel: withoutOrigin, records: [opener]) == nil
+            && ChatAdoption.record(channel: child, records: [opener]) == nil,
+          "only a channel-opened root conversation is adopted")
     print("ok: agent conversation adoption")
 }
 

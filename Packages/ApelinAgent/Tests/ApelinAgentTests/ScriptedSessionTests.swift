@@ -7,6 +7,24 @@ import Testing
 
 @Suite("Scripted session")
 struct ScriptedSessionTests {
+    @Test func channelEventReplay() throws {
+        let id = UUID()
+        for name in ["userMessage", "userMessageQueued"] {
+            let legacy = Data(#"{"\#(name)":{"id":"\#(id.uuidString)","text":"hi","attachments":[]}}"#.utf8)
+            let decoded = try JSONDecoder().decode(AgentSessionEvent.self, from: legacy)
+            let expected: AgentSessionEvent = name == "userMessage"
+                ? .userMessage(id: id, text: "hi", attachments: [])
+                : .userMessageQueued(id: id, text: "hi", attachments: [])
+            #expect(decoded == expected)
+            let marked: AgentSessionEvent = name == "userMessage"
+                ? .userMessage(id: id, text: "hi", attachments: [], source: "wechat")
+                : .userMessageQueued(id: id, text: "hi", attachments: [], source: "qq")
+            let data = try JSONEncoder().encode(marked)
+            let replay = try JSONDecoder().decode(AgentSessionEvent.self, from: data)
+            #expect(replay == marked)
+        }
+    }
+
     private static let removalStep = FauxResponseStep.message(fauxAssistantMessage(
         blocks: [fauxToolCall(name: "apelin_package_remove", arguments: ["reason": "Remove it", "installation_id": "inst-1"])],
         stopReason: .toolUse,
@@ -245,14 +263,14 @@ struct ScriptedSessionTests {
                 try await s2.approve(requestID: req.id, decision: .approve(.once))
             }
             let queuedAt = try #require(e2.firstIndex {
-                if case .userMessageQueued(queuedID, "and keep the logs", _) = $0 {
+                if case .userMessageQueued(queuedID, "and keep the logs", _, _) = $0 {
                     true
                 } else {
                     false
                 }
             })
             let takenAt = try #require(e2.firstIndex {
-                if case .userMessage(queuedID, "and keep the logs", _) = $0 {
+                if case .userMessage(queuedID, "and keep the logs", _, _) = $0 {
                     true
                 } else {
                     false
@@ -279,7 +297,7 @@ struct ScriptedSessionTests {
             await s3.waitForIdle()
             let recorded = try await s3.log.records(afterSeq: 0).map(\.event)
             #expect(recorded.count(where: { $0 == .finished(reason: .aborted) }) == 1 && !recorded.contains {
-                if case .userMessage(droppedID, _, _) = $0 {
+                if case .userMessage(droppedID, _, _, _) = $0 {
                     true
                 } else {
                     false
@@ -349,7 +367,7 @@ struct ScriptedSessionTests {
             })
             let failedAt = try #require(events.firstIndex { $0 == .finished(reason: .failed) })
             let takenAt = try #require(events.firstIndex {
-                if case .userMessage(later, "and keep the logs", _) = $0 {
+                if case .userMessage(later, "and keep the logs", _, _) = $0 {
                     true
                 } else {
                     false

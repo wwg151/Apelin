@@ -65,6 +65,8 @@ actor AgentSession {
         var injected: String
         var told: PromptState
         var restartUntold: Bool
+        /// The chat channel that sent it, when one did (`ChatChannel`).
+        var source: String?
     }
 
     init(configuration: AgentSessionConfiguration, host: HostClient, digests: (any ApprovalDigestStore)? = nil, credentials: any CredentialSource) async throws {
@@ -86,9 +88,12 @@ actor AgentSession {
         let journal = SessionJournal.open(dataRoot: configuration.dataRoot, sessionID: configuration.id, installRoot: configuration.installRoot)
         let previous = try await log.readMetadata()
         if previous == nil {
-            try await log.writeMetadata(SessionMetadata(id: configuration.id, project: configuration.project, provider: configuration.provider, mode: configuration.approval.mode, created: Date()))
+            try await log.writeMetadata(SessionMetadata(id: configuration.id, project: configuration.project, provider: configuration.provider, mode: configuration.approval.mode, created: Date(), origin: configuration.origin))
         } else if previous?.project != configuration.project {
             throw SessionStoreError.corrupt("session \(configuration.id) belongs to another project")
+        } else if var previous, previous.origin == nil, let origin = configuration.origin {
+            previous.origin = origin
+            try await log.writeMetadata(previous)
         }
         let transcript = try await LegacyToolNames.migrate(log.readTranscript())
         for id in log.opened.openApprovals {
@@ -173,24 +178,26 @@ actor AgentSession {
         }
     }
 
-    func configure(provider: ProviderConfiguration, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource) async throws {
-        guard runTask == nil else { return }
+    @discardableResult
+    func configure(provider: ProviderConfiguration, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource) async throws -> Bool {
+        guard runTask == nil else { return false }
         let stored = try await ProviderResolver.storedCredentials(provider, in: credentials)
         let model: Model
         if provider == resolvedFrom.provider, stored == resolvedFrom.credentials {
             model = resolvedModel
         } else {
             let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
-            guard runTask == nil else { return }
+            guard runTask == nil else { return false }
             agent.authResolver = resolved.authResolver
             resolvedFrom = (provider, resolved.credentials)
             model = resolved.model
         }
-        guard runTask == nil else { return }
+        guard runTask == nil else { return false }
         agent.state.thinkingLevel = thinking
         agent.state.serviceTier = serviceTier
         useModel(model, limits: modelLimits)
         await recordContextUsageIfChanged()
+        return true
     }
 
     private func useModel(_ model: Model, limits: AgentModelLimits?) {
@@ -435,7 +442,7 @@ actor AgentSession {
     }
 
     /// Starts a run or queues a steering message if a run is already active; records the event before slower work.
-    func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil) async throws {
+    func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil, source: String? = nil) async throws {
         // Claim before the first suspension so concurrent retries with the same ID are deduplicated.
         if let messageID, !submitted.insert(messageID).inserted {
             return
@@ -445,7 +452,9 @@ actor AgentSession {
         do {
             attachments = try files.map { try saveAttachment(name: $0.name, mimeType: $0.mimeType, data: $0.data, video: $0.video) }
             if let messageID {
-                try await log.append(queues ? .userMessageQueued(id: messageID, text: text, attachments: attachments) : .userMessage(id: messageID, text: text, attachments: attachments))
+                try await log.append(queues
+                    ? .userMessageQueued(id: messageID, text: text, attachments: attachments, source: source)
+                    : .userMessage(id: messageID, text: text, attachments: attachments, source: source))
             } else {
                 try await log.append(.promptSubmitted(text: text, from: sender?.sessionID))
             }
@@ -473,12 +482,12 @@ actor AgentSession {
         await waitForEndingRun()
         if queues, let messageID {
             if runTask != nil {
-                queued.append(QueuedMessage(id: messageID, text: text, attachments: attachments, injected: prompt, told: toldBefore, restartUntold: restartUntoldBefore))
+                queued.append(QueuedMessage(id: messageID, text: text, attachments: attachments, injected: prompt, told: toldBefore, restartUntold: restartUntoldBefore, source: source))
                 agent.steer(message)
                 return
             }
             // The run finished while this message was being recorded; promote it to start the next run.
-            await record(.userMessage(id: messageID, text: text, attachments: attachments))
+            await record(.userMessage(id: messageID, text: text, attachments: attachments, source: source))
             await waitForEndingRun()
         }
         // Final suspension point before starting the run.
@@ -681,12 +690,17 @@ actor AgentSession {
         return stopped
     }
 
-    func approve(requestID: String, decision: ApprovalDecision) async throws {
-        try await gate.resolve(requestID, decision: decision)
+    func approve(requestID: String, decision: ApprovalDecision, answer: AgentQuestionAnswer? = nil) async throws {
+        try await gate.resolve(requestID, decision: decision, answer: answer)
     }
 
     var pendingApprovals: [ApprovalRequest] {
         get async { await gate.pending }
+    }
+
+    /// The worker tags records through this sequence as initial replay.
+    func replayBoundary() async throws -> UInt64 {
+        try await log.replayBoundary()
     }
 
     func events(afterSeq: UInt64) async throws -> AsyncStream<SessionEventRecord> {
@@ -731,7 +745,7 @@ actor AgentSession {
                     }
                 }.joined()
                 let taken = queued.remove(at: queued.firstIndex { $0.injected == injected } ?? 0)
-                await record(.userMessage(id: taken.id, text: taken.text, attachments: taken.attachments))
+                await record(.userMessage(id: taken.id, text: taken.text, attachments: taken.attachments, source: taken.source))
             default: break
             }
         case let .messageUpdate(_, update):

@@ -167,7 +167,7 @@ struct PromptCacheTests {
                 #expect(user.hasSuffix(SystemState.closingTag + "\n\n" + typed))
             }
             #expect(log.compactMap {
-                if case let .userMessage(_, text, _) = $0.event {
+                if case let .userMessage(_, text, _, _) = $0.event {
                     text
                 } else {
                     nil
@@ -303,7 +303,7 @@ struct PromptCacheTests {
             }
             for event in events {
                 switch event {
-                case let .promptSubmitted(t, _), let .userMessage(_, t, _), let .userMessageQueued(_, t, _), let .steered(t): #expect(!t.contains(SystemState.openingTag))
+                case let .promptSubmitted(t, _), let .userMessage(_, t, _, _), let .userMessageQueued(_, t, _, _), let .steered(t): #expect(!t.contains(SystemState.openingTag))
                 default: break
                 }
             }

@@ -44,6 +44,11 @@ struct HostRequest: Sendable {
 
 typealias HostReply = (WireReply, [OwnedDescriptor])
 
+/// Each `Apelind/Dispatch/<Domain>Handler.swift` that names itself one is this.
+protocol DomainHandler {
+    static func handle(_ request: HostRequest, host: SessionHost) async -> HostReply
+}
+
 /// Exhaustively routes requests after checking `CallerPolicy` and per-operation agent/Confirm authorization.
 enum Dispatcher {
     private static let unscopedGit: Set<AppOperation> = [
@@ -180,11 +185,14 @@ enum Dispatcher {
             }
             return await host.forward(scoped, to: .diagnostics)
         // Agent
-        case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentApprove, .agentUpdatePolicy, .agentAttach,
+        case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach,
              .agentList, .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
              .agentAPIConfiguration, .agentModelList, .agentModelActivate, .agentSignIn, .agentSignInRespond,
              .agentSignInCancel, .agentSignOut:
             return await AgentHandler.handle(request, host: host)
+        // Chat channels
+        case .channelStatus, .channelSignIn, .channelVerifyCode, .channelConfigure, .channelSignOut, .channelSend:
+            return await ChannelHandler.handle(request, host: host)
         }
     }
 
