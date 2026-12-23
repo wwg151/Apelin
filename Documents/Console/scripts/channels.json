@@ -1,0 +1,21 @@
+{
+  "name": "channels: reads QQ ClawBot status, refuses invalid settings, credentials and pushes without changing them, and (when run by name) signs out QQ ClawBot",
+  "steps": [
+    {"op": "hello"},
+    {"op": "channelStatus", "label": "qq-status", "request": {"kind": "qqClawBot"}},
+    {"op": "expect", "request": {"step": "qq-status", "path": "response.kind", "equals": "qqClawBot"}},
+    {"op": "channelConfigure", "label": "bad-project", "allowError": true,
+     "request": {"kind": "qqClawBot", "projectName": "../not-a-project"}},
+    {"op": "expect", "request": {"step": "bad-project", "errorCode": "badRequest"}},
+    {"op": "channelSignIn", "label": "bad-credentials", "allowError": true,
+     "request": {"kind": "weChatClawBot", "qqCredentials": {"appID": "", "appSecret": ""}}},
+    {"op": "expect", "request": {"step": "bad-credentials", "errorCode": "badRequest"}},
+    {"op": "channelVerifyCode", "label": "empty-code", "request": {"code": ""}},
+    {"op": "channelSend", "label": "unknown-channel", "request": {
+      "channel": "unknown", "title": "Console check", "text": "No channel sends this."
+    }},
+    {"op": "expect", "request": {"step": "unknown-channel", "path": "response.ok", "equals": false}},
+    {"op": "channelSignOut", "label": "qq-sign-out", "request": {"kind": "qqClawBot"}},
+    {"op": "expect", "request": {"step": "qq-sign-out", "path": "response.phase", "equals": "off"}}
+  ]
+}

@@ -15,6 +15,9 @@
      "request": {"taskID": "${agent.response.task.taskID}", "afterSeq": 0, "waitMilliseconds": 2000}},
     {"op": "agentUpdatePolicy", "label": "update-policy",
      "request": {"sessionID": "${agent.response.sessionID}", "asksBeforeScreen": false}},
+    {"op": "agentConfigure", "label": "configure-unknown", "allowError": true,
+     "request": {"sessionID": "no-such-console-session", "provider": "githubCopilot", "model": "gpt-4o"}},
+    {"op": "expect", "request": {"step": "configure-unknown", "ok": false}},
 
     {"op": "agentPrompt", "request": {"sessionID": "${agent.response.sessionID}", "text": "List the files in this project. Do nothing else."}},
     {"op": "wait", "request": {"seconds": 5}},

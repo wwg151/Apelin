@@ -67,6 +67,9 @@
       "before": [{"mobile": "cp \"$DATA/Settings/distribution.json\" \"$DATA/Settings/distribution.json.harness\" 2>/dev/null || true"}],
       "after": [{"mobile": "if [ -f \"$DATA/Settings/distribution.json.harness\" ]; then mv \"$DATA/Settings/distribution.json.harness\" \"$DATA/Settings/distribution.json\"; fi"}]
     },
+    "channels": {
+      "manual": "signs out the QQ ClawBot sign-in on the device; run it by name only where that sign-in may be cleared"
+    },
     "i2-git-commit": {
       "needs": ["project:I2GitCheck"],
       "before": [
