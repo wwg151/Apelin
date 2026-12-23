@@ -61,7 +61,7 @@ final class BuildWorkerTests: XCTestCase {
         let usable = Set(worker.extensionList().extensions.filter { $0.kind != .workspace && $0.problems.isEmpty }.map(\.id))
         XCTAssertEqual(usable, ["wiki.qaq.apelin.dev.app", "wiki.qaq.apelin.dev.tweak", "wiki.qaq.apelin.dev.cli", "wiki.qaq.apelin.dev.preferences"])
         let (found, _, _) = try XCTUnwrap(worker.catalog.template("wiki.qaq.apelin.dev.tweak/objc-hook"))
-        XCTAssertEqual(found.root.standardizedFileURL, appDevelopment.appendingPathComponent("wiki.qaq.apelin.dev.tweak").standardizedFileURL)
+        XCTAssertEqual(found.root.standardizedFileURL.path, appDevelopment.appendingPathComponent("wiki.qaq.apelin.dev.tweak").standardizedFileURL.path)
     }
 
     func testCreateCheckBuildAsTheHostSeesIt() throws {

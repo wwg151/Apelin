@@ -291,19 +291,19 @@ harness:
 		echo "error: no $$mod.swiftmodule under $$scratch" >&2; return 1; \
 	}; \
 	module_flags() { \
-		local scratch="$$1" module="$${2:-ApelinProtocol}" m; m="$$(find_mod "$$scratch" "$$module")" || return 1; echo "-I $$m"; \
-		{ find "$$scratch/out" -name '*.modulemap' -path '*GeneratedModuleMaps*' 2>/dev/null; \
-		  find "$$scratch" -path '*/debug/*.build/module.modulemap' -not -path '*/out/*' -not -path '*/index-build/*' 2>/dev/null; \
-		  find "$$scratch/checkouts" -name module.modulemap -not -path '*/Tests/*' 2>/dev/null; } \
+		local scratch="$$1" module="$${2:-ApelinProtocol}" sources="$${3:-}" m; m="$$(find_mod "$$scratch" "$$module")" || return 1; echo "-I $$m"; \
+		{ find "$$scratch/out" -name '*.modulemap' -path '*GeneratedModuleMaps*' 2>/dev/null || true; \
+		  find "$$scratch" -path '*/debug/*.build/module.modulemap' -not -path '*/out/*' -not -path '*/index-build/*' 2>/dev/null || true; \
+		  find "$$scratch/checkouts" -name module.modulemap -not -path '*/Tests/*' 2>/dev/null || true; \
+		  if [[ -n "$$sources" ]]; then find "$$sources" -name module.modulemap 2>/dev/null || true; fi; } \
 			| sed 's/^/-Xcc -fmodule-map-file=/'; \
-		find "$$scratch/artifacts" -type d -name '*.framework' -path '*/macos-*' -prune 2>/dev/null \
-			| xargs -n1 dirname | sort -u | sed 's/^/-F /'; \
+		{ find "$$scratch/artifacts" -type d -name '*.framework' -path '*/macos-*' -prune 2>/dev/null || true; } \
+			| sed 's|/[^/]*$$||' | sort -u | sed 's|^|-F |'; \
 	}; \
 	toolhost_modules="$$(find_mod "$(TOOLHOST_SCRATCH)" ApelinToolHost)"; \
 	modules="$$(find_mod "$(SWIFTPM_SCRATCH)" ApelinProtocol)"; \
-	kit_flags="$$(module_flags "$(SWIFTPM_SCRATCH)" 2>/dev/null)"; \
-	iris_flags="$$(module_flags "$(IRISIN_SCRATCH)" IrisinInstaller 2>/dev/null)"; \
-	[[ -n "$$iris_flags" ]] || { echo "error: no IrisinInstaller.swiftmodule under $(IRISIN_SCRATCH)" >&2; exit 1; }; \
+	kit_flags="$$(module_flags "$(SWIFTPM_SCRATCH)")" || { echo "error: no ApelinProtocol.swiftmodule under $(SWIFTPM_SCRATCH)" >&2; exit 1; }; \
+	iris_flags="$$(module_flags "$(IRISIN_SCRATCH)" IrisinInstaller "$(IRISIN_PACKAGE)/Sources")" || { echo "error: no IrisinInstaller.swiftmodule under $(IRISIN_SCRATCH)" >&2; exit 1; }; \
 	"$(HOST_TESTS)" app-harness "$$modules" && \
 	"$(HOST_TESTS)" chat-transcript "$$modules" && \
 	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" $$kit_flags $$iris_flags -I "$$toolhost_modules" \

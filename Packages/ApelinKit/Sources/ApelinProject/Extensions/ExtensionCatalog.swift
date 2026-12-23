@@ -65,7 +65,7 @@ public struct ExtensionCatalog: Sendable {
     /// same way, so a bad folder in either is listed with what is wrong.
     private static func scan(_ directory: URL, bundled: URL?) -> [DiscoveredExtension] {
         let installed = scanOne(directory)
-        guard let bundled, bundled.standardizedFileURL != directory.standardizedFileURL else { return installed }
+        guard let bundled, bundled.standardizedFileURL.path != directory.standardizedFileURL.path else { return installed }
         let served = Set(installed.filter(\.isUsable).compactMap { $0.manifest?.id })
         let carried = scanOne(bundled).filter { item in
             guard let id = item.manifest?.id else { return true }

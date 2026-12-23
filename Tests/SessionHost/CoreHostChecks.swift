@@ -284,16 +284,22 @@ func taskRegistryAndResumeChecks() async throws {
         let (caughtUp, keptAhead, nextEvt) = await (lr.record(behind), lr.record(ahead), lr.append(behind, kind: "log", payload: .object(["line": .string("after")])))
         check(caughtUp?.updatedAt == base.addingTimeInterval(120) && caughtUp?.lastSeq == EventSeq(2) && keptAhead?.updatedAt == base.addingTimeInterval(600) && nextEvt?.seq == EventSeq(3), "lagging record reconciles timestamp/seq without moving backwards")
 
-        // 6. Terminal tasks load event logs lazily on attach/lastEvent; unfinished tasks still load eagerly.
+        // 6. A finished task whose closing state reads stays cold until asked for;
+        // one whose closing state is unreadable is repaired at load; unfinished
+        // tasks are read eagerly and their torn tail is cut.
         let lazyDir = scratch.appendingPathComponent("lazy-events")
         let (l1, _) = await loadRegistry(lazyDir)
         let lazyDone = await l1.create(kind: .build, owner: .build, ownerKey: "lazy-done")
-        await logLine(l1, lazyDone.taskID, "built")
+        await logLine(l1, lazyDone.taskID, "built before load")
         await l1.finish(lazyDone.taskID, .succeeded)
-        var lazyLines = try String(contentsOf: logURL(lazyDir, lazyDone.taskID), encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
-        lazyLines[1] = #"{"seq":2,"kind":"state","time":"bad"}"#
-        let lazyCorruptLog = lazyLines.joined(separator: "\n")
-        try Data(lazyCorruptLog.utf8).write(to: logURL(lazyDir, lazyDone.taskID))
+
+        let repairedDone = await l1.create(kind: .build, owner: .build, ownerKey: "repaired-done")
+        await logLine(l1, repairedDone.taskID, "partial")
+        await l1.finish(repairedDone.taskID, .succeeded)
+        var repairLines = try String(contentsOf: logURL(lazyDir, repairedDone.taskID), encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
+        repairLines[1] = #"{"seq":2,"kind":"state","time":"bad"}"#
+        let repairedCorruptLog = repairLines.joined(separator: "\n")
+        try Data(repairedCorruptLog.utf8).write(to: logURL(lazyDir, repairedDone.taskID))
 
         let lazyTitled = await l1.create(kind: .agent, owner: .agent, ownerKey: UUID().uuidString.lowercased())
         await l1.append(lazyTitled.taskID, kind: "title", payload: .object(["text": .string("Lazy Title")]))
@@ -305,33 +311,51 @@ func taskRegistryAndResumeChecks() async throws {
 
         let (l2, lazyUnfinished) = await loadRegistry(lazyDir)
         let eagerDiskLog = try String(contentsOf: logURL(lazyDir, eagerOpen.taskID), encoding: .utf8)
-        let lazyDiskLogBefore = try String(contentsOf: logURL(lazyDir, lazyDone.taskID), encoding: .utf8)
+        let lazyDoneDiskLog = try String(contentsOf: logURL(lazyDir, lazyDone.taskID), encoding: .utf8)
         let lazyDiskRecBefore = try JSONCoding.decoder().decode(TaskRegistry.Record.self, from: Data(contentsOf: recURL(lazyDir, lazyDone.taskID)))
+        let repairedDiskLog = try String(contentsOf: logURL(lazyDir, repairedDone.taskID), encoding: .utf8)
+        let repairedDiskRec = try JSONCoding.decoder().decode(TaskRegistry.Record.self, from: Data(contentsOf: recURL(lazyDir, repairedDone.taskID)))
+        let repairedEvents = repairedDiskLog.split(whereSeparator: \.isNewline).compactMap { try? JSONCoding.decode(TaskEvent.self, from: Data($0.utf8)) }
         let eagerRec = await l2.record(eagerOpen.taskID)
         check(
             lazyUnfinished.map(\.id) == [eagerOpen.taskID]
                 && eagerRec?.lastSeq == EventSeq(1)
                 && !eagerDiskLog.contains(#""seq":2"#)
-                && lazyDiskLogBefore == lazyCorruptLog
-                && lazyDiskRecBefore.lastSeq == EventSeq(2),
-            "load eagerly reads unfinished tasks and leaves terminal event logs unread until accessed",
+                && lazyDiskRecBefore.lastSeq == EventSeq(2)
+                && lazyDoneDiskLog.contains("built before load")
+                && repairedDiskLog != repairedCorruptLog
+                && repairedDiskRec.lastSeq == EventSeq(3)
+                && repairedEvents.last?.seq == EventSeq(3)
+                && repairedEvents.last?.kind == TaskEvent.stateKind
+                && repairedEvents.last?.payload?["state"]?.stringValue == TaskState.succeeded.rawValue,
+            "load eagerly reads unfinished tasks, repairs a corrupt terminal tail, and leaves intact terminal logs cold",
         )
 
+        // Rewriting the cold task's log after load proves its events are read on demand.
+        var lazyLines = try String(contentsOf: logURL(lazyDir, lazyDone.taskID), encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
+        lazyLines[0] = String(decoding: try JSONCoding.encode(TaskEvent(seq: EventSeq(1), kind: "log", payload: .object(["line": .string("built after load")]))), as: UTF8.self)
+        try Data(lazyLines.joined(separator: "\n").utf8).write(to: logURL(lazyDir, lazyDone.taskID))
         let lazyBatch = try await l2.attach(lazyDone.taskID, as: .buildAttach, afterSeq: .start, waitMilliseconds: 0)
+        let repairedBatch = try await l2.attach(repairedDone.taskID, as: .buildAttach, afterSeq: .start, waitMilliseconds: 0)
         let lazyDiskRecAfter = try JSONCoding.decoder().decode(TaskRegistry.Record.self, from: Data(contentsOf: recURL(lazyDir, lazyDone.taskID)))
         let lazyRecAfter = await l2.record(lazyDone.taskID)
         let lazyTitle = await l2.lastEvent(lazyTitled.taskID, kind: "title")?.payload?["text"]?.stringValue
         check(
             lazyBatch.finished
                 && lazyBatch.state == .succeeded
-                && lazyBatch.lastSeq == EventSeq(3)
-                && lazyBatch.events.map(\.seq.rawValue) == [1, 2, 3]
-                && lazyBatch.events[1].kind == TaskRegistry.unreadableKind
-                && lazyBatch.events[2].kind == TaskEvent.stateKind
-                && lazyRecAfter?.lastSeq == EventSeq(3)
-                && lazyDiskRecAfter.lastSeq == EventSeq(3)
+                && lazyBatch.lastSeq == EventSeq(2)
+                && lazyBatch.events.map(\.seq.rawValue) == [1, 2]
+                && lazyBatch.events.first?.payload?["line"]?.stringValue == "built after load"
+                && repairedBatch.finished
+                && repairedBatch.state == .succeeded
+                && repairedBatch.lastSeq == EventSeq(3)
+                && repairedBatch.events.map(\.seq.rawValue) == [1, 2, 3]
+                && repairedBatch.events[1].kind == TaskRegistry.unreadableKind
+                && repairedBatch.events[2].kind == TaskEvent.stateKind
+                && lazyRecAfter?.lastSeq == EventSeq(2)
+                && lazyDiskRecAfter.lastSeq == EventSeq(2)
                 && lazyTitle == "Lazy Title",
-            "attaching or querying lastEvent on a terminal task lazily loads and reconciles missing closing state",
+            "attaching or querying lastEvent on a terminal task reads its log on demand",
         )
     }
 
@@ -600,8 +624,8 @@ func terminalAndRunCodeChecks() async throws {
         let vars = Dictionary(entries.map { e -> (String, String) in let p = e.split(separator: "=", maxSplits: 1).map(String.init); return (p[0], p.count > 1 ? p[1] : "") }) { f, _ in f }
         let tempEnv = AgentRunCode.environment(preset: nil, project: ResolvedProject(id: "temporary:\(UUID().uuidString)", name: "t", path: projPath), installRoot: "/", home: home)
         let presetEnv = AgentRunCode.environment(preset: .init(argv: ["/bin/ls"], environment: ["GIT_PAGER=cat"]), project: project, installRoot: "/var/jb", home: home)
-        check(entries.count == vars.count && vars["PATH"] == "\(bin):/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/local/bin:/usr/bin:/bin" && vars["SDKROOT"] == oldSDK && vars["IPHONEOS_DEPLOYMENT_TARGET"] == "15.0" && vars["HOME"] == home && vars["APELIN_PROJECT_ROOT"] == projPath && vars["TMPDIR"] == "/var/jb/var/tmp" && entries.allSatisfy { !$0.contains("tok3n") && !$0.contains("inst-secret") }, "shell_run project env exact without secret leaks")
-        check(tempEnv.contains("SDKROOT=\(newSDK)") && tempEnv.contains("IPHONEOS_DEPLOYMENT_TARGET=16.0") && presetEnv.first == "GIT_PAGER=cat" && presetEnv.contains("PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/local/bin:/usr/bin:/bin") && !presetEnv.contains { $0.hasPrefix("SDKROOT=") || $0.hasPrefix("APELIN_TOOLCHAIN_BIN=") || $0.contains(bin) }, "temporary chat uses defaults; preset uses bare search path")
+        check(entries.count == vars.count && vars["PATH"] == "\(bin):/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/local/bin:/usr/bin:/bin:/var/jb/Applications/Apelin.app/Vendor/bin" && vars["SDKROOT"] == oldSDK && vars["IPHONEOS_DEPLOYMENT_TARGET"] == "15.0" && vars["HOME"] == home && vars["APELIN_PROJECT_ROOT"] == projPath && vars["TMPDIR"] == "/var/jb/var/tmp" && entries.allSatisfy { !$0.contains("tok3n") && !$0.contains("inst-secret") }, "shell_run project env exact without secret leaks")
+        check(tempEnv.contains("SDKROOT=\(newSDK)") && tempEnv.contains("IPHONEOS_DEPLOYMENT_TARGET=16.0") && presetEnv.first == "GIT_PAGER=cat" && presetEnv.contains("PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/local/bin:/usr/bin:/bin:/var/jb/Applications/Apelin.app/Vendor/bin") && !presetEnv.contains { $0.hasPrefix("SDKROOT=") || $0.hasPrefix("APELIN_TOOLCHAIN_BIN=") || $0.contains(bin) }, "temporary chat uses defaults; preset uses bare search path")
     }
 
     // MARK: shell_run argv lookup & execution

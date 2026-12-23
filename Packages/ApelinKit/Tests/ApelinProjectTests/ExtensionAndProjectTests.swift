@@ -67,7 +67,7 @@ final class ExtensionAndProjectTests: XCTestCase {
             let carried = ExtensionCatalog(directory: installed, bundled: bundled)
             XCTAssertEqual(carried.usable.compactMap { $0.manifest?.id }.sorted(), ["wiki.qaq.apelin.dev.cli", "wiki.qaq.apelin.dev.tweak"])
             for item in carried.usable {
-                XCTAssertEqual(item.root.deletingLastPathComponent().standardizedFileURL, bundled.standardizedFileURL)
+                XCTAssertEqual(item.root.deletingLastPathComponent().standardizedFileURL.path, bundled.standardizedFileURL.path)
             }
             XCTAssertNotNil(carried.template("wiki.qaq.apelin.dev.tweak/objc-hook"))
 
@@ -76,12 +76,12 @@ final class ExtensionAndProjectTests: XCTestCase {
             let both = ExtensionCatalog(directory: installed, bundled: bundled)
             XCTAssertEqual(both.usable.count, 2)
             XCTAssertEqual(
-                try XCTUnwrap(both.usableExtension("wiki.qaq.apelin.dev.tweak")).root.standardizedFileURL,
-                installed.appendingPathComponent("wiki.qaq.apelin.dev.tweak").standardizedFileURL,
+                try XCTUnwrap(both.usableExtension("wiki.qaq.apelin.dev.tweak")).root.standardizedFileURL.path,
+                installed.appendingPathComponent("wiki.qaq.apelin.dev.tweak").standardizedFileURL.path,
             )
             XCTAssertEqual(
-                try XCTUnwrap(both.usableExtension("wiki.qaq.apelin.dev.cli")).root.standardizedFileURL,
-                bundled.appendingPathComponent("wiki.qaq.apelin.dev.cli").standardizedFileURL,
+                try XCTUnwrap(both.usableExtension("wiki.qaq.apelin.dev.cli")).root.standardizedFileURL.path,
+                bundled.appendingPathComponent("wiki.qaq.apelin.dev.cli").standardizedFileURL.path,
             )
         }
     }
