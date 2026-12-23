@@ -38,6 +38,12 @@ actor TaskRegistry {
         /// (an install's installation ID, a `TaskResume.Plan`). Nil: it
         /// cannot be resumed.
         var resume: JSONValue?
+
+        /// Orders tasks of one session by creation, the later superseding the
+        /// earlier; `AgentConversationList` and the registry's pruning use it.
+        var recencyKey: (Date, UInt64, String) {
+            (createdAt, lastSeq.rawValue, id.rawValue)
+        }
     }
 
     /// How much of a task's event log is kept. Only a task given a budget (a
