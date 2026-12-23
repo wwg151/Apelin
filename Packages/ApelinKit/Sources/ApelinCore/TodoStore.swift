@@ -182,7 +182,7 @@ public struct TodoStore: Sendable {
         guard contents.unreadableLists[sessionID] == nil else {
             throw CocoaError(.coderReadCorrupt)
         }
-        return contents.lists[sessionID]?.items.items ?? TodoList()
+        return TodoList(items: contents.lists[sessionID]?.items.items ?? [])
     }
 
     /// Replaces `sessionID`'s list.
