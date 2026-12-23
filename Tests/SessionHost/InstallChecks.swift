@@ -182,7 +182,10 @@ func installBridgeAndConflictsChecks() async throws {
         await expectErrorAsync("an agent install opting into external replacement", code: .denied) {
             _ = try await install.install(replacement, caller: agent)
         }
-        let replacementBatch = try await runInstall("art-foreign", foreignDigest, caller: .app)
+        let replacementBatch = try await waitForEnd(registry, install.install(
+            InstallPackageRequest(artifactID: "art-foreign", digest: foreignDigest, allowExternalReplacement: true),
+            caller: .app,
+        ))
         let replacedVersion = try FakeDatabase(irisin: irisin, extra: extra).installedPackages()["com.example.foreign"]?.version
         check(replacementBatch.state == .succeeded && replacedVersion == "2", "an explicit app build install replaces the foreign package")
 
