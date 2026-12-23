@@ -697,8 +697,8 @@ actor QQChannel {
             let opened: AgentOpenResponse = try await send(AgentOpenRequest(
                 projectName: project, temporaryID: temporaryID, sessionID: sessionID,
                 provider: model.provider, model: model.model, approvalMode: approvalMode,
-                asksBeforeScreen: true, allowsUnlock: false, reasoningEffort: effort,
-                title: AgentConversationRules.title(text), origin: ChatChannel.qq
+                asksBeforeScreen: true, reasoningEffort: effort,
+                title: AgentConversationRules.title(text), origin: ChatChannel.qq, allowsUnlock: false
             ))
             try check(current)
             if isOwner, project == record.projectName {
@@ -714,8 +714,8 @@ actor QQChannel {
             _ = try await send(AgentPromptRequest(
                 sessionID: opened.sessionID, text: text, messageID: messageID,
                 provider: model.provider, model: model.model, reasoningEffort: effort,
-                approvalMode: approvalMode, asksBeforeScreen: true, allowsUnlock: false,
-                source: ChatChannel.qq
+                approvalMode: approvalMode, asksBeforeScreen: true,
+                source: ChatChannel.qq, allowsUnlock: false
             ))
         } catch {
             guard current == generation, turn?.messageID == messageID else { return }
