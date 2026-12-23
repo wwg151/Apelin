@@ -304,9 +304,18 @@ harness:
 	modules="$$(find_mod "$(SWIFTPM_SCRATCH)" ApelinProtocol)"; \
 	kit_flags="$$(module_flags "$(SWIFTPM_SCRATCH)")" || { echo "error: no ApelinProtocol.swiftmodule under $(SWIFTPM_SCRATCH)" >&2; exit 1; }; \
 	iris_flags="$$(module_flags "$(IRISIN_SCRATCH)" IrisinInstaller "$(IRISIN_PACKAGE)/Sources")" || { echo "error: no IrisinInstaller.swiftmodule under $(IRISIN_SCRATCH)" >&2; exit 1; }; \
+	apelind_flags="$$(printf '%s\n' $$kit_flags $$iris_flags | awk ' \
+		$$0 == "-Xcc" { pending = 1; next } \
+		pending { pending = 0; \
+			if (index($$0, "-fmodule-map-file=") == 1) { \
+				n = split($$0, parts, "/"); \
+				if (parts[n - 1] == "GeneratedModuleMaps" && seen[parts[n]]++) next; \
+			} \
+			print "-Xcc"; print; next } \
+		{ print }')"; \
 	"$(HOST_TESTS)" app-harness "$$modules" && \
 	"$(HOST_TESTS)" chat-transcript "$$modules" && \
-	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" $$kit_flags $$iris_flags -I "$$toolhost_modules" \
+	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" $$apelind_flags -I "$$toolhost_modules" \
 		$$(find "$(ROOT_DIR)/Shared/Protocol" "$(ROOT_DIR)/Apelind" -name '*.swift' | sort) "$(ROOT_DIR)/Shared/RoothideRoot.swift" && \
 	echo "ok: apelind typechecks for macOS" && \
 	swift build --package-path "$(APELINKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" --product apelin-environment-harness && \
