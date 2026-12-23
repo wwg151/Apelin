@@ -35,9 +35,9 @@ Add **[apt.owngoal.dev](https://apt.owngoal.dev/)** in your preferred package ma
 
 Apelin installs the packages you build with its built-in installer and needs no separate package-manager plugin. An A12 or later is needed for the compilers. Which iOS versions and CPUs can run Swift depends on the toolchain release: [Compatibility](Documents/Compatibility.md) lists them.
 
-The development extensions add the project templates and come with Apelin by default; Apelin still works if you remove one. The tweak template depends on an injection framework, which Apelin itself does not.
+Apelin carries all four project templates inside its app bundle, so installing Apelin needs no extension packages. Installing a standalone extension package overrides the bundled version, and Apelin still works if you remove one. The tweak template depends on an injection framework, which Apelin itself does not.
 
-| Extension | Adds |
+| Extension package | Adds |
 | --- | --- |
 | `wiki.qaq.apelin.dev.app` | UIKit apps in Objective-C or Swift |
 | `wiki.qaq.apelin.dev.tweak` | Tweaks |

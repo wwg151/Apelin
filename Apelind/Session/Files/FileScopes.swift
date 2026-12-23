@@ -25,7 +25,12 @@ struct FileScopes: Sendable {
             return try .directory(component(dataFolder.sdks.path, id))
         }
         if let id = Self.suffix(scopeID, "extension:") {
-            return try .directory(component(bootstrapPath("/usr/share/apelin/development", installRoot: installRoot), id))
+            let installed = try component(bootstrapPath("/usr/share/apelin/development", installRoot: installRoot), id)
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: installed, isDirectory: &isDirectory), isDirectory.boolValue {
+                return .directory(installed)
+            }
+            return try .directory(component(bootstrapPath("/Applications/Apelin.app/Development", installRoot: installRoot), id))
         }
         if let id = Self.suffix(scopeID, "agent-tools:") {
             return try .directory(component(bootstrapPath("/usr/share/apelin/agent-tools", installRoot: installRoot), id))

@@ -221,6 +221,49 @@ struct ReadOnlyRootTests {
         #expect(!writeMsg.contains("also read"))
         await #expect(throws: ToolDeniedError.self) { _ = try await f.run(.fileRead, ["path": .string(f.header)], mode: .relaxed, readOnly: ReadOnlyRoots.none) }
     }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `the bundled app copy is a read-only extension root too`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let bundled = home.home.appendingPathComponent("jb/Applications/Apelin.app/Development")
+        let header = bundled.appendingPathComponent("wiki.qaq.apelin.dev.preferences/support/include/Preferences/PSListController.h")
+        try FileManager.default.createDirectory(at: header.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "@interface PSSpecifier : NSObject\n@end\n".write(to: header, atomically: true, encoding: .utf8)
+        let outside = home.home.appendingPathComponent("outside/secret.txt")
+        try FileManager.default.createDirectory(at: outside.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "secret\n".write(to: outside, atomically: true, encoding: .utf8)
+        let roots = ReadOnlyRoots(installRoot: home.home.appendingPathComponent("jb").path, dataRoot: home.dataRoot)
+        #expect(roots.bundledExtensions == bundled.path)
+        #expect(roots.described?.contains("the copy in Apelin's app bundle (\(bundled.path))") == true)
+
+        let asked = LockedBox(0)
+        let runner = try ToolRunner(
+            sessionID: UUID().uuidString, project: home.project, root: ScopedRoot(home.projectURL),
+            policy: ApprovalPolicy(mode: .confirm), host: home.host(), digests: MockDigestLedger(),
+            gate: ApprovalGate { _ in asked.withValue { $0 += 1 } }, readOnlyRoots: roots,
+        )
+        let read = toolText(try await runner.run(.local(.fileRead), toolCallID: UUID().uuidString, arguments: ["path": .string(header.path)], cancellation: nil))
+        #expect(read.contains("interface PSSpecifier") && asked.withValue { $0 } == 0)
+        let readError: String
+        do {
+            _ = try await runner.run(.local(.fileRead), toolCallID: UUID().uuidString, arguments: ["path": .string(outside.path)], cancellation: nil)
+            readError = ""
+        } catch {
+            readError = error.localizedDescription
+        }
+        #expect(readError.contains("is outside the project"))
+        #expect(readError.contains("the copy in Apelin's app bundle (\(bundled.path))"))
+        #expect(readError.contains("the registered SDKs"))
+        let writeError: String
+        do {
+            _ = try await runner.run(.local(.fileWrite), toolCallID: UUID().uuidString, arguments: ["path": .string(header.path), "content": "x"], cancellation: nil)
+            writeError = ""
+        } catch {
+            writeError = error.localizedDescription
+        }
+        #expect(writeError.contains("is outside the project") && !writeError.contains("also read"))
+    }
 }
 
 @Suite("Showing project files to the user")

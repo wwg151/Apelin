@@ -15,11 +15,15 @@ public final class BuildWorker: @unchecked Sendable {
     let dataFolder: DataFolder
     let store: ProjectStore
     let registry: EnvironmentRegistry
+    /// Where extensions are scanned; the install root's development folder unless a test says otherwise.
     let extensionDirectory: URL
+    /// The four the package carries inside the app bundle, scanned for the ids
+    /// the installed folder has none of. Nil where a test names its own folder.
+    let bundledExtensionDirectory: URL?
     private let lock = PthreadLock()
     private var running: [TaskID: BuildCancellation] = [:]
 
-    init(installRoot: String, home: String, registry: EnvironmentRegistry? = nil, extensionDirectory: URL? = nil) {
+    init(installRoot: String, home: String, registry: EnvironmentRegistry? = nil, extensionDirectory: URL? = nil, bundledExtensionDirectory: URL? = nil) {
         self.installRoot = installRoot
         self.home = home
         let folder = DataFolder(home: home)
@@ -27,6 +31,11 @@ public final class BuildWorker: @unchecked Sendable {
         store = ProjectStore(dataFolder: folder)
         self.registry = registry ?? EnvironmentStores(dataFolder: folder)
         self.extensionDirectory = extensionDirectory ?? ExtensionCatalog.directory(installRoot: installRoot)
+        // A test that names its own folder sees only that folder unless it
+        // names a bundled one too: the app bundle's copy is a device's.
+        self.bundledExtensionDirectory =
+            bundledExtensionDirectory
+            ?? (extensionDirectory == nil ? ExtensionCatalog.bundledDirectory(installRoot: installRoot) : nil)
     }
 
     public convenience init(assignment: WorkerAssignment) {
@@ -34,7 +43,7 @@ public final class BuildWorker: @unchecked Sendable {
     }
 
     var catalog: ExtensionCatalog {
-        ExtensionCatalog(directory: extensionDirectory)
+        ExtensionCatalog(directory: extensionDirectory, bundled: bundledExtensionDirectory)
     }
 
     public typealias Emit = @Sendable (TaskID, String, JSONValue?) -> Void

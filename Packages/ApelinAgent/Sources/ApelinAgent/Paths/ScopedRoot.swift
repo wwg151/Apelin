@@ -217,27 +217,41 @@ struct WriteTarget: Sendable {
     }
 }
 
-/// Absolute-path-only read roots outside the project (development extensions and registered SDKs).
+/// Absolute-path-only read roots outside the project: Apelin's development
+/// extensions, whose support folders hold the headers and link stubs a
+/// template builds with, and the registered SDKs. Only an absolute path
+/// reaches one, and only when its realpath lies inside the folder's; a
+/// relative path is always the project's.
 struct ReadOnlyRoots: Sendable {
     static let tools: Set<AgentToolName> = [.fileRead, .fileList, .fileGrep, .fileFind]
-    static let none = ReadOnlyRoots(developmentExtensions: nil, sdks: nil)
+    static let none = ReadOnlyRoots(developmentExtensions: nil, bundledExtensions: nil, sdks: nil)
 
+    /// `<install root>/usr/share/apelin/development`; nil without an install root.
     let developmentExtensions: String?
+    /// The copy Apelin's own package carries inside its app bundle, when it is
+    /// there; nil without an install root or with the app installed without it.
+    let bundledExtensions: String?
+    /// The data folder's `SDKs`.
     let sdks: String?
 
-    private init(developmentExtensions: String?, sdks: String?) {
-        self.developmentExtensions = developmentExtensions; self.sdks = sdks
+    private init(developmentExtensions: String?, bundledExtensions: String?, sdks: String?) {
+        self.developmentExtensions = developmentExtensions
+        self.bundledExtensions = bundledExtensions
+        self.sdks = sdks
     }
 
     init(installRoot: String?, dataRoot: ApelinDataRoot) {
         developmentExtensions = installRoot.map { ExtensionCatalog.directory(installRoot: $0).path }
+        bundledExtensions = installRoot
+            .map { ExtensionCatalog.bundledDirectory(installRoot: $0).path }
+            .flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
         sdks = DataFolder(root: dataRoot.url).sdks.path
     }
 
     func root(containing path: String) -> (root: ScopedRoot, shownAs: String)? {
         let trimmed = path.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("/"), let real = CanonicalPath.resolve(trimmed) else { return nil }
-        for folder in [developmentExtensions, sdks].compactMap(\.self) {
+        for folder in [developmentExtensions, bundledExtensions, sdks].compactMap(\.self) {
             if let root = try? ScopedRoot(URL(fileURLWithPath: folder, isDirectory: true)), root.contains(real) {
                 return (root, folder)
             }
@@ -248,6 +262,7 @@ struct ReadOnlyRoots: Sendable {
     var described: String? {
         let named = [
             developmentExtensions.map { "Apelin's development extensions (\($0))" },
+            bundledExtensions.map { "the copy in Apelin's app bundle (\($0))" },
             sdks.map { "the registered SDKs (\($0))" },
         ].compactMap(\.self)
         return named.isEmpty ? nil : named.joined(separator: " or ")

@@ -86,7 +86,6 @@ EXTENSIONS_PACKAGER := $(ROOT_DIR)/Extensions/Development/package-extensions.sh
 AGENT_TOOLS_BUILDER := $(ROOT_DIR)/Extensions/AgentTools/Disassembler/Scripts/build-agent-tools.sh
 AGENT_TOOLS_SCRATCH ?= $(DERIVED_DATA)/AgentToolsSPM
 DEV_EXTENSIONS      := wiki.qaq.apelin.dev.app wiki.qaq.apelin.dev.tweak wiki.qaq.apelin.dev.cli wiki.qaq.apelin.dev.preferences
-DEV_RECOMMENDS      := wiki.qaq.apelin.dev.app, wiki.qaq.apelin.dev.tweak, wiki.qaq.apelin.dev.cli, wiki.qaq.apelin.dev.preferences
 DIAGNOSTICS_SCRATCH := $(call package_scratch,ApelinDiagnostics)
 AGENT_SCRATCH       := $(call package_scratch,ApelinAgent)
 IOS_DEPLOYMENT_FLOOR := $(shell sed -n 's/^[[:space:]]*IPHONEOS_DEPLOYMENT_TARGET[[:space:]]*=[[:space:]]*\([0-9.]*\).*/\1/p' "$(CONFIG_DIR)/Base.xcconfig")
@@ -209,13 +208,15 @@ check:
 		|| { echo "error: maintainer hook calls uicache — the bundled icli registers the app" >&2; exit 65; }
 	@grep -qE '^Depends:.*firmware \(>= $(IOS_DEPLOYMENT_FLOOR)\).*launchctl' "$(CONTROL_TEMPLATE)" \
 		|| { echo "error: control must depend on firmware (>= $(IOS_DEPLOYMENT_FLOOR)) and launchctl" >&2; exit 65; }
-	@[[ "$$(sed -n 's/^Recommends: //p' "$(CONTROL_TEMPLATE)")" == "$(DEV_RECOMMENDS)" ]] \
-		|| { echo "error: control must recommend exactly: $(DEV_RECOMMENDS)" >&2; exit 65; }
-	@! grep -nE '^(Pre-Depends|Depends):.*wiki\.qaq\.apelin\.|^(Recommends|Suggests):.*agent-tools' "$(CONTROL_TEMPLATE)" \
-		|| { echo "error: IDE must not depend on an extension or recommend an agent tool" >&2; exit 65; }
+	@# The four development extensions ride inside the app bundle, so the IDE
+	@# depends on none of them and recommends none of them: a package manager
+	@# installs the IDE alone, and one of the four installed on its own only
+	@# updates the copy the bundle carries.
+	@! grep -nE '^(Pre-Depends|Depends|Recommends|Suggests):.*wiki\.qaq\.apelin\.(dev|agent-tools)\.' "$(CONTROL_TEMPLATE)" \
+		|| { echo "error: the IDE depends on, recommends or suggests an extension (above)" >&2; exit 65; }
 	@for extension in $(DEV_EXTENSIONS); do \
 		test -f "$(ROOT_DIR)/Extensions/Development/$$extension/manifest.json" \
-			|| { echo "error: control recommends $$extension, which Extensions/Development lacks" >&2; exit 66; }; \
+			|| { echo "error: the app bundle carries $$extension, which Extensions/Development does not have" >&2; exit 66; }; \
 	done
 	@for control in "$(CONTROL_TEMPLATE)" "$(ROOT_DIR)"/Extensions/*/*/Packaging/*/control "$(ROOT_DIR)"/Extensions/Development/Packaging/*/control; do \
 		icon="$$(sed -n 's#^Icon: https://owngoal-dev.github.io/Apelin/##p' "$$control")"; \

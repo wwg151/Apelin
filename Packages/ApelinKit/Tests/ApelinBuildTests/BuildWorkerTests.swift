@@ -49,6 +49,21 @@ final class BuildWorkerTests: XCTestCase {
         }
     }
 
+    func testBundledExtensionsStandInWhenNothingIsInstalled() throws {
+        let (home, _) = try makeHome(in: scratch)
+        let installRoot = scratch.appendingPathComponent("jb")
+        let appDevelopment = installRoot.appendingPathComponent("Applications/Apelin.app/Development")
+        try FileManager.default.createDirectory(at: appDevelopment, withIntermediateDirectories: true)
+        for id in ["wiki.qaq.apelin.dev.app", "wiki.qaq.apelin.dev.tweak", "wiki.qaq.apelin.dev.cli", "wiki.qaq.apelin.dev.preferences"] {
+            try FileManager.default.copyItem(at: Repository.extensions.appendingPathComponent(id), to: appDevelopment.appendingPathComponent(id))
+        }
+        let worker = BuildWorker(installRoot: installRoot.path, home: home.path)
+        let usable = Set(worker.extensionList().extensions.filter { $0.kind != .workspace && $0.problems.isEmpty }.map(\.id))
+        XCTAssertEqual(usable, ["wiki.qaq.apelin.dev.app", "wiki.qaq.apelin.dev.tweak", "wiki.qaq.apelin.dev.cli", "wiki.qaq.apelin.dev.preferences"])
+        let (found, _, _) = try XCTUnwrap(worker.catalog.template("wiki.qaq.apelin.dev.tweak/objc-hook"))
+        XCTAssertEqual(found.root.standardizedFileURL, appDevelopment.appendingPathComponent("wiki.qaq.apelin.dev.tweak").standardizedFileURL)
+    }
+
     func testCreateCheckBuildAsTheHostSeesIt() throws {
         let (home, worker) = try makeWorker(in: scratch, registry: requireMacRegistry())
         let list = worker.extensionList()

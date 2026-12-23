@@ -94,6 +94,18 @@ mkdir -p "$debian" "$(dirname "$installed_app")" "$(dirname "$installed_daemon")
 
 cp "$login_profile" "$installed_profile"; chmod 0644 "$installed_profile"
 /usr/bin/ditto "$app_bundle" "$installed_app"
+# The four development extensions ride inside the app bundle, so a device that
+# installs no extension package can still make a project of every kind: the
+# catalog reads them under <app>/Development, and an installed package of the
+# same id wins over the copy.
+installed_development="$installed_app/Development"
+mkdir -p "$installed_development"
+for extension in "$repository_root"/Extensions/Development/wiki.qaq.apelin.dev.*; do
+    [[ -d "$extension" ]] || continue
+    /usr/bin/ditto --norsrc --noextattr "$extension" "$installed_development/$(basename "$extension")"
+done
+find "$installed_development" -type d -exec chmod 0755 {} +
+find "$installed_development" -type f -exec chmod 0644 {} +
 # The device tool Apelin cannot work without rides inside the app as well: icli
 # goes on the PATH every run gets. It is committed under Vendor/ with its
 # digest: the package is built on macOS, where the package is not installed.
@@ -195,10 +207,13 @@ done
 if grep -nE '@[A-Z_]+@' "$debian/postinst" "$debian/prerm" "$debian/postrm" "$installed_plist"; then deb_die 65 "an unsubstituted placeholder is left in the package (above)"; fi
 
 deb_build_and_verify_meta "$staging" "$temporary_deb" "$package_id" "$version" "$architecture"
-[[ "$(dpkg-deb -f "$temporary_deb" Recommends)" == "wiki.qaq.apelin.dev.app, wiki.qaq.apelin.dev.tweak, wiki.qaq.apelin.dev.cli, wiki.qaq.apelin.dev.preferences" ]] \
-    || deb_die 65 "Recommends must name exactly the four development extensions"
-dpkg-deb -f "$temporary_deb" Depends Pre-Depends | grep -qE 'wiki\.qaq\.apelin\.(dev|agent-tools)\.' && deb_die 65 "the IDE must not depend on an extension" || true
-dpkg-deb -f "$temporary_deb" Recommends Suggests | grep -qF 'wiki.qaq.apelin.agent-tools.' && deb_die 65 "the IDE recommends or suggests an agent tool extension" || true
+# The four development extensions ride inside the app bundle, so the IDE
+# depends on none of them, recommends none of them and suggests none of them:
+# a package manager installs the IDE alone, and a package installed on its own
+# only updates the copy the bundle carries.
+if dpkg-deb -f "$temporary_deb" Depends Pre-Depends Recommends Suggests | grep -qE 'wiki\.qaq\.apelin\.(dev|agent-tools)\.'; then
+    deb_die 65 "the IDE must not depend on, recommend or suggest an extension"
+fi
 # The IDE carries icli, its installer and its terminal and file browser inside
 # its own bundle, so it must not depend on any of the packages that used to
 # supply them: a device without them installs in one go.
@@ -210,6 +225,9 @@ expected_paths=("Applications/Apelin.app/$app_executable" "Applications/Apelin.a
     "Applications/Apelin.app/Vendor/bin/icli"
     "usr/libexec/apelind" "Library/LaunchDaemons/wiki.qaq.apelind.plist" "etc/profile.d/wiki.qaq.apelin.sh")
 for resource in "${app_resources[@]}"; do expected_paths+=("Applications/Apelin.app/$resource/Info.plist"); done
+for extension in wiki.qaq.apelin.dev.app wiki.qaq.apelin.dev.tweak wiki.qaq.apelin.dev.cli wiki.qaq.apelin.dev.preferences; do
+    expected_paths+=("Applications/Apelin.app/Development/$extension/manifest.json")
+done
 for worker in "${workers[@]}"; do expected_paths+=("usr/libexec/apelin/$worker"); done
 for resource in "${worker_resources[@]}"; do expected_paths+=("usr/libexec/apelin/$resource/Info.plist"); done
 for library in "${worker_runtime_libraries[@]}"; do expected_paths+=("usr/libexec/apelin/$library"); done

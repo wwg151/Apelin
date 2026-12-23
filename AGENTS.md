@@ -31,6 +31,16 @@ clients describe the superseded external design; this section is the state now.
   `Apelin.app/Vendor/bin` by `Scripts/package-deb.sh`, appended to every run's
   `PATH` by `DevelopmentEnvironment.searchPath`, and used by `postinst` to
   register the app; there is no `com.icli.icli` dependency.
+- **Development extensions.** The four (`wiki.qaq.apelin.dev.app`, `.tweak`,
+  `.cli`, `.preferences`) are copied into `Apelin.app/Development/<id>/` by
+  `Scripts/package-deb.sh`; `ExtensionCatalog` scans the installed
+  `<install root>/usr/share/apelin/development/` first and the bundled copy
+  for ids no usable installed extension provides. An installed package of the
+  same id wins. The control file carries no `Recommends`; `make check` and the
+  packager refuse any dependency on, recommendation of or suggestion of an
+  extension. The agent's read-only roots and the host's `extension:` file
+  scope include the bundled copy, and `deb-extensions` still packages each
+  folder separately.
 - **Terminal and file browser.** `Apelin/Interface/Terminal/` is the built-in
   Ghostty terminal (`GhosttyTerminal` / `GhosttyTheme` from `libghostty-spm`)
   and `Apelin/Interface/Files/` is the built-in file browser. Both are pages
@@ -1752,11 +1762,12 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   other binary now says. The read tools
   (file_read, file_list, file_grep, file_find) also read, never write, an
   absolute path whose realpath lies in Apelin's development extensions
-  (`<install root>/usr/share/apelin/development`, where a template's
-  support headers are) or the data folder's `SDKs/`, as the read presets
-  they are in every mode (`Paths/ReadOnlyRoots.swift`); a relative path,
-  a link in the project included, is the project's, and a read tool's
-  refusal of any other path names both folders. Every system tool is one
+  (`<install root>/usr/share/apelin/development`, or the copy the app bundle
+  carries at `<install root>/Applications/Apelin.app/Development`, where a
+  template's support headers are) or the data folder's `SDKs/`, as the read
+  presets they are in every mode (`Paths/ReadOnlyRoots.swift`); a relative
+  path, a link in the project included, is the project's, and a read tool's
+  refusal of any other path names the folders. Every system tool is one
   host request
   (`ChannelHostBackend`): apelin_project_build → `buildStart` read to its end (the artifact's `buildID` is what apelin_package_confirm_loaded matches;
   its findings, and apelin_project_check_distribution's, keep their `field`,
@@ -3451,8 +3462,10 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   substitution and keep their layout; the file tools write what the model
   writes, and the next build tidies it.
 - **Extensions** are scanned from `<install root>/usr/share/apelin/development/`
-  on every `extensionList`; each is checked alone and a bad one, or both of
-  a duplicate id, is listed with its problems and never offered.
+  and then from the copy Apelin's own package carries at
+  `<install root>/Applications/Apelin.app/Development/` (an installed one of
+  the same id wins), on every `extensionList`; each is checked alone and a bad
+  one, or both of a duplicate id, is listed with its problems and never offered.
 - **projectCreate** stages beside `Projects/<name>/` (`.<name>.creating-…`)
   and moves in with `renamex_np(RENAME_EXCL)`. Apelin supplies `projectName`,
   `projectID` and the `template*` values; `bundleID` and `packageID` default
@@ -4001,12 +4014,14 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   extension — ships as a rootless and a roothide deb in our repository
   index.
 - **Packages**: the IDE is one package and depends on no injection framework.
-  The development environment ships as extensions — app, tweak, command-line
-  tool and preference bundle support — that the IDE package recommends, so
-  they come by default and removing one is not an error. The tweak extension
-  depends on an injection framework. Templates from OwnGoal's open-source
-  template repositories reach the extensions by a file convention, and the
-  app discovers extensions and templates at launch.
+  The four development extensions — app, tweak, command-line tool and
+  preference bundle support — ride inside the app bundle at
+  `Applications/Apelin.app/Development/`; the IDE depends on, recommends and
+  suggests none of them, so installing the IDE needs no extension package, and
+  an installed package of the same id wins over the copy. Removing one is not
+  an error. The tweak extension depends on an injection framework. Templates
+  from OwnGoal's open-source template repositories reach the extensions by a
+  file convention, and the app discovers extensions and templates at launch.
 - **Not in v1**: source packages (later, when a user links their GitHub, the
   app manages the repository instead), and DCRM in any form.
 - **Milestone 1 is the whole chain end to end**: the toolchain set up on the
