@@ -9,6 +9,7 @@ final class TraceController: TableController {
     private lazy var dataSource = TableDataSource<Int, UUID, TraceStep>(tableView: tableView, identifier: \.id) { table, indexPath, row in
         let cell = table.dequeueReusableCell(withIdentifier: "Step", for: indexPath)
         var content = UIListContentConfiguration.subtitleCell()
+        content.image = ToolSymbol.image(for: row.icon)
         content.text = row.title
         content.textProperties.numberOfLines = 1
         content.secondaryText = row.subtitle.isEmpty ? nil : row.subtitle

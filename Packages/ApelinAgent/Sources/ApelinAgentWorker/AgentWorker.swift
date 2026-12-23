@@ -38,6 +38,9 @@ public enum AgentWorker {
         case .agentPrompt:
             await serveAcknowledged(AgentPromptRequest.self, request) { prompt in
                 let session = try await state.session(prompt.sessionID)
+                if let defaults = prompt.modelDefaults {
+                    await session.setModelDefaults(defaults)
+                }
                 if let mode = prompt.approvalMode {
                     await session.setApprovalMode(mode)
                 }
@@ -79,7 +82,12 @@ public enum AgentWorker {
             }
         case .agentSteer: await serveAcknowledged(AgentSteerRequest.self, request) { try await state.session($0.sessionID).steer($0.text) }
         case .agentAbort: await serveAcknowledged(AgentAbortRequest.self, request) { try await state.stop($0.sessionID) }
-        case .agentCompact: await serveAcknowledged(AgentCompactRequest.self, request) { try await state.session($0.sessionID).compact() }
+        case .agentCompact:
+            await serveAcknowledged(AgentCompactRequest.self, request) { compact in
+                let session = try await state.session(compact.sessionID)
+                await session.setModelDefaults(compact.modelDefaults)
+                try await session.compact()
+            }
         case .agentApprove: await serveAcknowledged(AgentApproveRequest.self, request) { try await state.approve($0) }
         case .agentUpdatePolicy:
             await serveAcknowledged(AgentUpdatePolicyRequest.self, request) { update in
@@ -204,6 +212,7 @@ actor WorkerState {
                     approval: ApprovalPolicy(mode: open.approvalMode, asksBeforeScreen: ScreenConsent.asks(open.asksBeforeScreen)),
                     dataRoot: dataRoot, thinking: .init(rawValue: open.reasoningEffort?.rawValue ?? "off") ?? .off,
                     serviceTier: AgentWorker.serviceTier(open.serviceTier), modelLimits: open.modelLimits,
+                    modelDefaults: open.modelDefaults ?? .init(),
                     installRoot: context.assignment.installRoot, hostRestarted: open.hostRestarted == true,
                 ),
                 host: HostClient(service: context.host, sessionID: sessionID, project: identity, projectURL: projectURL, projectsURL: dataRoot.projects, modelChoice: modelChoice),
@@ -346,6 +355,8 @@ actor EventRelay {
         case let .thinkingDelta(text): return [("thinking", .object(["text": .string(text)]))]
         case let .messageFinished(text): return [("message", .object(["text": .string(text)]))]
         case let .received(tokens): return [("received", .object(["tokens": .number(Double(tokens))]))]
+        case let .contextUsage(tokens, window):
+            return [("contextUsage", .object(["tokens": .number(Double(tokens)), "window": .number(Double(window))]))]
         case let .toolCallStarted(call):
             return [("toolCall", .object(["id": .string(call.id), "tool": .string(call.name), "arguments": .string(ToolArgumentRedaction.redacted(call.arguments, tool: call.name))]))]
         case let .toolCallFinished(result):

@@ -486,7 +486,7 @@ final class ChatRuntime {
         let s = ComposerModelSelection.current
         _ = try await ApelinService.app.send(AgentPromptRequest(
             sessionID: opened.sessionID, text: draft.text, messageID: draft.id, attachments: inputs,
-            provider: s?.provider, model: s?.model, reasoningEffort: s?.effort, serviceTier: s?.tier,
+            provider: s?.provider, model: s?.model, modelDefaults: Preferences.wire, reasoningEffort: s?.effort, serviceTier: s?.tier,
             modelLimits: s?.limits, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
         ), descriptors: descriptors)
         guard !pending.isWithdrawn else {
@@ -531,7 +531,7 @@ final class ChatRuntime {
     func compact(_ id: UUID) async throws -> AgentCompactionResult {
         let opened = try await open(id)
         let seen = records[id]?.events.count ?? 0
-        try await ApelinService.app.agentCompact(sessionID: opened.sessionID)
+        try await ApelinService.app.agentCompact(sessionID: opened.sessionID, modelDefaults: Preferences.wire)
         if let event = records[id]?.events.dropFirst(seen).last(where: { $0.kind == "compactionFinished" }) {
             return Self.compactionResult(event)
         }
@@ -566,7 +566,7 @@ final class ChatRuntime {
         let s = ComposerModelSelection.current
         let request = AgentOpenRequest(
             projectName: record.summary.projectName, temporaryID: record.summary.projectName == nil ? id.uuidString : nil,
-            sessionID: record.sessionID, provider: s?.provider, model: s?.model, approvalMode: AgentPermissions.mode,
+            sessionID: record.sessionID, provider: s?.provider, model: s?.model, modelDefaults: Preferences.wire, approvalMode: AgentPermissions.mode,
             asksBeforeScreen: AgentPermissions.asksBeforeScreen, reasoningEffort: s?.effort, serviceTier: s?.tier, modelLimits: s?.limits,
         )
         if request.temporaryID != nil {

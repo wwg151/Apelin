@@ -148,6 +148,30 @@ public extension AgentProvider {
     }
 }
 
+/// App-wide settings for how full a conversation's context may get before
+/// the session compacts it on its own. Missing entries keep the worker's
+/// defaults, as requests from older clients do.
+public struct AgentModelDefaults: Codable, Sendable, Equatable, Hashable {
+    /// The share of the window at which automatic compaction starts; zero
+    /// asks the app to try after each completed turn.
+    public var automaticCompressionThreshold: Double?
+    /// Whether automatic compaction runs at all; nil is on.
+    public var automaticCompressionEnabled: Bool?
+    /// How much recent conversation to keep verbatim after compaction, as a
+    /// share of the window's tokens (0.10 through 0.80).
+    public var compressionRetention: Double?
+
+    public init(
+        automaticCompressionThreshold: Double? = nil,
+        automaticCompressionEnabled: Bool? = nil,
+        compressionRetention: Double? = nil,
+    ) {
+        self.automaticCompressionThreshold = automaticCompressionThreshold
+        self.automaticCompressionEnabled = automaticCompressionEnabled
+        self.compressionRetention = compressionRetention
+    }
+}
+
 public enum AgentReasoningEffort: String, Codable, Sendable, CaseIterable {
     case off, minimal, low, medium, high, xhigh, max
 }
@@ -163,6 +187,9 @@ public struct AgentOpenRequest: OperationRequest {
     public var sessionID: String?
     public var provider: AgentProvider?
     public var model: String?
+    /// Settings ▸ Preferences ▸ Context Management, as the app has them:
+    /// how full the context may get before Apelin compacts it on its own.
+    public var modelDefaults: AgentModelDefaults?
     public var approvalMode: ApprovalMode
     public var asksBeforeScreen: Bool?
     public var reasoningEffort: AgentReasoningEffort?
@@ -176,6 +203,7 @@ public struct AgentOpenRequest: OperationRequest {
     public init(
         projectID: String? = nil, projectName: String? = nil, temporaryID: String? = nil,
         sessionID: String? = nil, provider: AgentProvider? = nil, model: String? = nil,
+        modelDefaults: AgentModelDefaults? = nil,
         approvalMode: ApprovalMode = .confirm, asksBeforeScreen: Bool? = nil,
         reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil,
         modelLimits: AgentModelLimits? = nil, prompt: String? = nil, closeWhenFinished: Bool? = nil,
@@ -183,6 +211,7 @@ public struct AgentOpenRequest: OperationRequest {
     ) {
         self.projectID = projectID; self.projectName = projectName; self.temporaryID = temporaryID
         self.sessionID = sessionID; self.provider = provider; self.model = model
+        self.modelDefaults = modelDefaults
         self.approvalMode = approvalMode; self.asksBeforeScreen = asksBeforeScreen
         self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier; self.modelLimits = modelLimits
         self.prompt = prompt; self.closeWhenFinished = closeWhenFinished; self.title = title; self.hostRestarted = hostRestarted
@@ -247,6 +276,8 @@ public struct AgentPromptRequest: OperationRequest {
     public var messageID: UUID?
     public var provider: AgentProvider?
     public var model: String?
+    /// Settings ▸ Preferences ▸ Context Management, as the app has them now.
+    public var modelDefaults: AgentModelDefaults?
     public var reasoningEffort: AgentReasoningEffort?
     public var serviceTier: AgentServiceTier?
     public var modelLimits: AgentModelLimits?
@@ -257,12 +288,13 @@ public struct AgentPromptRequest: OperationRequest {
 
     public init(
         sessionID: String, text: String, messageID: UUID? = nil, attachments: [AgentInputAttachment]? = nil,
-        provider: AgentProvider? = nil, model: String? = nil, reasoningEffort: AgentReasoningEffort? = nil,
+        provider: AgentProvider? = nil, model: String? = nil, modelDefaults: AgentModelDefaults? = nil,
+        reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil, modelLimits: AgentModelLimits? = nil, approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil, fromSessionID: String? = nil,
     ) {
         self.sessionID = sessionID; self.text = text; self.messageID = messageID; self.provider = provider
-        self.model = model; self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier
+        self.model = model; self.modelDefaults = modelDefaults; self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier
         self.modelLimits = modelLimits; self.attachments = attachments; self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen; self.fromSessionID = fromSessionID
     }
@@ -308,8 +340,12 @@ public struct AgentCompactRequest: OperationRequest {
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentCompact
     public var sessionID: String
-    public init(sessionID: String) {
+    /// Settings ▸ Preferences ▸ Context Management, as the app has them:
+    /// how much recent conversation a compaction keeps verbatim.
+    public var modelDefaults: AgentModelDefaults?
+    public init(sessionID: String, modelDefaults: AgentModelDefaults? = nil) {
         self.sessionID = sessionID
+        self.modelDefaults = modelDefaults
     }
 }
 
@@ -569,8 +605,8 @@ public extension ApelinService {
         _ = try await send(AgentAbortRequest(sessionID: sessionID))
     }
 
-    func agentCompact(sessionID: String) async throws {
-        _ = try await send(AgentCompactRequest(sessionID: sessionID))
+    func agentCompact(sessionID: String, modelDefaults: AgentModelDefaults? = nil) async throws {
+        _ = try await send(AgentCompactRequest(sessionID: sessionID, modelDefaults: modelDefaults))
     }
 
     func agentApprove(sessionID: String, approvalID: String, decision: ApprovalDecision, scope: ApprovalScope? = nil, ownerVerified: Bool? = nil) async throws {

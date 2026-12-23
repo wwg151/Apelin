@@ -30,6 +30,9 @@ final class SettingsViewController: FormTableController {
             })
         }
         apply([
+            FormSection("chat", rows: [
+                link("preferences", String(localized: "Preferences")) { PreferencesController() },
+            ]),
             FormSection("agent", header: String(localized: "Agent"), rows: [
                 link("modelProviders", String(localized: "Model Providers")) { ModelProvidersController() },
                 link("permissionMode", String(localized: "Permission Mode"), detail: AgentPermissions.title(for: AgentPermissions.mode)) { PermissionModeController() },

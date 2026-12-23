@@ -14,6 +14,8 @@ actor AgentSession {
     nonisolated let log: SessionEventLog
     nonisolated let journal: SessionJournal
 
+    /// Settings ▸ Preferences ▸ Context Management, as the app last sent them.
+    private var modelDefaults: AgentModelDefaults
     private let agent: Agent
     private let gate: ApprovalGate
     private let runner: ToolRunner
@@ -122,6 +124,7 @@ actor AgentSession {
         toolExtensions.logLeftOut()
         let skills = SkillCatalog.loadMetadata(userDirectory: configuration.dataRoot.skills)
         let snapshot = PromptState.read(configuration, root: root, skills: skills.skills, toolExtensions: toolExtensions.extensions)
+        let usageOnOpen = AgentContextCompactor.currentUsage(messages: transcript, model: model)
         let agent = Agent(options: AgentOptions(
             initialState: AgentInitialState(
                 systemPrompt: Self.systemPrompt(configuration, root: root, state: snapshot),
@@ -138,7 +141,7 @@ actor AgentSession {
             sessionId: configuration.id,
             cwd: root.path,
             maxTurns: configuration.maxTurns,
-            compaction: AgentCompactionOptions(threshold: AgentContextBudget.automaticCompaction, config: journal.observingCompaction(NativeCompactionFallback.configuration)),
+            compaction: Self.automaticCompaction(configuration.modelDefaults, journal: journal, usage: usageOnOpen),
             authResolver: resolved.authResolver,
         ))
         agent.state.serviceTier = configuration.serviceTier
@@ -149,6 +152,7 @@ actor AgentSession {
         resolvedFrom = (configuration.provider, resolved.credentials)
         resolvedModel = resolved.model
         self.configuration = configuration
+        modelDefaults = configuration.modelDefaults
         self.log = log
         self.journal = journal
         self.agent = agent
@@ -186,6 +190,7 @@ actor AgentSession {
         agent.state.thinkingLevel = thinking
         agent.state.serviceTier = serviceTier
         useModel(model, limits: modelLimits)
+        await recordContextUsageIfChanged()
     }
 
     private func useModel(_ model: Model, limits: AgentModelLimits?) {
@@ -195,6 +200,47 @@ actor AgentSession {
         guard limited != agent.state.model else { return }
         agent.state.model = limited
         journal.modelChanged(to: limited, userLimits: limits != nil)
+        applyCompactionSettings()
+    }
+
+    /// Applies Settings ▸ Preferences ▸ Context Management to subsequent
+    /// runs: how full the context may get before Apelin compacts it on its
+    /// own, and how much recent conversation a compaction keeps verbatim.
+    func setModelDefaults(_ defaults: AgentModelDefaults?) {
+        guard let defaults else { return }
+        modelDefaults = defaults
+        applyCompactionSettings()
+    }
+
+    private func applyCompactionSettings() {
+        agent.compaction = Self.automaticCompaction(modelDefaults, journal: journal, usage: requestUsage)
+    }
+
+    private static func automaticCompaction(
+        _ defaults: AgentModelDefaults,
+        journal: SessionJournal,
+        usage: AgentContextUsage,
+    ) -> AgentCompactionOptions {
+        // kwwk treats zero as disabled; the app handles that endpoint once
+        // per completed turn to avoid compacting again after every tool call.
+        let threshold = defaults.automaticCompressionThreshold ?? AgentContextBudget.automaticCompaction
+        return AgentCompactionOptions(
+            threshold: defaults.automaticCompressionEnabled != false && threshold.isFinite && threshold > 0
+                ? min(threshold, 1) : nil,
+            config: journal.observingCompaction(compactionConfiguration(defaults, usage: usage)),
+        )
+    }
+
+    static func compactionConfiguration(
+        _ defaults: AgentModelDefaults,
+        usage: AgentContextUsage,
+    ) -> AgentContextCompactionConfig {
+        var config = NativeCompactionFallback.configuration
+        if let retention = defaults.compressionRetention, retention.isFinite, usage.tokens > 0 {
+            let fraction = min(max(retention, 0.10), 0.80)
+            config.keepRecentTokens = max(1, Int(Double(usage.tokens) * fraction))
+        }
+        return config
     }
 
     // MARK: - Control & Prompting
@@ -443,6 +489,8 @@ actor AgentSession {
             agent.followUp(message); return
         }
         aborted = false
+        applyCompactionSettings()
+        await recordContextUsageIfChanged()
         let (agent, opening) = (self.agent, withProjectContext(prompt, repository: repository))
         runTask = Task { [weak self] in
             do { try await agent.prompt(opening, images: images) } catch { await self?.recordRunError(error) }
@@ -509,6 +557,7 @@ actor AgentSession {
             do { try await log.writeTranscript(agent.state.messages) }
             catch { await record(.error(message: "Unable to save the conversation history: \(error.localizedDescription)")) }
         }
+        await recordContextUsageIfChanged()
         await record(.compactionFinished(result))
         return result
     }
@@ -570,6 +619,27 @@ actor AgentSession {
 
     var automaticCompactionThreshold: Double? {
         agent.compaction?.threshold
+    }
+
+    /// The figure the last record wrote, so a step that changed nothing
+    /// writes nothing: a turn makes this pass many times.
+    private var lastRecordedUsage: (tokens: Int, window: Int)?
+
+    /// How full the context is, for the composer's ring and for the app's
+    /// between-turns compaction: kwwk's own measure, the one compaction goes by.
+    func recordContextUsage() async {
+        let usage = contextUsage
+        lastRecordedUsage = (usage.tokens, usage.window)
+        await record(.contextUsage(tokens: usage.tokens, window: usage.window))
+    }
+
+    /// Records the figure when it differs from the last one written.
+    func recordContextUsageIfChanged() async {
+        let usage = contextUsage
+        if let last = lastRecordedUsage, last.tokens == usage.tokens, last.window == usage.window {
+            return
+        }
+        await recordContextUsage()
     }
 
     var requestUsage: AgentContextUsage {
@@ -713,9 +783,11 @@ actor AgentSession {
                     return try? saveAttachment(name: "Image", mimeType: image.mimeType, data: data)
                 } + FileShow.attachments(of: name, result: result, isError: isError)
             await record(.toolCallFinished(ToolResultRecord(id: id, name: name, output: Self.summarize(result), isError: isError, attachments: attachments)))
+            await recordContextUsageIfChanged()
         case .agentEnd:
             do { try await log.writeTranscript(agent.state.messages) }
             catch { await record(.error(message: "Unable to save the conversation history: \(error.localizedDescription)")) }
+            await recordContextUsageIfChanged()
         default: break
         }
     }

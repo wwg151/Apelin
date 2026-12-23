@@ -41,6 +41,9 @@ struct ChatMessage: Identifiable, Hashable {
     let id: UUID
     var role: Role
     var text: String
+    /// A tool row's call, by the name the model used (`AgentToolName`): which
+    /// tool it is, for the symbol its line and its trace row are drawn with.
+    var tool: String?
     var detail = ""
     var trace: [ChatMessage] = []
     var attachments: [ComposerAttachment]

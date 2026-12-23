@@ -3,6 +3,10 @@ import UIKit
 /// Full-bleed banner under a running summary displaying the newest tool call and file diff counts.
 final class ToolCallBannerView: UIView {
     static let height: CGFloat = 32
+    /// The symbol of the tool the call was made with, leading the line.
+    private static let iconSize: CGFloat = 15
+    private static let iconSpacing: CGFloat = 8
+    private let icon = ToolSymbol.makeIcon()
     private let label = UILabel()
     private let topRule = UIView()
     private let bottomRule = UIView()
@@ -17,6 +21,7 @@ final class ToolCallBannerView: UIView {
         }
         label.numberOfLines = 1
         label.lineBreakMode = .byTruncatingTail
+        addSubview(icon)
         addSubview(label)
         isAccessibilityElement = true
         accessibilityTraits = .staticText
@@ -35,6 +40,7 @@ final class ToolCallBannerView: UIView {
         shown = banner
         label.layer.removeAllAnimations()
         label.attributedText = banner.map(Self.line)
+        icon.text = banner.map { ToolSymbol.emoji(for: $0.tool) }
         accessibilityLabel = banner?.reason
         accessibilityValue = banner.flatMap(Self.spokenFile)
         if animated, banner != nil, previous != nil, window != nil, !UIAccessibility.isReduceMotionEnabled {
@@ -51,7 +57,21 @@ final class ToolCallBannerView: UIView {
         let insets = ChatMessageRow.insets(for: bounds.width)
         topRule.frame = CGRect(x: 0, y: 0, width: bounds.width, height: rule)
         bottomRule.frame = CGRect(x: 0, y: bounds.height - rule, width: bounds.width, height: rule)
-        label.frame = CGRect(x: insets.left, y: 0, width: max(0, bounds.width - insets.left - insets.right), height: bounds.height)
+        // The symbol leads, whichever side the text runs from.
+        let rightToLeft = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        icon.frame = CGRect(
+            x: rightToLeft ? bounds.width - insets.right - Self.iconSize : insets.left,
+            y: ((bounds.height - Self.iconSize) / 2).rounded(),
+            width: Self.iconSize,
+            height: Self.iconSize,
+        )
+        let leading = insets.left + Self.iconSize + Self.iconSpacing
+        label.frame = CGRect(
+            x: rightToLeft ? insets.left : leading,
+            y: 0,
+            width: max(0, bounds.width - insets.left - insets.right - Self.iconSize - Self.iconSpacing),
+            height: bounds.height,
+        )
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

@@ -28,6 +28,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     @objc private dynamic var checkingOwner: UUID?
     @objc private dynamic var stoppableChat: UUID?
     @objc private dynamic var awaitingHydration: UUID?
+    private var autoCompacting: Set<UUID> = []
+    private var autoCompactAttempt: [UUID: UUID] = [:]
     @objc private dynamic var isSwitchingChat = false
     @objc private dynamic var typesOnAppear = false
     private var unsent: [UUID: (messages: Int, attachmentsLeftOut: Int)] = [:]
@@ -406,6 +408,13 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             return item
         }
         syncApproval(in: messages)
+        compactIfFull(
+            chat.id,
+            usage: transcript.contextUsage,
+            isWorking: summary.isWorking,
+            isCompacting: transcript.isCompacting,
+            turn: transcript.messages.last { $0.role == .user && !$0.isQueued }?.id,
+        )
         let stoppable = summary.isWorking ? chat.id : nil
         guard stoppable != stoppableChat else { return }
         stoppableChat = stoppable
@@ -419,6 +428,32 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 catch { self.presentNotice(title: "Unable to Stop", message: error.readableMessage) }
             }
         } : nil)
+    }
+
+    /// At the reader's threshold, try between turns as soon as there is
+    /// history to compact. The worker also checks before model requests; at
+    /// 0% asking after each completed turn is the whole of the trigger.
+    private func compactIfFull(
+        _ id: UUID,
+        usage: ChatContextUsage?,
+        isWorking: Bool,
+        isCompacting: Bool,
+        turn: UUID?,
+    ) {
+        guard Preferences.automaticCompression, !isWorking, !isCompacting,
+              let usage, usage.window > 0, usage.tokens > 0,
+              usage.fraction >= Preferences.compressionThreshold,
+              let turn, !autoCompacting.contains(id),
+              autoCompactAttempt[id] != turn,
+              runtime.canCompact(id)
+        else { return }
+        autoCompactAttempt[id] = turn
+        autoCompacting.insert(id)
+        Task { @MainActor in
+            _ = try? await runtime.compact(id)
+            autoCompacting.remove(id)
+            refreshRuntime()
+        }
     }
 
     private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID, alwaysAllowScreen: Bool = false) async {

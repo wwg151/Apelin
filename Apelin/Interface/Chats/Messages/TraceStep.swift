@@ -3,6 +3,9 @@ import Foundation
 
 /// A single row in the trace sheet summarizing a thought, tool call, or approval.
 struct TraceStep: Hashable {
+    /// The colour glyph the step leads with, as Luros' `ToolSymbol`: a
+    /// thought's own, a call's by the tool it names, a generic one otherwise.
+    let icon: String
     let id: UUID
     let title: String
     let subtitle: String
@@ -13,14 +16,17 @@ struct TraceStep: Hashable {
         id = message.id
         switch message.role {
         case .thinking:
+            icon = ToolSymbol.thought
             title = String(localized: "Thoughts")
             subtitle = Self.excerpt(message.text)
             hasDetail = !subtitle.isEmpty
         case let .approval(decision):
+            icon = ToolSymbol.emoji(for: message.tool)
             title = message.approvalTitle
             subtitle = Self.decisionText(decision, runsAsRoot: message.runsAsRoot)
             hasDetail = !message.approvalDetail.isEmpty
         default:
+            icon = ToolSymbol.emoji(for: message.tool)
             let detail = ToolCallDetail(detail: message.detail, title: message.text)
             title = message.text
             subtitle = Self.excerpt(Self.callLine(detail))

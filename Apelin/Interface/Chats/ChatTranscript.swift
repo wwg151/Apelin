@@ -9,6 +9,9 @@ struct ChatTranscript {
     var messages: [ChatMessage] = []
     var isWorking = false
     var isCompacting = false
+    /// How full the conversation's context is, from the last `contextUsage`
+    /// event the host recorded; outlives the run.
+    var contextUsage: ChatContextUsage?
     var isActive: Bool {
         isWorking || isCompacting
     }
@@ -120,6 +123,7 @@ struct ChatTranscript {
                 let (name, arguments) = (payload?["tool"]?.stringValue ?? "", payload?["arguments"]?.stringValue)
                 let parsed = Self.decodeJSON(arguments)
                 var row = ChatMessage(id: id, role: .tool, text: Self.toolTitle(name, values: parsed))
+                row.tool = name
                 (row.detail, row.awaitsResult, row.banner) = (arguments ?? "", true, ToolCallBanner(tool: name, arguments: arguments, title: row.text))
                 if let reason = parsed?["reason"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
                     callReasons[toolID] = reason
@@ -160,6 +164,12 @@ struct ChatTranscript {
                 add(row)
             case "received":
                 receivedTokens = payload?["tokens"]?.doubleValue.map { Int($0) }
+            case "contextUsage":
+                // Outlives the run it was recorded in: it describes the
+                // conversation, and only a compaction brings it down.
+                if let usage = ChatContextUsage(payload) {
+                    contextUsage = usage
+                }
             case "finished",
                  TaskEvent.stateKind where Self.endsTask(event):
                 finishThinking(at: event.time)
@@ -438,5 +448,34 @@ struct ChatTranscript {
     private static func rowID(_ value: String) -> UUID {
         let b = Array(SHA256.hash(data: Data(value.utf8)).prefix(16))
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+}
+
+/// How full a conversation's context is: what the agent measures for
+/// compaction (`contextUsage`), read against the model's window.
+struct ChatContextUsage: Equatable {
+    /// What the conversation takes now.
+    var tokens: Int
+    /// What it may take before compaction.
+    var window: Int
+
+    init(tokens: Int, window: Int) {
+        self.tokens = max(0, tokens)
+        self.window = max(0, window)
+    }
+
+    /// From an event's payload, and only with a window to read it against.
+    init?(_ payload: JSONValue?) {
+        guard let tokens = payload?["tokens"]?.doubleValue,
+              let window = payload?["window"]?.doubleValue,
+              window > 0
+        else { return nil }
+        self.init(tokens: Int(tokens), window: Int(window))
+    }
+
+    /// How much of the window is used, 0 ... 1.
+    var fraction: Double {
+        guard window > 0 else { return 0 }
+        return min(1, max(0, Double(tokens) / Double(window)))
     }
 }

@@ -1,4 +1,5 @@
 import enum ApelinProtocol.AgentContextBudget
+import struct ApelinProtocol.AgentModelDefaults
 import struct ApelinProtocol.AgentModelLimits
 import enum ApelinProtocol.AgentToolName
 import struct ApelinToolCore.ToolManifestPolicy
@@ -17,6 +18,8 @@ struct AgentSessionConfiguration: Sendable {
     var thinking: ThinkingLevel = .off
     var serviceTier: ServiceTier?
     var modelLimits: AgentModelLimits?
+    /// Settings ▸ Preferences ▸ Context Management, as the app has them.
+    var modelDefaults: AgentModelDefaults = .init()
     var maxTurns: Int?
     var installRoot: String?
     var systemState: SystemStateSource = .device
