@@ -1,3 +1,4 @@
+import ApelinCore
 import Foundation
 import ApelinProtocol
 
@@ -66,7 +67,7 @@ func qqBotChecks() throws {
     try bytes.write(to: project.appendingPathComponent("ok.txt"))
     try FileManager.default.createSymbolicLink(at: project.appendingPathComponent("link.txt"), withDestinationURL: outside)
     try FileManager.default.createSymbolicLink(at: project.appendingPathComponent("directory-link"), withDestinationURL: files)
-    let canonical = URL(fileURLWithPath: project.resolvingSymlinksInPath().path, isDirectory: true)
+    let canonical = URL(fileURLWithPath: CanonicalPath.resolve(project.path)!, isDirectory: true)
     for path in ["../outside.txt", outside.path, "link.txt", "directory-link/outside.txt", "ok.txt\u{0}ignored"] {
         check((try? QQChannel.readProjectFile(path, in: canonical)) == nil, "QQ file commands refuse unsafe paths")
     }
