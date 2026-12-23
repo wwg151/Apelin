@@ -1,35 +1,29 @@
-// Lakr233's Inhouse Code, from FlowDown.
-// I CAN DO WHAT THE FUCK I WANT.
-
 import ApelinProtocol
 import UIKit
 
-/// FlowDown's model control below the text band, hidden while imports are open.
 final class ComposerModelBar: ComposerSectionView {
-    let button = ComposerBlockButton(text: String(localized: "Select Model"), image: UIImage(named: "ComposerModel"))
-    private let effortButton = ComposerBlockButton(text: String(localized: "High"), image: UIImage(systemName: "brain"))
-    private let tierButton = ComposerBlockButton(text: String(localized: "Standard"), image: UIImage(systemName: "bolt"))
-    private let stopButton = ComposerBlockButton(
-        text: String(localized: "Stop"),
-        image: UIImage(systemName: "stop.fill"),
-    )
+    let button = ComposerButton.block(title: String(localized: "Select Model"), image: UIImage(named: "ComposerModel"))
+    private let effortButton = ComposerButton.block(title: String(localized: "High"), image: UIImage(systemName: "brain"))
+    private let tierButton = ComposerButton.block(title: String(localized: "Standard"), image: UIImage(systemName: "bolt"))
+    let branchButton = ComposerButton.block(title: "", image: UIImage(systemName: "arrow.triangle.branch"))
+    private let stopButton = ComposerButton.block(title: String(localized: "Stop"), image: UIImage(systemName: "stop.fill"), tint: .systemRed, border: .systemRed.withAlphaComponent(0.5))
     var onEffortChanged: ((AgentReasoningEffort) -> Void)?
     var onTierChanged: ((AgentServiceTier?) -> Void)?
-    @objc dynamic private var cancelOutput: (() -> Void)?
+    @objc private dynamic var cancelOutput: (() -> Void)?
+    private var titles: [UIButton: (text: String, width: ComposerBarWidths.Item)] = [:]
+
+    private var controls: [UIButton] {
+        [button, effortButton, tierButton, branchButton, stopButton]
+    }
 
     @objc override dynamic func initializeViews() {
         super.initializeViews()
-        for control in [button, effortButton, tierButton, stopButton] {
-            addSubview(control)
-        }
-        effortButton.showsMenuAsPrimaryAction = true
-        setControl(effortButton, visible: false)
-        tierButton.showsMenuAsPrimaryAction = true
-        setControl(tierButton, visible: false)
-        stopButton.tintColor = .systemRed
-        stopButton.borderColor = .systemRed.withAlphaComponent(0.5)
+        controls.forEach(addSubview)
+        [effortButton, tierButton, branchButton].forEach { $0.showsMenuAsPrimaryAction = true }
+        [effortButton, tierButton, branchButton, stopButton].forEach { setControl($0, visible: false) }
+        setTitle(String(localized: "Stop"), on: stopButton)
+        branchButton.accessibilityLabel = String(localized: "Branch")
         stopButton.accessibilityLabel = String(localized: "Stop Generating")
-        setControl(stopButton, visible: false)
         stopButton.addAction(UIAction { [weak self] _ in self?.cancelOutput?() }, for: .touchUpInside)
         setModelName(nil)
         setVisible(true)
@@ -37,76 +31,89 @@ final class ComposerModelBar: ComposerSectionView {
 
     @objc dynamic func setModelName(_ name: String?) {
         updateControls { [self] in
-            button.setText(name ?? String(localized: "Select Model"))
+            setTitle(name ?? String(localized: "Select Model"), on: button)
             button.accessibilityLabel = String(localized: "Select Model")
             button.accessibilityValue = name
         }
     }
 
-    /// The import panel takes this row's place, so the row hands over to it.
     @objc dynamic func setVisible(_ visible: Bool) {
         handOver(visible: visible)
         updateControls { [self] in
             isUserInteractionEnabled = visible
             accessibilityElementsHidden = !visible
-            heightPublisher.send(visible ? button.intrinsicContentSize.height : 0)
+            preferredHeight = visible ? button.intrinsicContentSize.height : 0
         }
     }
 
     func setEfforts(_ efforts: [AgentReasoningEffort], selected: AgentReasoningEffort?) {
-        updateControls { [self] in
-            setControl(effortButton, visible: !efforts.isEmpty)
-            effortButton.setText(Self.title(for: selected ?? .high))
-            effortButton.accessibilityLabel = String(localized: "Reasoning Effort")
-            effortButton.accessibilityValue = Self.title(for: selected ?? .high)
+        setMenu(on: effortButton, label: String(localized: "Reasoning Effort"), options: efforts, selected: selected ?? .high, title: Self.title(for:)) { [weak self] effort in
+            self?.setEfforts(efforts, selected: effort)
+            self?.onEffortChanged?(effort)
         }
-        effortButton.menu = UIMenu(children: efforts.map { effort in
-            UIAction(title: Self.title(for: effort), state: effort == selected ? .on : .off) { [weak self] _ in
-                self?.setEfforts(efforts, selected: effort)
-                self?.onEffortChanged?(effort)
-            }
-        })
     }
 
-    /// The standard tier first, then the faster ones the model offers;
-    /// hidden for a model that offers none.
     func setTiers(_ tiers: [AgentServiceTier], selected: AgentServiceTier?) {
-        updateControls { [self] in
-            setControl(tierButton, visible: !tiers.isEmpty)
-            tierButton.setText(Self.title(for: selected))
-            tierButton.accessibilityLabel = String(localized: "Speed")
-            tierButton.accessibilityValue = Self.title(for: selected)
+        setMenu(on: tierButton, label: String(localized: "Speed"), options: tiers.isEmpty ? [] : [nil] + tiers, selected: selected, title: Self.title(for:)) { [weak self] tier in
+            self?.setTiers(tiers, selected: tier)
+            self?.onTierChanged?(tier)
         }
-        tierButton.menu = UIMenu(children: ([nil] + tiers).map { tier in
-            UIAction(title: Self.title(for: tier), state: tier == selected ? .on : .off) { [weak self] _ in
-                self?.setTiers(tiers, selected: tier)
-                self?.onTierChanged?(tier)
-            }
-        })
     }
 
-    /// The owner supplies its live run's cancellation; absent means no output to stop.
+    /// Without a branch there is no button.
+    @objc dynamic func setBranch(_ name: String?) {
+        guard name != branchButton.accessibilityValue || (name != nil) != branchButton.isUserInteractionEnabled else { return }
+        updateControls { [self] in
+            // A button on its way out keeps the name it had.
+            name.map { setTitle($0, on: branchButton) }
+            branchButton.accessibilityValue = name
+            setControl(branchButton, visible: name != nil)
+        }
+    }
+
     @objc dynamic func setOutputCancellation(_ cancel: (() -> Void)?) {
         cancelOutput = cancel
         updateControls { [self] in setControl(stopButton, visible: cancel != nil) }
     }
 
-    @objc dynamic private func setControl(_ control: UIButton, visible: Bool) {
+    private func setMenu<Option: Equatable>(
+        on control: UIButton, label: String, options: [Option], selected: Option,
+        title: (Option) -> String, onSelect: @escaping (Option) -> Void,
+    ) {
+        let current = title(selected)
+        updateControls { [self] in
+            setControl(control, visible: !options.isEmpty)
+            setTitle(current, on: control)
+            control.accessibilityLabel = label
+            control.accessibilityValue = current
+        }
+        control.menu = UIMenu(children: options.map { option in
+            UIAction(title: title(option), state: option == selected ? .on : .off) { _ in onSelect(option) }
+        })
+    }
+
+    @objc private dynamic func setTitle(_ title: String, on control: UIButton) {
+        func width(titled title: String?) -> CGFloat {
+            control.configuration?.title = title
+            control.updateConfiguration()
+            return control.intrinsicContentSize.width
+        }
+        guard titles[control]?.text != title else { return }
+        let icon = width(titled: nil)
+        titles[control] = (title, .init(full: width(titled: title), icon: icon, isName: control === button || control === branchButton))
+    }
+
+    @objc private dynamic func setControl(_ control: UIButton, visible: Bool) {
         control.alpha = visible ? 1 : 0
         control.isUserInteractionEnabled = visible
         control.accessibilityElementsHidden = !visible
     }
 
-    @objc dynamic private func updateControls(_ changes: @escaping () -> Void) {
-        let update = { [self] in
+    @objc private dynamic func updateControls(_ changes: @escaping () -> Void) {
+        performAnimated { [self] in
             changes()
             setNeedsLayout()
             layoutIfNeeded()
-        }
-        if window != nil, !UIAccessibility.isReduceMotionEnabled {
-            doWithAnimation(update)
-        } else {
-            UIView.performWithoutAnimation(update)
         }
     }
 
@@ -132,18 +139,26 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let controls = [button, effortButton, tierButton, stopButton].filter(\.isUserInteractionEnabled)
+        guard bounds.width > 0 else { return }
         let spacing: CGFloat = 10
-        let otherWidth = controls.dropFirst().reduce(CGFloat.zero) { $0 + $1.intrinsicContentSize.width + spacing }
-        let modelWidth = min(button.intrinsicContentSize.width, max(44, bounds.width - otherWidth))
-        var x = max(0, (bounds.width - modelWidth - otherWidth) / 2)
-        // model, effort, speed, Stop in reading order: right to left, from the right
-        for control in [button, effortButton, tierButton, stopButton] {
-            let width = control === button ? modelWidth : control.intrinsicContentSize.width
-            control.frame = directionalFrame(
-                CGRect(x: x, y: 0, width: width, height: control.intrinsicContentSize.height),
-            )
-            if control.isUserInteractionEnabled {
+        let shown = controls.filter(\.isUserInteractionEnabled)
+        let items = shown.map { titles[$0]?.width ?? .init(full: $0.intrinsicContentSize.width, icon: $0.intrinsicContentSize.width) }
+        let yielding = [stopButton, tierButton, effortButton, branchButton].compactMap(shown.firstIndex(of:))
+        let widths = ComposerBarWidths.fit(items, yielding: yielding, spacing: spacing, in: bounds.width)
+        let total = widths.reduce(0, +) + spacing * CGFloat(max(shown.count - 1, 0))
+        var x = max(0, (bounds.width - total) / 2)
+        for control in controls {
+            let position = shown.firstIndex(of: control)
+            let width = position.map { widths[$0] } ?? titles[control]?.width.full ?? control.intrinsicContentSize.width
+            if let position, let title = titles[control]?.text {
+                let fitting = width > items[position].icon ? title : nil
+                if control.configuration?.title != fitting {
+                    control.configuration?.title = fitting
+                    control.updateConfiguration()
+                }
+            }
+            control.frame = directionalFrame(CGRect(x: x, y: 0, width: width, height: button.intrinsicContentSize.height))
+            if position != nil {
                 x += width + spacing
             }
         }

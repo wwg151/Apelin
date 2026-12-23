@@ -1,6 +1,6 @@
 {
   "about": [
-    "How Scripts/device.py runs each script in scripts/ on a vphone or a device, and the suites it runs them in. Documents/Console.md ▸ From the Mac says what each key means.",
+    "How Scripts/device.py runs each script in scripts/ on a vphone or a device, and the suites it runs them in. Scripts/device.py (SCRIPT_KEYS and its lint) defines each key.",
     "Every script in scripts/ has an entry; one that cannot run unattended says why under manual, and every other one is in regression."
   ],
   "scripts": {
@@ -40,6 +40,16 @@
         {"root": "! killall -0 apelin-disassembler 2>/dev/null"}
       ]
     },
+    "archive-extract": {
+      "before": [
+        {"removeProject": "Archive Check"},
+        {"mobile": "cd \"$DATA/Projects\" && mkdir -p 'Archive Check/Attachments' 'Archive Check/src/.git' && cd 'Archive Check' && echo 'UEsDBBQAAAgIAAAAIVwA3FK4FgAAABQAAAARAAAA6LWE5paZL+ivtOaYji50eHQrzStITM5OTVFIK8rPVUhUqMos4AIAUEsBAhQDFAAACAgAAAAhXADcUrgWAAAAFAAAABEAAAAAAAAAAAAAAKQBAAAAAOi1hOaWmS/or7TmmI4udHh0UEsFBgAAAAABAAEAPwAAAEUAAAAAAA==' | base64 -d > Attachments/zip && echo 'from a tar' > src/a.txt && echo 'left out' > src/.git/config && tar -czf Attachments/tar src && echo 'not an archive' > notes.txt"}
+      ],
+      "verify": [
+        {"mobile": "cd \"$DATA/Projects/Archive Check/Unpacked\" && grep -qx 'unpacked from a zip' 'zip/资料/说明.txt' && grep -qx 'from a tar' tar/src/a.txt && test ! -e tar/src/.git && test ! -e notes && test ! -e '../../Archive Check Outside'"}
+      ],
+      "after": [{"removeProject": "Archive Check"}]
+    },
     "i2-git": {
       "before": [{"removeProject": "I2GitCheck"}]
     },
@@ -59,8 +69,14 @@
     },
     "i2-git-commit": {
       "needs": ["project:I2GitCheck"],
-      "before": [{"mobile": "echo 'a note from the device harness' > \"$DATA/Projects/I2GitCheck/i2-note.txt\""}],
-      "after": [{"removeProject": "I2GitCheck"}]
+      "before": [
+        {"mobile": "echo 'a note from the device harness' > \"$DATA/Projects/I2GitCheck/i2-note.txt\""},
+        {"mobile": "cp \"$DATA/Settings/git.json\" \"$DATA/Settings/git.json.harness\" 2>/dev/null || true"}
+      ],
+      "after": [
+        {"removeProject": "I2GitCheck"},
+        {"mobile": "if [ -f \"$DATA/Settings/git.json.harness\" ]; then mv \"$DATA/Settings/git.json.harness\" \"$DATA/Settings/git.json\"; else rm -f \"$DATA/Settings/git.json\"; fi"}
+      ]
     },
     "environment": {
       "needs": ["sdk"],
@@ -103,7 +119,8 @@
       "expectOutput": [{"line": "run.resumed", "min": 2}]
     },
     "t2-toolchain-remove": {
-      "needs": ["installed-toolchain"],
+      "needs": ["installed-toolchain", "!toolchain-in-use"],
+      "note": "Apelin refuses to remove a toolchain that a project is set to, so a device with such projects skips this",
       "before": [
         {"removeProject": "Hello"},
         {"removeProject": "I3 Chain Tweak"},
@@ -145,7 +162,7 @@
       "before": [{"removeProject": "T4 Swift App"}],
       "after": [{"removeProject": "T4 Swift App"}],
       "timeout": 3600,
-      "manual": "sets up 27.2, with Swift, beside the registered toolchain (about 480 MB installed); remove it with toolchainRemove afterwards"
+      "manual": "sets up 27.3, with Swift, beside the registered toolchain (about 480 MB installed); remove it with toolchainRemove afterwards"
     },
     "t6-toolchain-beside": {
       "needs": ["installed-toolchain", "package:wiki.qaq.irisin>=4.7.3"],
@@ -162,9 +179,9 @@
       "after": [{"mobile": "rm -rf \"${DATA:?}/Exports\""}]
     },
     "transfer-project": {
-      "needs": ["project:I3 Chain Tweak"],
-      "before": [{"removeProject": "Transfer Copy"}],
-      "after": [{"removeProject": "Transfer Copy"}, {"mobile": "rm -rf \"${DATA:?}/Exports\""}]
+      "needs": ["toolchain", "sdk", "package:wiki.qaq.apelin.dev.tweak"],
+      "before": [{"removeProject": "Transfer Original"}, {"removeProject": "Transfer Copy"}],
+      "after": [{"removeProject": "Transfer Original"}, {"removeProject": "Transfer Copy"}, {"mobile": "rm -rf \"${DATA:?}/Exports\""}]
     },
     "transfer-toolchain": {
       "needs": ["installed-toolchain"],
@@ -187,7 +204,7 @@
     "transfer": ["transfer", "transfer-project"],
     "regression": [
       "hello", "terminal", "logs", "diagnostics", "i3-image-check-refused", "i1-smoke",
-      "i5-log-continuity", "tool-host", "i6-tool-attachments", "i2-git", "i2-git-commit", "i2-git-remote",
+      "i5-log-continuity", "tool-host", "i6-tool-attachments", "archive-extract", "i2-git", "i2-git-commit", "i2-git-remote",
       "distribution", "i2-sdk-import", "environment", "transfer", "t1-toolchain-setup", "files", "i3-chain", "project-build-install",
       "transfer-project", "resume", "r1-resume-build", "r1-resume-sdk-import", "t6-toolchain-beside", "t2-toolchain-remove", "r2-resume-toolchain",
       "accounts", "a3-endpoint-beside"

@@ -780,7 +780,13 @@ final class DistributionBuildController: UIViewController, UITableViewDelegate {
                         } catch {
                             appendLog(error.readableMessage, isError: true)
                         }
-                        if !buildFinished { try? await Task.sleep(for: .seconds(1)) }
+                        if !buildFinished {
+                            do {
+                                try await Task.sleep(for: .seconds(1))
+                            } catch {
+                                return
+                            }
+                        }
                     }
                 }.value
             }

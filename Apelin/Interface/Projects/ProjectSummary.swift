@@ -3,55 +3,98 @@ import ApelinProtocol
 import ImageIO
 import UIKit
 
-/// One project as the sidebar's title and the picker show it.
+private actor ProjectSummaryCache {
+    static let shared = ProjectSummaryCache()
+
+    private var cached: [ProjectSummary]?
+    private var inFlight: Task<[ProjectSummary], Error>?
+    private var generation: UInt64 = 0
+
+    func invalidate() {
+        generation &+= 1
+        cached = nil
+        inFlight = nil
+    }
+
+    func load(forceRefresh: Bool) async throws -> [ProjectSummary] {
+        if !forceRefresh, let cached {
+            return cached
+        }
+        if !forceRefresh, let inFlight {
+            return try await inFlight.value
+        }
+        if forceRefresh {
+            generation &+= 1
+            inFlight = nil
+        }
+        let startGeneration = generation
+        let task = Task.detached(priority: .userInitiated) {
+            try ProjectSummary.scanDisk()
+        }
+        inFlight = task
+        do {
+            let projects = try await task.value
+            if generation == startGeneration {
+                cached = projects
+            }
+            if inFlight == task {
+                inFlight = nil
+            }
+            return projects
+        } catch {
+            if inFlight == task {
+                inFlight = nil
+            }
+            throw error
+        }
+    }
+}
+
 struct ProjectSummary: Hashable, Sendable {
-    static func load() async throws -> [ProjectSummary] {
+    static func invalidateCache() {
+        Task { await ProjectSummaryCache.shared.invalidate() }
+    }
+
+    static func invalidateCacheAndWait() async {
+        await ProjectSummaryCache.shared.invalidate()
+    }
+
+    static func load(forceRefresh: Bool = false) async throws -> [ProjectSummary] {
+        try await ProjectSummaryCache.shared.load(forceRefresh: forceRefresh)
+    }
+
+    fileprivate static func scanDisk() throws -> [ProjectSummary] {
         let folder = DataFolder.app
-        return try await Task.detached {
-            try folder.makeLevels(to: folder.projects)
-            guard let projectsPath = CanonicalPath.resolve(folder.projects.path) else {
-                throw CocoaError(.fileReadNoSuchFile)
+        try folder.makeLevels(to: folder.projects)
+        guard let projectsPath = CanonicalPath.resolve(folder.projects.path) else { throw CocoaError(.fileReadNoSuchFile) }
+        return try FileManager.default.contentsOfDirectory(atPath: folder.projects.path).sorted().compactMap { name in
+            guard let url = folder.project(named: name), let root = CanonicalPath.resolve(url.path), root == projectsPath + "/" + name,
+                  let manifest = CanonicalPath.resolve(root + "/apelin-project.json"), manifest == root + "/apelin-project.json",
+                  let data = try? Data(contentsOf: URL(fileURLWithPath: manifest)),
+                  let document = try? JSONCoding.decode(JSONValue.self, from: data),
+                  document["projectID"]?.stringValue != nil
+            else { return nil }
+            let kind: DevelopmentExtensionKind = switch document["kind"]?.stringValue {
+            case "app": .app
+            case "tweak": .tweak
+            case "cli": .commandLineTool
+            case "preferences": .preferenceBundle
+            default: .workspace
             }
-            return try FileManager.default.contentsOfDirectory(
-                atPath: folder.projects.path,
-            ).sorted().compactMap { name in
-                guard let url = folder.project(named: name), let root = CanonicalPath.resolve(url.path),
-                      root == projectsPath + "/" + name,
-                      let manifest = CanonicalPath.resolve(root + "/apelin-project.json"),
-                      manifest == root + "/apelin-project.json",
-                      let data = try? Data(contentsOf: URL(fileURLWithPath: manifest)),
-                      let document = try? JSONCoding.decode(JSONValue.self, from: data),
-                      document["projectID"]?.stringValue != nil
-                else { return nil }
-                let kind: DevelopmentExtensionKind = switch document["kind"]?.stringValue {
-                case "app": .app
-                case "tweak": .tweak
-                case "cli": .commandLineTool
-                case "preferences": .preferenceBundle
-                default: .workspace
-                }
-                return ProjectSummary(
-                    name: name,
-                    kind: kind,
-                    displayName: document["displayName"]?.stringValue,
-                    projectID: document["projectID"]?.stringValue,
-                    automaticallyNamed: document["autoName"]?.boolValue == true,
-                    buildMethod: ProjectBuildMethod(manifest: document),
-                    created: (try? FileManager.default.attributesOfItem(atPath: root))?[.creationDate] as? Date,
-                )
-            }
-        }.value
+            return ProjectSummary(
+                name: name, kind: kind, displayName: document["displayName"]?.stringValue,
+                projectID: document["projectID"]?.stringValue, automaticallyNamed: document["autoName"]?.boolValue == true,
+                buildMethod: ProjectBuildMethod(manifest: document),
+                created: (try? FileManager.default.attributesOfItem(atPath: root))?[.creationDate] as? Date,
+            )
+        }
     }
 
     let name: String
     let kind: DevelopmentExtensionKind
-    var displayName: String?
-    var projectID: String?
+    var displayName, projectID: String?
     var automaticallyNamed = false
-    /// How its package is built, if it can be yet (`ProjectBuildMethod`).
     var buildMethod = ProjectBuildMethod.missingDescription
-    /// When its folder was made, which the project menu counts as its
-    /// first use (`ProjectMenuOrder`); nil when it could not be read.
     var created: Date?
 
     var displayTitle: String {
@@ -64,12 +107,8 @@ struct ProjectSummary: Hashable, Sendable {
 }
 
 extension DevelopmentExtensionKind {
-    /// The order kinds are listed in, workspace first.
-    static let displayOrder: [DevelopmentExtensionKind] = [
-        .workspace, .app, .tweak, .commandLineTool, .preferenceBundle,
-    ]
+    static let displayOrder: [DevelopmentExtensionKind] = [.workspace, .app, .tweak, .commandLineTool, .preferenceBundle]
 
-    /// The kind as a section header names it.
     var displayName: String {
         switch self {
         case .workspace: String(localized: "Workspace")
@@ -81,77 +120,109 @@ extension DevelopmentExtensionKind {
     }
 }
 
-/// A project's icon: its own, when the project has one, else its kind's.
 enum ProjectIcon {
-    /// The project's own icon, beside its description: a square PNG. Whoever
-    /// can write the project changes the icon by writing this file — the
-    /// agent's file tools included — and an app sets it to the app's icon.
     static let fileName = "apelin-icon.png"
 
+    private final class CachedEntry {
+        let mtime: TimeInterval
+        let size: Int64
+        let image: UIImage
+
+        init(mtime: TimeInterval, size: Int64, image: UIImage) {
+            self.mtime = mtime
+            self.size = size
+            self.image = image
+        }
+    }
+
+    private static let rowCache: NSCache<NSString, CachedEntry> = {
+        let cache = NSCache<NSString, CachedEntry>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    private static let menuCache: NSCache<NSString, CachedEntry> = {
+        let cache = NSCache<NSString, CachedEntry>()
+        cache.countLimit = 64
+        return cache
+    }()
+
     static func image(for project: ProjectSummary) -> UIImage? {
-        if let folder = DataFolder.app.project(named: project.name),
-           let own = thumbnail(of: folder.appendingPathComponent(fileName))
-        {
-            return rounded(own)
+        if let folder = DataFolder.app.project(named: project.name) {
+            let iconURL = folder.appendingPathComponent(fileName)
+            if let stamp = fileStamp(at: iconURL.path) {
+                let key = project.name as NSString
+                if let cached = rowCache.object(forKey: key), cached.mtime == stamp.mtime, cached.size == stamp.size {
+                    return cached.image
+                }
+                if let own = thumbnail(of: iconURL) {
+                    let rendered = rounded(own)
+                    rowCache.setObject(CachedEntry(mtime: stamp.mtime, size: stamp.size, image: rendered), forKey: key)
+                    return rendered
+                }
+            }
         }
         return image(for: project.kind)
     }
 
-    /// Decoded at the most it is drawn, the picker's 36 pt at 3x, never
-    /// whole: whoever writes the project writes this file, and a small PNG
-    /// can hold an image too large to decode.
+    private static func fileStamp(at path: String) -> (mtime: TimeInterval, size: Int64)? {
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        let mtime = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1_000_000_000
+        return (mtime, Int64(info.st_size))
+    }
+
     private static func thumbnail(of url: URL) -> UIImage? {
         let scale: CGFloat = 3
         guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: 36 * scale,
               ] as CFDictionary)
         else { return nil }
         return UIImage(cgImage: image, scale: scale, orientation: .up)
     }
 
-    /// The kind's own icon, for a project or a template of that kind.
     static func image(for kind: DevelopmentExtensionKind) -> UIImage? {
-        UIImage(named: assetName(for: kind))
-    }
-
-    /// The development extension's own icon, Apelin's braces around its
-    /// mark, drawn by Scripts/render-package-icons.py.
-    private static func assetName(for kind: DevelopmentExtensionKind) -> String {
-        switch kind {
-        case .workspace: "ProjectIconTool"
+        let name = switch kind {
+        case .workspace, .commandLineTool: "ProjectIconTool"
         case .app: "ProjectIconApp"
         case .tweak: "ProjectIconTweak"
-        case .commandLineTool: "ProjectIconTool"
         case .preferenceBundle: "ProjectIconPreferences"
         }
+        return UIImage(named: name)
     }
 
-    /// Only the built-in artwork needs optical compensation for its inset
-    /// mark and pale plate. User artwork keeps the standard toolbar size.
     static func menuImage(for project: ProjectSummary) -> UIImage? {
-        let image: UIImage
-        let side: CGFloat
-        if let folder = DataFolder.app.project(named: project.name),
-           let own = thumbnail(of: folder.appendingPathComponent(fileName))
-        {
-            image = rounded(own)
-            side = 24
-        } else {
-            guard let fallback = self.image(for: project.kind) else { return nil }
-            image = fallback
-            side = 28
+        let key = "\(project.name):\(project.kind.rawValue)" as NSString
+        if let folder = DataFolder.app.project(named: project.name) {
+            let iconURL = folder.appendingPathComponent(fileName)
+            if let stamp = fileStamp(at: iconURL.path) {
+                if let cached = menuCache.object(forKey: key), cached.mtime == stamp.mtime, cached.size == stamp.size {
+                    return cached.image
+                }
+                if let own = thumbnail(of: iconURL) {
+                    let rendered = renderMenuImage(rounded(own), side: 24)
+                    menuCache.setObject(CachedEntry(mtime: stamp.mtime, size: stamp.size, image: rendered), forKey: key)
+                    return rendered
+                }
+            }
         }
-        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        return UIGraphicsImageRenderer(bounds: bounds).image { _ in
-            image.draw(in: bounds)
-        }.withRenderingMode(.alwaysOriginal)
+        let kindKey = "kind:\(project.kind.rawValue)" as NSString
+        if let cached = menuCache.object(forKey: kindKey) {
+            return cached.image
+        }
+        guard let fallback = image(for: project.kind) else { return nil }
+        let rendered = renderMenuImage(fallback, side: 28)
+        menuCache.setObject(CachedEntry(mtime: 0, size: 0, image: rendered), forKey: kindKey)
+        return rendered
     }
 
-    /// A project's own image is square; it is shown with an app icon's
-    /// corners, as the built-in ones are drawn.
+    private static func renderMenuImage(_ image: UIImage, side: CGFloat) -> UIImage {
+        let bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        return UIGraphicsImageRenderer(bounds: bounds).image { _ in image.draw(in: bounds) }.withRenderingMode(.alwaysOriginal)
+    }
+
     private static func rounded(_ image: UIImage) -> UIImage {
         let side = min(image.size.width, image.size.height)
         let bounds = CGRect(x: 0, y: 0, width: side, height: side)

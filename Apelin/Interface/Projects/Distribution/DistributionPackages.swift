@@ -7,14 +7,7 @@ import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
-/// A release package a build left in `Builds/`, offered only while the file
-/// there still has the bytes the build recorded, so what is shared or
-/// published is the package that build made, never built or packaged again.
 struct DistributionPackage {
-    /// How far it has gone. Published (the linked repository's clone holds
-    /// these bytes under the name publishing gives them) says more than
-    /// Shared (a share sheet completed with them), which says more than
-    /// Built.
     enum State {
         case built, shared, published
 
@@ -34,32 +27,19 @@ struct DistributionPackage {
     var architecture: String
     var createdAt: Date
     var file: URL
-    /// `sha256:` of the file, as its build recorded it.
     var digest: String
     var isPublished: Bool
 
     var state: State {
-        if isPublished {
-            .published
-        } else if SharedPackages.contains(digest) {
-            .shared
-        } else {
-            .built
-        }
+        isPublished ? .published : (SharedPackages.contains(digest) ? .shared : .built)
     }
 
-    /// What sharing and publishing take.
     var item: DistributionPublishing.Item {
         DistributionPublishing.Item(path: file.path, digest: digest, packageID: packageID, version: version, bootstrap: bootstrap, createdAt: createdAt)
     }
 }
 
-/// The release packages the distribution page offers, read from the
-/// artifact records apelin-build writes as mobile
-/// (`Builds/artifacts/<artifactID>.json`: `ArtifactRecord` in ApelinBuild,
-/// which the app does not link), each file read back before it is offered.
 enum DistributionPackages {
-    /// The fields of `ArtifactRecord` read here.
     private struct Record: Decodable {
         var artifactID: String
         var projectID: String
@@ -123,15 +103,11 @@ enum DistributionPackages {
         }.value
     }
 
-    /// The build's file where the build left it, inside `Builds/`, with the
-    /// bytes it recorded; throws saying which is not so.
     static func verify(path: String?, digest: String) throws -> URL {
         guard let path, let canonical = CanonicalPath.resolve(path),
               let builds = CanonicalPath.resolve(buildsFolder.path),
               CanonicalPath.isCanonical(canonical, inside: builds)
-        else {
-            throw ApelinError(.notFound, String(localized: "The package is no longer available. Build it again."))
-        }
+        else { throw ApelinError(.notFound, String(localized: "The package is no longer available. Build it again.")) }
         guard sha256(ofFileAt: canonical) == digest else {
             throw ApelinError(.conflict, String(localized: "The package changed after it was built. Build it again before exporting."))
         }
@@ -176,62 +152,48 @@ enum DistributionPackages {
         let name = "\(package)_\(version.replacingOccurrences(of: ":", with: "%3a"))_\(architecture).deb"
         let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.+-~_%")
         guard !package.isEmpty, !version.isEmpty, !architecture.isEmpty,
-              !name.hasPrefix("."), name.count <= 255,
-              name.dropLast(4).allSatisfy(allowed.contains)
+              !name.hasPrefix("."), name.count <= 255, name.dropLast(4).allSatisfy(allowed.contains)
         else { return nil }
         return name
     }
 
-    /// Every record that reads, in no particular order.
     private static func records() -> [Record] {
         let folder = buildsFolder.appendingPathComponent("artifacts", isDirectory: true)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         return names.filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.compactMap { name in
             guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
-                  var record = try? JSONCoding.decode(Record.self, from: data) else { return nil }
-            // a build from before roothide renamed its root (issue #34)
+                  var record = try? JSONCoding.decode(Record.self, from: data)
+            else { return nil }
+            // Rebase paths written before roothide renamed .jbroot-<id> (issue #34).
             record.path = BootstrapRootPath.rebased(record.path, onto: folder.path)
             return record
         }
     }
 
-    /// The linked repository's `debs/`, in its workspace project.
     private static func debsFolder(of repository: DistributionRepository) -> String? {
         guard let root = DataFolder.app.project(named: repository.projectName),
               let projects = CanonicalPath.resolve(DataFolder.app.projects.path),
-              let clone = CanonicalPath.resolve(root.path),
-              clone == projects + "/" + repository.projectName,
-              let debs = CanonicalPath.resolve(clone + "/debs"),
-              debs == clone + "/debs"
+              let clone = CanonicalPath.resolve(root.path), clone == projects + "/" + repository.projectName,
+              let debs = CanonicalPath.resolve(clone + "/debs"), debs == clone + "/debs"
         else { return nil }
         return debs
     }
 
-    /// The digest of the regular file the repository holds under the name
-    /// `record`'s package is published as; nil when there is none.
     private static func publishedDigest(of record: Record, in debs: String) -> String? {
-        guard let name = fileName(package: record.packageID, version: record.packageVersion, architecture: record.architecture)
-        else { return nil }
+        guard let name = fileName(package: record.packageID, version: record.packageVersion, architecture: record.architecture) else { return nil }
         let path = debs + "/" + name
         var metadata = stat()
         guard lstat(path, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else { return nil }
         return sha256(ofFileAt: path)
     }
 
-    /// `sha256:` and the file's hex digest, read a mebibyte at a time; nil
-    /// when it cannot be read to its end.
     private static func sha256(ofFileAt path: String) -> String? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         var hash = SHA256()
         while true {
             let chunk: Data?
-            do {
-                chunk = try handle.read(upToCount: 1 << 20)
-            } catch {
-                return nil
-            }
-            // nil, not an empty piece, is the end of the file
+            do { chunk = try handle.read(upToCount: 1 << 20) } catch { return nil }
             guard let chunk, !chunk.isEmpty else { break }
             hash.update(data: chunk)
         }
@@ -239,8 +201,6 @@ enum DistributionPackages {
     }
 }
 
-/// The packages a share sheet completed with, by digest, newest last, in
-/// the app's defaults: what makes a package Shared.
 enum SharedPackages {
     private static let key = "distribution.sharedPackages"
     private static let limit = 200

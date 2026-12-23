@@ -1,57 +1,64 @@
 import ApelinProtocol
 import Foundation
 
-/// The context window and largest reply the user set for a model of an
-/// API-key account (#68): a device preference beside `EnabledModels`, kept
-/// per provider (`AgentProvider.rawValue`, so each OpenAI-compatible
-/// endpoint has its own) and model ID, never a secret, and cleared with
-/// the provider's sign-in. A field the user left empty is automatic.
-///
-/// Each model's entry is read by itself: one that does not read is
-/// automatic, and is written back as it was with the others.
+/// Per-model context window, max output, reasoning, and image overrides (#68, #91, #121).
 enum ModelLimitsStore {
+    static let didChangeNotification = Notification.Name("wiki.qaq.apelin.modelLimitsDidChange")
+
     private static let contextWindowKey = "contextWindow"
     private static let maxOutputKey = "maxOutputTokens"
-
+    private static let reasoningKey = "reasoning"
+    private static let imagesKey = "images"
     private static func key(_ provider: AgentProvider) -> String {
         "modelLimits.\(provider.rawValue)"
     }
 
-    /// What the user set for `model`; nil when every field is automatic.
-    static func limits(for provider: AgentProvider, model: String) -> AgentModelLimits? {
-        guard let entry = UserDefaults.standard.dictionary(forKey: key(provider))?[model] as? [String: Any] else {
-            return nil
-        }
+    static func limits(for provider: AgentProvider, model: String, in defaults: UserDefaults = .standard) -> AgentModelLimits? {
+        guard let entry = defaults.dictionary(forKey: key(provider))?[model] as? [String: Any] else { return nil }
         let limits = AgentModelLimits(
             contextWindow: entry[contextWindowKey] as? Int,
             maxOutputTokens: entry[maxOutputKey] as? Int,
+            reasoning: entry[reasoningKey] as? Bool,
+            images: entry[imagesKey] as? Bool,
         )
         return limits.isAutomatic ? nil : limits
     }
 
-    /// Sets `model`'s limits; nil, or limits with every field automatic,
-    /// takes its entry away.
-    static func save(_ limits: AgentModelLimits?, for provider: AgentProvider, model: String) {
-        let defaults = UserDefaults.standard
+    static func save(_ limits: AgentModelLimits?, for provider: AgentProvider, model: String, in defaults: UserDefaults = .standard) {
         if let unreadable = defaults.object(forKey: key(provider)), !(unreadable is [String: Any]) {
-            // never written over: set aside where it can still be found
             defaults.set(unreadable, forKey: key(provider) + ".unreadable")
         }
         var entries = defaults.dictionary(forKey: key(provider)) ?? [:]
         if let limits, !limits.isAutomatic {
-            var entry: [String: Int] = [:]
-            entry[contextWindowKey] = limits.contextWindow
-            entry[maxOutputKey] = limits.maxOutputTokens
+            var entry: [String: Any] = [:]
+            if let contextWindow = limits.contextWindow {
+                entry[contextWindowKey] = contextWindow
+            }
+            if let maxOutputTokens = limits.maxOutputTokens {
+                entry[maxOutputKey] = maxOutputTokens
+            }
+            if let reasoning = limits.reasoning {
+                entry[reasoningKey] = reasoning
+            }
+            if let images = limits.images {
+                entry[imagesKey] = images
+            }
             entries[model] = entry
         } else {
             entries[model] = nil
         }
-        // read again with each message: nothing needs telling
         defaults.set(entries.isEmpty ? nil : entries, forKey: key(provider))
+        NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 
-    /// Every model's, on sign-out.
-    static func remove(for provider: AgentProvider) {
-        UserDefaults.standard.removeObject(forKey: key(provider))
+    static func remove(forName name: String, in defaults: UserDefaults = .standard) {
+        let primary = "modelLimits.\(name)"
+        let unreadable = primary + ".unreadable"
+        let hadValue = defaults.object(forKey: primary) != nil || defaults.object(forKey: unreadable) != nil
+        defaults.removeObject(forKey: primary)
+        defaults.removeObject(forKey: unreadable)
+        if hadValue {
+            NotificationCenter.default.post(name: didChangeNotification, object: nil)
+        }
     }
 }
