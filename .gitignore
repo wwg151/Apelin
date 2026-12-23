@@ -9,6 +9,7 @@ Configuration/Developer*.xcconfig
 __pycache__/
 # Agent worktrees and settings
 .claude/
+luros-project.json
 # SwiftPM scratch inside each standalone package and extension
 Packages/*/.build/
 Extensions/**/.build/
