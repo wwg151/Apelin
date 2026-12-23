@@ -5,7 +5,7 @@ depends on no package for it:
 
 | File | From | Version | SHA-256 |
 |---|---|---|---|
-| `bin/icli` | `com.icli.icli` | 0.11.0 | `728f350e54a0101793506e4771342dc68cde2ee5e4f6cb9579b5293d20b87cfb` |
+| `bin/icli` | `com.icli.icli` | 1.1.1 | `8347aa4b4802fcb8e13a9463485f5dd4c87d1add6c1bebc8f4064ac298baff13` |
 
 `Scripts/package-deb.sh` copies it into `Apelin.app/Vendor/`, so the installed
 app finds it beside itself:
