@@ -50,7 +50,6 @@
     "icon": "https://owngoal-dev.github.io/Apelin/icons/wiki.qaq.apelin.dev.app.png",
     "author": "{{author}}",
     "section": "Applications",
-    "depends": ["uikittools"],
     "layout": [
       { "path": "/Applications/{{productName}}.app", "product": "app" }
     ]

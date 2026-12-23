@@ -12,6 +12,12 @@ guard let ownPath = executablePath(pid: getpid()), ownPath.hasSuffix(executableS
 private let root = String(ownPath.dropLast(executableSuffix.count))
 private let installRoot = root.isEmpty ? "/" : root
 
+if CommandLine.arguments.dropFirst().first == InstallerMode.argument {
+    // One install job as root, spawned by the session host with a job on
+    // standard input and its transcript on standard output.
+    InstallerMode.run(installRoot: installRoot, ownPath: ownPath)
+}
+
 if CommandLine.arguments.dropFirst().first == SessionLink.sessionArgument {
     SessionHost(installRoot: installRoot, ownPath: ownPath).run()
 } else {

@@ -219,7 +219,7 @@ final class ChatRuntime {
         } catch { onError?(error) }
         for record in records.values where record.summary.id != selected && isUntouchedForCleanup(record) {
             try? await removeRecord(record.summary.id)
-            // Remove empty temporary folder left by Open in iGhostVT/Fila; rmdir skips non-empty ones.
+            // Remove empty temporary folder left by Open Terminal/Files; rmdir skips non-empty ones.
             if record.summary.projectName == nil {
                 rmdir(DataFolder.app.temporaryFolder(of: record.summary.id).path)
             }

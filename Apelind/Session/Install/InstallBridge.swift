@@ -4,7 +4,7 @@ import CryptoKit
 import Darwin
 import Foundation
 
-/// Stages, verifies, and submits package installs/removals to `irisind`, persisting state before every transition for crash resume.
+/// Stages, verifies, and submits package installs/removals to the built-in installer, persisting state before every transition for crash resume.
 actor InstallBridge {
     struct Paths: Sendable { var installRoot: String; var dataFolder: String; var staging: URL }
 
@@ -300,7 +300,7 @@ actor InstallBridge {
     }
 
     private static func unfinished(_ s: InstallTransactionStatus) -> String {
-        "Irisin ended the installation as \(s.state.rawValue)\(s.exitStatus.map { ", exit status \($0)" } ?? "") without saying why"
+        "The installer ended the installation as \(s.state.rawValue)\(s.exitStatus.map { ", exit status \($0)" } ?? "") without saying why"
     }
 
     private func finishInstalled(_ record: InstallationRecord, expecting expected: String, taskID: TaskID) async {
@@ -371,7 +371,7 @@ actor InstallBridge {
                 await registry.append(taskID, kind: TaskEvent.stateKind, payload: .object(["state": .string(TaskState.succeeded.rawValue), "removed": removed]))
             } else {
                 try await installations.update(installationID) { $0.status = .installed; $0.removalReceipt = receipt }
-                let msg = formatFailure(lockedOut: lockedOut, reported: final.failureText, busyReported: final.failureText, fallback: "Irisin could not remove the package. Try again.")
+                let msg = formatFailure(lockedOut: lockedOut, reported: final.failureText, busyReported: final.failureText, fallback: "The installer could not remove the package. Try again.")
                 await registry.finish(taskID, .failed, message: msg)
             }
         } catch {
@@ -483,7 +483,7 @@ actor InstallBridge {
             }
             guard let attempt else {
                 service.reset()
-                NSLog("apelind-session: timed out reconciling installation %@ with irisind", record.installationID)
+                NSLog("apelind-session: timed out reconciling installation %@ with the installer", record.installationID)
                 break
             }
             guard case let .success(status) = attempt, status.state.isFinished else { continue }
@@ -531,6 +531,10 @@ actor InstallBridge {
                 }
             }
             if await registry.record(taskID)?.state.isTerminal == true {
+                // The task was cancelled or stopped: the installer this host
+                // started is ended with it, rather than left running a job
+                // nobody is watching.
+                service.cancel(transaction)
                 throw ApelinError(.cancelled, "the task ended")
             }
             // sleep-cancellation: poll loop checks registry terminal state above, not Swift task cancellation
@@ -541,10 +545,10 @@ actor InstallBridge {
     private func formatFailure(lockedOut: Bool, reported: String?, busyReported: String?, fallback: String, explanation: String? = nil) -> String {
         if lockedOut, let holders = Optional(diagnosis.lockHolders()), let busy = PackageDatabaseLock.sentence(holders) {
             NSLog("apelind-session: the package database is held by %@", String(describing: holders))
-            return busyReported.map { "\(busy) Irisin reported: \($0)" } ?? busy
+            return busyReported.map { "\(busy) The installer reported: \($0)" } ?? busy
         }
         if let explanation {
-            return reported.map { "\(explanation) Irisin reported: \($0)" } ?? explanation
+            return reported.map { "\(explanation) The installer reported: \($0)" } ?? explanation
         }
         return reported ?? fallback
     }
@@ -579,18 +583,18 @@ actor InstallBridge {
             switch error.code {
             case .unavailable, .interrupted, .noAnswer:
                 let problem = diagnosis.problem(after: error.code, packages: packages)
-                NSLog("apelind-session: irisind did not answer the handshake (%@); found %@", error.description, String(describing: problem))
+                NSLog("apelind-session: the installer did not answer the handshake (%@); found %@", error.description, String(describing: problem))
                 throw ApelinError(.unavailable, problem.message)
             default: throw ApelinError(.unavailable, Self.message(error))
             }
         }
         let missing = InstallServiceRequirement.capabilities.subtracting(info.capabilities)
         guard missing.isEmpty else {
-            NSLog("apelind-session: irisind lacks %@", missing.sorted().joined(separator: ", "))
-            throw ApelinError(.unavailable, "This version of Irisin cannot install packages for Apelin. Update Irisin, then try again.")
+            NSLog("apelind-session: the installer lacks %@", missing.sorted().joined(separator: ", "))
+            throw ApelinError(.unavailable, "The built-in installer cannot install packages for Apelin. Reinstall Apelin, then try again.")
         }
         guard (CanonicalPath.resolve(info.installRoot) ?? info.installRoot) == (CanonicalPath.resolve(paths.installRoot) ?? paths.installRoot) else {
-            throw ApelinError(.unavailable, "Irisin installs to \(info.installRoot), but Apelin is installed in \(paths.installRoot). Make sure Apelin and Irisin are installed in the same location, then try again.")
+            throw ApelinError(.unavailable, "The installer targets \(info.installRoot), but Apelin is installed in \(paths.installRoot). Reinstall Apelin, then try again.")
         }
         checkedService = true
     }

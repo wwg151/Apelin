@@ -56,7 +56,7 @@ platformize-app-ios's; the quoted name is its section.
       **Done:** Wired; the plist has no launchd path beyond its program, so no `@ROOTFS@` (the packager fills it if one appears).
 - [x] Nothing third-party links into the daemon, and whether a CLI (a second peer) exists is decided and written down.
       SKILL.md "The contract"; "Layout".
-      **Done:** Nothing third-party in either binary; no CLI (`AGENTS.md` ▸ Decisions).
+      **Done:** One third-party source now links into `apelind`: Irisin's installer in `Packages/IrisinKit` (MIT, `Licenses/Irisin/`), which reads packages through the already reviewed `ArchiveKit`. Nothing else third-party; no CLI (`AGENTS.md` ▸ Decisions).
 
 ## Bootstrap detection
 
@@ -84,8 +84,8 @@ platformize-app-ios's; the quoted name is its section.
 - [x] `com.apple.security.iokit-user-client-class` is present if the app draws with Metal itself, absent if not.
       `Packaging/<App>.entitlements`.
       **Done:** Present: every ad-hoc app needs it (IconServices, Bold Text), and the terminal will draw with Metal.
-- [x] `control` depends on `firmware (>= <floor>)`, `uikittools` and `launchctl`; no hook calls `uicache`; `postinst` boots out system, user/501 and gui/501.
-      **Done:** `firmware (>= 16.0), uikittools, launchctl`; no `uicache` in hooks; three bootouts. All enforced by `make check`.
+- [x] `control` depends on `firmware (>= <floor>)` and `launchctl`; no hook calls `uicache`; `postinst` registers the app with the bundled `icli` and boots out system, user/501 and gui/501.
+      **Done:** `firmware (>= 16.0), launchctl`; `postinst` runs `/Applications/Apelin.app/Vendor/bin/icli app register` (kernel path, also inside roothide jbroot), no `uicache` in hooks, three bootouts. All enforced by `make check`.
 - [x] `postinst` makes `/var/mobile/Documents/<bundle id>` level by level for mobile (no `mkdir -p` as root, no symlink followed), and the app keeps its files in that folder, never loose in `Documents`.
       `Packaging/DEBIAN/`; SKILL.md "The contract".
       **Done:** Template postinst unchanged; verified on the vphone (mobile owns `Documents` and `wiki.qaq.apelin`).

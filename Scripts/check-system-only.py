@@ -9,14 +9,19 @@ from pathlib import Path
 
 KIT_SYSTEM_ONLY = {"ApelinCore", "ApelinProtocol"}
 TOOLHOST_SYSTEM_ONLY = {"ApelinToolCore", "ApelinToolHost"}
+INSTALLER_SOURCES = ["Packages/IrisinKit/Sources"]
+INSTALLER_MODULES = {
+    "ArchiveKit", "CIrisinDB", "CIrisinSpawn", "CryptoKit", "Darwin", "Dispatch",
+    "Foundation", "IrisinInstaller", "IrisinPreparation", "IrisinProtocol",
+}
+# apelind may link these from Packages/IrisinKit (the installer) beside its own.
+INSTALLER_PRODUCTS = {"IrisinProtocol", "IrisinPreparation", "IrisinInstaller"}
 ROOT_XCODE_TARGETS = {
-    "Apelind": KIT_SYSTEM_ONLY | TOOLHOST_SYSTEM_ONLY,
+    "Apelind": KIT_SYSTEM_ONLY | TOOLHOST_SYSTEM_ONLY | INSTALLER_PRODUCTS,
     "WorkerLogReader": KIT_SYSTEM_ONLY | {"ApelinLogReaderWorker"},
 }
 LOG_READER_ROOT = "ApelinLogReaderWorker"
 LOG_READER_CLOSURE = {"ApelinLogReaderWorker", "ApelinLogReader", "ApelinLogReaderSPI", "ApelinDiagnosticsCore"}
-VENDORED_SOURCES = ("Apelind/Vendor/IrisinExternalClient",)
-SYSTEM_MODULES = {"CIrisinExternalXPC", "CryptoKit", "Darwin", "Dispatch", "Foundation", "XPC"}
 
 
 def fail(msg):
@@ -83,17 +88,17 @@ def check_project(project):
             fail(f"{name} links Dog; only the app links Dog (workers write journals through ApelinCore/SessionJournal, never Dog)")
 
 
-def check_vendored(repo):
-    for rel in VENDORED_SOURCES:
-        directory = os.path.join(repo, rel)
-        if not os.path.isfile(os.path.join(directory, "LICENSE")):
-            fail(f"{rel} has no LICENSE beside it")
-        for root, _, files in os.walk(directory):
+def check_installer(repository):
+    if not os.path.isfile(os.path.join(repository, "Packages/IrisinKit/LICENSE")):
+        fail("Packages/IrisinKit has no LICENSE beside it")
+    for relative in INSTALLER_SOURCES:
+        for root, _, files in os.walk(os.path.join(repository, relative)):
             for name in files:
                 if not name.endswith(".swift"): continue
-                for mod in re.findall(r"^\s*(?:@\w+\s+)*import\s+(\w+)", Path(root, name).read_text(encoding="utf-8"), re.M):
-                    if mod not in SYSTEM_MODULES:
-                        fail(f"{rel}/{name} imports {mod}; vendored code in apelind takes system modules only")
+                source = Path(root, name).read_text(encoding="utf-8")
+                for module in re.findall(r"^\s*(?:@\w+\s+)*import\s+(\w+)", source, re.M):
+                    if module not in INSTALLER_MODULES:
+                        fail(f"{relative}/{name} imports {module}; the installer takes its own modules and system code only")
 
 
 def main(argv=None):
@@ -112,8 +117,8 @@ def main(argv=None):
     check_package(os.path.join(packages, "ApelinToolHost"), args.toolhost_scratch_path, TOOLHOST_SYSTEM_ONLY)
     check_log_reader(os.path.join(packages, "ApelinDiagnostics"), args.diagnostics_scratch_path)
     check_project(os.path.join(repo, "Apelin.xcodeproj"))
-    check_vendored(repo)
-    print("ok: apelind and apelin-log-reader link system code only")
+    check_installer(repo)
+    print("ok: apelind and apelin-log-reader link system code only, and the installer its own modules")
 
 
 if __name__ == "__main__":

@@ -70,7 +70,8 @@ SWIFTPM_SCRATCH     ?= $(APELINKIT)/.build
 TOOLHOST            := $(ROOT_DIR)/Packages/ApelinToolHost
 RUNESTONE           := $(ROOT_DIR)/Packages/Runestone
 TOOLHOST_SCRATCH    ?= $(call package_scratch,ApelinToolHost)
-IRISIN_SHIM_DIR     := $(ROOT_DIR)/Apelind/Vendor/IrisinExternalClient/CIrisinExternalXPC
+IRISIN_PACKAGE      := $(ROOT_DIR)/Packages/IrisinKit
+IRISIN_SCRATCH      ?= $(call package_scratch,IrisinKit)
 HARNESS_PACKAGES    := $(filter-out ApelinKit Runestone,$(notdir $(patsubst %/Package.swift,%,$(wildcard $(ROOT_DIR)/Packages/*/Package.swift))))
 ifeq ($(origin SWIFTPM_SCRATCH),file)
 package_scratch      = $(ROOT_DIR)/Packages/$(1)/.build
@@ -205,9 +206,9 @@ check:
 		|| { echo "error: redirect glued to preceding word in Packaging/DEBIAN/*" >&2; exit 65; }
 	@python3 "$(ROOT_DIR)/Scripts/test-daemon-registration.py"
 	@! grep -nw 'uicache' "$(ROOT_DIR)"/Packaging/DEBIAN/* \
-		|| { echo "error: maintainer hook calls uicache (uikittools triggers register the app)" >&2; exit 65; }
-	@grep -qE '^Depends:.*firmware \(>= $(IOS_DEPLOYMENT_FLOOR)\).*uikittools.*launchctl' "$(CONTROL_TEMPLATE)" \
-		|| { echo "error: control must depend on firmware (>= $(IOS_DEPLOYMENT_FLOOR)), uikittools and launchctl" >&2; exit 65; }
+		|| { echo "error: maintainer hook calls uicache — the bundled icli registers the app" >&2; exit 65; }
+	@grep -qE '^Depends:.*firmware \(>= $(IOS_DEPLOYMENT_FLOOR)\).*launchctl' "$(CONTROL_TEMPLATE)" \
+		|| { echo "error: control must depend on firmware (>= $(IOS_DEPLOYMENT_FLOOR)) and launchctl" >&2; exit 65; }
 	@[[ "$$(sed -n 's/^Recommends: //p' "$(CONTROL_TEMPLATE)")" == "$(DEV_RECOMMENDS)" ]] \
 		|| { echo "error: control must recommend exactly: $(DEV_RECOMMENDS)" >&2; exit 65; }
 	@! grep -nE '^(Pre-Depends|Depends):.*wiki\.qaq\.apelin\.|^(Recommends|Suggests):.*agent-tools' "$(CONTROL_TEMPLATE)" \
@@ -299,10 +300,12 @@ harness:
 	}; \
 	toolhost_modules="$$(find_mod "$(TOOLHOST_SCRATCH)" ApelinToolHost)"; \
 	modules="$$(find_mod "$(SWIFTPM_SCRATCH)" ApelinProtocol)"; \
-	kit_flags="$$(module_flags "$(SWIFTPM_SCRATCH)")"; \
+	kit_flags="$$(module_flags "$(SWIFTPM_SCRATCH)" 2>/dev/null)"; \
+	iris_flags="$$(module_flags "$(IRISIN_SCRATCH)" IrisinInstaller 2>/dev/null)"; \
+	[[ -n "$$iris_flags" ]] || { echo "error: no IrisinInstaller.swiftmodule under $(IRISIN_SCRATCH)" >&2; exit 1; }; \
 	"$(HOST_TESTS)" app-harness "$$modules" && \
 	"$(HOST_TESTS)" chat-transcript "$$modules" && \
-	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" -I "$(IRISIN_SHIM_DIR)" $$kit_flags -I "$$toolhost_modules" \
+	xcrun --sdk macosx swiftc -swift-version 5 -typecheck -target arm64-apple-macos13.0 -I "$(XPC_SHIM_DIR)" $$kit_flags $$iris_flags -I "$$toolhost_modules" \
 		$$(find "$(ROOT_DIR)/Shared/Protocol" "$(ROOT_DIR)/Apelind" -name '*.swift' | sort) "$(ROOT_DIR)/Shared/RoothideRoot.swift" && \
 	echo "ok: apelind typechecks for macOS" && \
 	swift build --package-path "$(APELINKIT)" --scratch-path "$(SWIFTPM_SCRATCH)" --product apelin-environment-harness && \

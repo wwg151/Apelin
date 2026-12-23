@@ -74,12 +74,18 @@ public struct DevelopmentEnvironment: Sendable, Equatable {
         variables(basePath: basePath).sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
     }
 
+    /// The directories shell_run looks a bare command name up in, and its
+    /// `PATH` behind the toolchain: the bootstrap's bin directories, then
+    /// the system's, then the tools Apelin carries in its own bundle. The
+    /// bundle's `icli` is last so an `icli` the device installed still wins;
+    /// it is there because the package no longer depends on it.
     public static func searchPath(installRoot: String) -> [String] {
         let prefix = installRoot == "/" ? "" : installRoot
         var directories = ["\(prefix)/usr/bin", "\(prefix)/bin", "\(prefix)/usr/local/bin"]
         if !prefix.isEmpty {
             directories += ["/usr/bin", "/bin"]
         }
+        directories.append("\(prefix)/Applications/Apelin.app/Vendor/bin")
         return directories
     }
 

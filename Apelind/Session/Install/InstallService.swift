@@ -7,10 +7,14 @@ protocol InstallService: Sendable {
     func respring(transaction: UUID) async throws -> InstallTransactionStatus
     func status(of transaction: UUID) async throws -> InstallTransactionStatus
     func events(of transaction: UUID, after: UInt64) async throws -> (status: InstallTransactionStatus, events: [InstallTransactionEvent])
+    /// Ends the run a transaction started, when the task it belonged to was
+    /// cancelled. A service that cannot do it leaves the run to finish.
+    func cancel(_ transaction: UUID)
     func reset()
 }
 
 extension InstallService {
+    func cancel(_ transaction: UUID) {}
     func reset() {}
 }
 

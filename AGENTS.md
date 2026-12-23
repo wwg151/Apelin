@@ -12,6 +12,34 @@ must outlive the app with unbounded memory lives in a child launchd never
 sized, and nothing on the wire is a command. The child is `apelind-session`,
 the same executable in session mode; the workers are its children.
 
+## Built-in components (2026-12-23)
+
+Apelin carries the parts it used to ask other packages for, so its control file
+(`Packaging/DEBIAN/control`) depends only on `firmware (>= 16.0), launchctl`.
+Older paragraphs below that still name `uikittools`, `wiki.qaq.irisin`,
+`wiki.qaq.fila`, `wiki.qaq.ighostvt` or `com.icli.icli` as dependencies or
+clients describe the superseded external design; this section is the state now.
+
+- **Installer.** `Packages/IrisinKit` (Irisin v5.1.8, MIT, `Licenses/Irisin/`)
+  is compiled into `apelind`'s `--installer` mode (`Apelind/Session/Install/InstallerMode.swift`).
+  `LocalInstallService` spawns that same executable as root for one install,
+  removal or respring job, reads its journal, and `InstallerRegistrar` registers
+  bundles through `Apelin.app/Vendor/bin/icli` and resprings through `sbreload`.
+  There is no `irisind` daemon, no Mach service lookup, and no
+  `wiki.qaq.irisin.client` entitlement anywhere.
+- **icli.** `Vendor/bin/icli` (com.icli.icli 0.11.0, MIT) is copied into
+  `Apelin.app/Vendor/bin` by `Scripts/package-deb.sh`, appended to every run's
+  `PATH` by `DevelopmentEnvironment.searchPath`, and used by `postinst` to
+  register the app; there is no `com.icli.icli` dependency.
+- **Terminal and file browser.** `Apelin/Interface/Terminal/` is the built-in
+  Ghostty terminal (`GhosttyTerminal` / `GhosttyTheme` from `libghostty-spm`)
+  and `Apelin/Interface/Files/` is the built-in file browser. Both are pages
+  opened from `ProjectActions.folderActions` (Open Terminal, Browse Files) and
+  the Settings environment rows (Show in Files); the app no longer opens
+  `ighostvt://` or `fila://` links or needs Fila or iGhostVT installed.
+- Registration never calls `uicache`; package maintainer hooks only manage the
+  `apelind` launchd job, and the app registers itself with the bundled `icli`.
+
 ## Hard rules
 
 - **The checklist comes before the code.** `CHECKLIST.md` is every one-time
@@ -432,10 +460,10 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   adds to ApelinCore and ApelinProtocol only ApelinLogReaderWorker, whose
   closure is ApelinLogReader, its Objective-C shim and the shared request
   types; apelind links those two, ApelinToolHost and ApelinToolCore
-  (Packages/ApelinToolHost) and compiles the vendored IrisinExternalClient
-  (`Apelind/Vendor/`, MIT, Irisin 4.7.0, its LICENSE beside it) — every one
-  of them system code that depends on nothing else. `make harness` checks
-  all of it (`Scripts/check-system-only.py`). The agent, diagnostics and
+  (Packages/ApelinToolHost) and the local `Packages/IrisinKit` installer
+  (MIT, Irisin v5.1.8, `Licenses/Irisin/`) — every one of them system code that
+  depends on nothing outside this repository except the reviewed libarchive
+  package. `make harness` checks all of it (`Scripts/check-system-only.py`). The agent, diagnostics and
   log-reader workers' `main.swift` is one call into a package library
   (`ApelinAgentWorker`, `ApelinDiagnosticsWorker`, `ApelinLogReaderWorker`),
   so the logic is tested by `make harness`.
@@ -490,10 +518,14 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
     report counts tasks by kind (build, environment, terminal, agent,
     install, load check, sign-in) — resumed ones included —, live workers and tool
     extensions; the proxy counts the app.
-  - *Install bridge* (`Session/Install/`). The host is irisind's client:
-    apelind carries `wiki.qaq.irisin.client` (with `platform-application` and
-    `no-sandbox`; the app and the workers never do), the main package
-    depends on `wiki.qaq.irisin (>= 4.7.3)` — from 4.7.3 irisind takes an external client only at euid 0, which the session host is; nothing running as mobile may call it. `installPackage{artifactID,
+  - *Install bridge* (`Session/Install/`). The host carries the installer
+    itself (`LocalInstallService`, `InstallerMode`, `InstallerRegistrar`):
+    a job is `apelind --installer` spawned as root with the package on a
+    descriptor, and there is no irisind daemon to find, no
+    `wiki.qaq.irisin.client` entitlement and no external Irisin or uikittools
+    dependency. The service-info handshake is still answered (by the built-in
+    service), the install protocol below is unchanged, and failures come
+    directly from the built-in installer's transcript. `installPackage{artifactID,
     digest}` takes a build's artifact — recorded by the host from the build
     worker's own `artifact` event (`path` inside the data folder, `digest`,
     `packageID`, `version`, `projectID`, `packagingDigest`, `packageFiles`) —, a toolchain
@@ -3934,12 +3966,11 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   prompt has the agent say what it will open, read or do and wait for the
   user's reply first. Off, those calls go as the mode says. Screenshots
   stay the conversation's rule (2026-10-29).
-- **Install** always packages a deb and hands it to Irisin's daemon. irisind
-  is changed to accept a peer by its entitlement and an executable under the
-  jailbreak root or the system, not by Irisin's own path, and ships in a new
-  Irisin release; Apelin depends on that version and installs through it
-  from there on. No CLI, no symlinks into the load directory. Nothing in
-  Apelin couples to the `apt` or `dpkg` binaries: both are on their way out.
+- **Install** always packages a deb and installs it through the built-in
+  installer (`apelind --installer`). Nothing asks Irisin's daemon and nothing
+  depends on external `uikittools`, `icli`, Fila or iGhostVT packages. No CLI,
+  no symlinks into the load directory. Nothing in Apelin couples to the `apt`
+  or `dpkg` binaries: both are on their way out.
 - **Reuse before writing**: everything the five sibling apps already do comes
   across — iGhostVT's terminal, log viewing, Fila's binary parsing and its
   file-descriptor editing through the privileged process, Irisin's signing —
@@ -3949,17 +3980,17 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   `Packages/Runestone`), with no completion, hints or jump-to-definition.
 - **Projects** live in `~/Documents/wiki.qaq.apelin/Projects/<name>/`, nowhere
   else.
-- **Diagnostics** use `owngoal-dev/icli` for everything it can do — logs,
-  crash reports, screenshots, the UI tree and actions, respring — and gaps are
-  filled in icli, not beside it. The package depends on the icli CLI too
-  (`com.icli.icli (>= 0.11.0)`, from apt.owngoal.dev; owner, 2026-10-26;
-  0.11.0, 2026-11-21, for the device passcode's `device passcode`),
-  which the agent runs through shell_run as the `apelin-icli` skill says —
+- **Diagnostics** use the `icli` CLI bundled in `Apelin.app/Vendor/bin` for
+  everything it can do — logs, crash reports, screenshots, the UI tree and
+  actions, respring — and gaps are filled in icli, not beside it. The package
+  no longer depends on `com.icli.icli`: the bundled copy is appended to every
+  run's `PATH`, an installed newer `icli` earlier on `PATH` still wins, and
+  the agent runs it through shell_run as the `apelin-icli` skill says —
   dedicated tools first, mobile's commands only, `icli probe` (a
   JavaScriptCore script with Objective-C reflection, in process, read-only
   `api()`, no `proc.run` or `exit()`, never `probe repl`) to look into what
-  the device has, and, when it is missing, asking the user to install it
-  from `https://apt.owngoal.dev`.
+  the device has, and, when it is missing, asking the user to reinstall
+  Apelin.
 - **Lists and rich text** follow FlowDown: ListViewKit, MarkdownView, Litext
   and DisplayLink. FlowDown is the owner's own code (Lakr233's Inhouse
   Code; owner, 2026-10-21), so it is brought across as it is, whatever
@@ -3998,7 +4029,7 @@ Apelind/                 the daemon, product `apelind`: main.swift (mode switch)
                          (listener, WorkLedger, SessionLink), Session/ (SessionHost,
                          TaskRegistry, WorkerSupervisor, CallerPolicy, Approval/, Install/,
                          Files/, Terminal/, ToolHost/, Notice/), Dispatch/ (Dispatcher,
-                         <Domain>Handler.swift), Vendor/ (IrisinExternalClient),
+                         <Domain>Handler.swift),
                          PeerAuthenticator, Spawn, syscalls
 Workers/<Name>/          one tool target each: Environment, Build, Agent, Diagnostics,
                          LogReader (products apelin-environment … apelin-log-reader)
@@ -4007,6 +4038,8 @@ Packages/ApelinKit/      local package: ApelinCore, ApelinProtocol (AppOperation
                          ApelinEnvironment, ApelinBuild, ApelinProject, ApelinGit,
                          ApelinConsole (the console's runner, linked into the app),
                          ApelinReplay (ApelinService from captured runs, Fixtures/); Tests/
+Packages/IrisinKit/      built-in installer source (Irisin v5.1.8, MIT) linked into
+                         apelind; see its README.md and Licenses/Irisin/
 Packages/<Other>/        standalone packages the workers link (ApelinToolchain,
                          ApelinFormats, ApelinDiagnostics, ApelinAgent, ApelinToolHost)
 Packages/Runestone/      the editor's text view and grammars, vendored and trimmed
@@ -4117,18 +4150,19 @@ second changelog implementation or edit generated release notes by hand.
 The copied publishing workflow must be named `Release` so Pages refreshes after
 it succeeds. Deploy from `main`, including when an older release is edited.
 
-Keep the `uikittools` dependency: its triggers register and unregister the app.
-Maintainer hooks manage the daemon only; never add explicit `uicache` calls.
+Apelin's package carries no `uikittools` dependency: `postinst` registers it
+with the bundled `icli app register`, and packages built from Apelin's app
+template no longer depend on `uikittools` either. Maintainer hooks manage the
+daemon only; never add explicit `uicache` calls.
 
-That trigger is `uicache -a`, which registers only what is not registered yet.
 A package manager's UI re-registers an upgrade itself; an install from a
 `.deb` file over an installed copy may not, and LaunchServices keeps the previous build's
 Info.plist — version, document types, URL schemes, every key SpringBoard reads
-from the record rather than from disk. After installing by hand, run
-`uicache -p <prefix>/Applications/<App>.app` in the terminal, and respring if
-SpringBoard has to read it again. When a plist or entitlement change "does not
-take", check the record's `CFBundleVersion` against the bundle's before
-anything else.
+from the record rather than from disk. After installing by hand, register the
+bundle with `icli app register <prefix>/Applications/<App>.app` in the
+terminal, and respring if SpringBoard has to read it again. When a plist or
+entitlement change "does not take", check the record's `CFBundleVersion`
+against the bundle's before anything else.
 
 ## Where things get tested
 
@@ -4377,8 +4411,7 @@ project metadata without changing the selected folder or chat. All Projects
 uses type section headers and single-line display names.
 
 The chat's More menu (`ChatActions`) acts on its conversation and its current
-project, in four groups: Rename… and Compact… (the conversation); Open in
-iGhostVT and Open in Fila; the project's Rename…, Custom Instructions…
+project, in four groups: Rename… and Compact… (the conversation); Open Terminal and Browse Files (Apelin's built-in terminal and file browser); the project's Rename…, Custom Instructions…
 (Custom instructions, below), Export… and Distribute…;
 and Delete Conversation…. General
 Chat has Rename…, Compact…, Custom Instructions…, the two Open items for the conversation's own `Temporary/<conversation>/`,
@@ -4413,9 +4446,11 @@ owner, 2026-10-24); it is disabled, saying what is missing, for a manifest
 with no `build` and for a workspace with no `external` script, and the
 distribution page checks again, lists the check's errors (a script that is
 not in the project, say) and keeps Build off until they are fixed.
-Fila opens the canonical folder with `fila://open?path=…&tab=new`;
-iGhostVT 1.6.19 or later opens `ighostvt://new?directory=…`, a directory-only URL
-that cannot carry a shell command. Both apps are package dependencies. Project
+`TerminalPresenter` opens the built-in terminal page at the canonical folder
+(`ProjectActions.FolderTarget`, which carries the project root when there is
+one); `FileBrowserPresenter` opens the built-in file browser the same way. Both
+pages are Apelin's own, so no external app, URL scheme or package dependency is
+involved. Project
 export reuses `transferExport` and the real `.apeproj` transfer format; no new
 archive format or exporter is introduced. Distribution sends `buildStart` with
 its optional `bootstrap` (`roothide` or `rootless`); omission retains the current

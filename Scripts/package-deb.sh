@@ -94,6 +94,18 @@ mkdir -p "$debian" "$(dirname "$installed_app")" "$(dirname "$installed_daemon")
 
 cp "$login_profile" "$installed_profile"; chmod 0644 "$installed_profile"
 /usr/bin/ditto "$app_bundle" "$installed_app"
+# The device tool Apelin cannot work without rides inside the app as well: icli
+# goes on the PATH every run gets. It is committed under Vendor/ with its
+# digest: the package is built on macOS, where the package is not installed.
+# The installer is not a binary here: it is compiled from Packages/IrisinKit
+# into apelind's installer mode.
+installed_vendor="$installed_app/Vendor"
+mkdir -p "$installed_vendor/bin"
+for tool in Vendor/bin/icli; do
+    destination="$installed_vendor/${tool#Vendor/}"
+    /usr/bin/ditto "$repository_root/$tool" "$destination"
+    chmod 0755 "$destination"
+done
 /usr/bin/ditto "$daemon_binary" "$installed_daemon"; chmod 0755 "$installed_daemon"
 sed -e "s|@PREFIX@|$install_prefix|g" -e "s|@ROOTFS@|$rootfs|g" "$launch_plist" >"$installed_plist"
 [[ "$(deb_plist_get "$installed_plist" ProgramArguments:0)" == "$install_prefix/usr/libexec/apelind" ]] || deb_die 65 "the launch daemon does not point at the installed apelind"
@@ -159,9 +171,9 @@ deb_require_none "$widget_signed" "$widget_appex" wiki.qaq.apelin.client wiki.qa
 
 daemon_signed="$scratch/daemon-entitlements.plist"
 ldid -e "$installed_daemon" >"$daemon_signed"
-deb_require_true "$daemon_signed" platform-application com.apple.private.security.no-sandbox wiki.qaq.irisin.client com.apple.private.security.storage.AppBundles com.apple.private.security.storage.AppDataContainers
+deb_require_true "$daemon_signed" platform-application com.apple.private.security.no-sandbox com.apple.private.security.storage.AppBundles com.apple.private.security.storage.AppDataContainers
 [[ "$(deb_plist_get "$daemon_signed" com.apple.private.usernotifications.bundle-identifiers:0)" == "$bundle_identifier" ]] || deb_die 65 "apelind is missing usernotifications bundle-identifiers for $bundle_identifier"
-deb_require_none "$daemon_signed" apelind wiki.qaq.apelin.client com.apple.security.iokit-user-client-class
+deb_require_none "$daemon_signed" apelind wiki.qaq.apelin.client wiki.qaq.irisin.client com.apple.security.iokit-user-client-class
 
 worker_signed_plists=()
 for worker in "${workers[@]}"; do
@@ -187,10 +199,15 @@ deb_build_and_verify_meta "$staging" "$temporary_deb" "$package_id" "$version" "
     || deb_die 65 "Recommends must name exactly the four development extensions"
 dpkg-deb -f "$temporary_deb" Depends Pre-Depends | grep -qE 'wiki\.qaq\.apelin\.(dev|agent-tools)\.' && deb_die 65 "the IDE must not depend on an extension" || true
 dpkg-deb -f "$temporary_deb" Recommends Suggests | grep -qF 'wiki.qaq.apelin.agent-tools.' && deb_die 65 "the IDE recommends or suggests an agent tool extension" || true
+# The IDE carries icli, its installer and its terminal and file browser inside
+# its own bundle, so it must not depend on any of the packages that used to
+# supply them: a device without them installs in one go.
+dpkg-deb -f "$temporary_deb" Depends Pre-Depends | grep -qE '(^|[ ,|])(uikittools|wiki\.qaq\.irisin|wiki\.qaq\.fila|wiki\.qaq\.ighostvt|com\.icli\.icli)([ ,($|]|$)' && deb_die 65 "the IDE carries its dependencies and must not depend on external packages" || true
 
 contents="$(dpkg-deb --contents "$temporary_deb")"
 deb_check_no_sdk "$contents" "Apelin ($flavor)"
 expected_paths=("Applications/Apelin.app/$app_executable" "Applications/Apelin.app/Licenses.json" "Applications/Apelin.app/PlugIns/$widget_appex/$widget_executable"
+    "Applications/Apelin.app/Vendor/bin/icli"
     "usr/libexec/apelind" "Library/LaunchDaemons/wiki.qaq.apelind.plist" "etc/profile.d/wiki.qaq.apelin.sh")
 for resource in "${app_resources[@]}"; do expected_paths+=("Applications/Apelin.app/$resource/Info.plist"); done
 for worker in "${workers[@]}"; do expected_paths+=("usr/libexec/apelin/$worker"); done

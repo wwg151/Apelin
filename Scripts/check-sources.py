@@ -71,7 +71,12 @@ LDID_ALLOW = {
 }
 APT_DPKG_BIN = re.compile(r'"(?:[^"\n]*/s?bin/)?(?:apt|apt-get|dpkg)"')
 APT_DPKG_CMD = re.compile(r'(?:^|[\s"\'`;&|])(?:apt-get\s+[-\w]|dpkg\s+-|apt\s+(?:install|remove|purge|update|upgrade)\b)')
-APT_DPKG_BIN_ALLOW = {"Apelind/Session/Install/ManagedPackagePolicy.swift"}
+APT_DPKG_BIN_ALLOW = {
+    "Apelind/Session/Install/ManagedPackagePolicy.swift",
+    # IrisinKit's built-in installer carries the protected-package list of
+    # the upstream dpkg implementation; it never executes those programs.
+    "Packages/IrisinKit/Sources/IrisinInstaller/Transaction/PackageTransaction+Validation.swift",
+}
 APT_DPKG_CMD_ALLOW = {
     "Packages/ApelinKit/Sources/ApelinEnvironment/Distribution/DistributionTemplate.swift",
     "Packages/ApelinAgent/Sources/ApelinAgent/Session/SystemPrompt.swift",
@@ -82,6 +87,12 @@ LIBROOTHIDE_LOAD = re.compile(r"\bdlopen\s*\([^)]*libroothide|libroothide\.dylib
 HARDCODED_BOOTSTRAP = re.compile(r"/var/jb(?![\w.-])|\.jbroot-|(?<![\w])\.jbroot(?![\w])")
 BOOTSTRAP_ALLOW = {
     "Shared/RoothideRoot.swift",
+    # IrisinKit's installer carries its own bootstrap path vocabulary and
+    # roothide name rule, both derived from its install root at runtime.
+    "Packages/IrisinKit/Sources/IrisinInstaller/Bootstrap/BootstrapLayout.swift",
+    "Packages/IrisinKit/Sources/IrisinInstaller/Filesystem/RemovedApplicationBundle.swift",
+    "Packages/IrisinKit/Sources/IrisinProtocol/Bootstrap/RoothideRoot.swift",
+    "Apelin/Interface/Files/FileBrowserLocations.swift",
     "Packages/ApelinKit/Sources/ApelinCore/BootstrapRootPath.swift",
     "Apelind/Session/Install/ToolchainTreePruner.swift",
     "Packages/ApelinFormats/Sources/ApelinDebian/PackageLayout.swift",
@@ -399,13 +410,13 @@ def check_codesign_packaging(nocomment, rel, is_swift):
             for m in APT_DPKG_BIN.finditer(nocomment):
                 problems.append(
                     f"{rel}:{_line_no(nocomment, m.start())}: invoking apt/apt-get/dpkg ({m.group(0)}) is forbidden in "
-                    f"shipped Swift sources (package installs and removals go through irisind only)"
+                    f"shipped Swift sources (package installs and removals go through the built-in installer only)"
                 )
         if rel not in APT_DPKG_CMD_ALLOW and not rel.startswith(SKILLS_PREFIX):
             for m in APT_DPKG_CMD.finditer(nocomment):
                 problems.append(
                     f"{rel}:{_line_no(nocomment, m.start())}: invoking apt/apt-get/dpkg ({m.group(0).strip()}) is forbidden "
-                    f"in shipped Swift sources (package installs and removals go through irisind only)"
+                    f"in shipped Swift sources (package installs and removals go through the built-in installer only)"
                 )
     return problems
 

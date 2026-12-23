@@ -19,10 +19,7 @@
       "rootless": ["arm64", "arm64e"],
       "roothide": ["arm64e"]
     },
-    "runtimeDependencies": {
-      "rootless": ["uikittools"],
-      "roothide": ["uikittools"]
-    }
+    "runtimeDependencies": {}
   },
   "templates": [
     {
@@ -51,7 +48,7 @@
         { "path": "Resources/Info.plist", "format": "plist-xml" },
         { "path": "Packaging/App.entitlements", "format": "plist-xml" }
       ],
-      "digest": "sha256:e9addbec114a1e796527c0d5734b42100a5ea286af32be617ee8da406e718c1b"
+      "digest": "sha256:7ebbc8973195068532ae649387b2e40b508213aa1c9c71c6d934185c7f046613"
     },
     {
       "id": "uikit-swift",
@@ -75,7 +72,7 @@
         { "path": "Resources/Info.plist", "format": "plist-xml" },
         { "path": "Packaging/App.entitlements", "format": "plist-xml" }
       ],
-      "digest": "sha256:4a6ab18a6b50d9454b760db8fd82631b11b6eef2761b881517378d5b9d00cb6f"
+      "digest": "sha256:ab6e8f30670342180db1a266282cbffe711c3427b5167a10878976ac1424330e"
     }
   ],
   "provenance": [
@@ -86,7 +83,7 @@
       "commit": "0aac1f88779f86e4288cd99fd6e330ce4df56d3f",
       "paths": ["template/App/main.swift", "template/App/SceneRestorationReset.swift", "template/App/RootViewController.swift", "template/Packaging/APP.entitlements", "template/Packaging/DEBIAN/control", "template/APP.xcodeproj/project.pbxproj"],
       "adaptations": [
-        "Kept: the manual main that deletes this bundle's .savedState before UIApplicationMain, the first screen's layout, the GPU IOKit user-client list with its reason, platform-application and no-sandbox, and the uikittools dependency whose triggers register the app.",
+        "Kept: the manual main that deletes this bundle's .savedState before UIApplicationMain, the first screen's layout, the GPU IOKit user-client list with its reason, and platform-application and no-sandbox. No uikittools dependency: a package manager may install the built app and register it itself, or `icli app register` does on its own.",
         "Changed: SceneRestorationReset is folded into main.swift; the Info.plist keys the Xcode project generated (INFOPLIST_KEY_*) are written out in Resources/Info.plist; the scene delegate gets a fixed Objective-C name because there is no Xcode module prefix.",
         "Added: package.icon, this extension's icon on Apelin's Pages, written as the control's Icon so a package manager shows it beside the package; it is not the app's own icon.",
         "Dropped: the daemon, the XPC client and its entitlements, the App Group, the storage entitlements, ExecutableWatch, QuietExit, the string catalogue and the Xcode project (apelin-build has no Xcode)."

@@ -20,7 +20,7 @@ enum ChatActions {
         ])
         guard let projectName = chat.projectName else {
             let folders = ProjectActions.folderActions(from: presenter, failureTitle: "Unable to Open Folder") {
-                try ProjectActions.temporaryDirectory(of: chat.id)
+                ProjectActions.FolderTarget(directory: try ProjectActions.temporaryDirectory(of: chat.id), projectRoot: nil)
             }
             let instructions = ConversationInstructionsController.menuAction(projectID: nil, projectFolder: nil, from: presenter)
             completion([

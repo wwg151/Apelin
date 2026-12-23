@@ -14,11 +14,11 @@ Apelin is an IDE for iPhone and iPad running custom firmware on iOS and iPadOS 1
 - Sets up Apple's Command Line Tools on the device, for C, C++ and Objective-C, with Swift as an option. You don't need Xcode or an Apple ID
 - Downloads and checks the iPhoneOS SDKs, or imports one from a file
 - Templates for tweaks, apps, command-line tools and preference bundles, or an empty workspace that keeps your project's own build script
-- Builds, signs, packages and installs through Irisin, then resprings and checks that your tweak loaded
+- Builds, signs, packages and installs with its built-in installer, then resprings and checks that your tweak loaded
 - An agent that edits your project, builds and installs it, and reads logs and crash reports. Sign in with GitHub Copilot, Claude, ChatGPT, OpenRouter and many other providers, or use an API key
 - Choose how much the agent may do on its own: Strict asks before anything beyond a project edit, and every command as root asks unless you turn on Full
 - A code editor and git, with Sign In with GitHub
-- Publish your packages to your own package repository on GitHub Pages, and share it as a card anyone can scan to add it in Irisin
+- Publish your packages to your own package repository on GitHub Pages, and share it as a card anyone can scan to add it in their preferred package manager
 - Read the live log, symbolicate crash reports against your own builds, and take screenshots
 - Move a toolchain, an SDK or a project to your other device as one file
 - Available in 13 languages
@@ -33,7 +33,7 @@ Add **[apt.owngoal.dev](https://apt.owngoal.dev/)** in your preferred package ma
 | roothide | `iphoneos-arm64e` |
 | rootless (`/var/jb`) | `iphoneos-arm64` |
 
-Apelin needs [Irisin](https://github.com/Lakr233/Irisin) 4.7.3 or later, which installs the packages you build, and an A12 or later for the compilers. Which iOS versions and CPUs can run Swift depends on the toolchain release: [Compatibility](Documents/Compatibility.md) lists them.
+Apelin installs the packages you build with its built-in installer and needs no separate package-manager plugin. An A12 or later is needed for the compilers. Which iOS versions and CPUs can run Swift depends on the toolchain release: [Compatibility](Documents/Compatibility.md) lists them.
 
 The development extensions add the project templates and come with Apelin by default; Apelin still works if you remove one. The tweak template depends on an injection framework, which Apelin itself does not.
 

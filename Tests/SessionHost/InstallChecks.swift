@@ -265,7 +265,7 @@ func installBridgeAndConflictsChecks() async throws {
         let goneDeb = data + "/gone.deb"; makeDeb(at: goneDeb, package: "com.example.gone", version: "1")
         irisin.lock.withLock { irisin.loseNext = .notInstalled }
         let goneState = try await runInstall("file:gone.deb", sha256(goneDeb), caller: .app).state
-        check(landed.state == .succeeded && landed.events.contains { $0.kind == "stage" && $0.payload?["stage"]?.stringValue == "confirmed" } && landedList.installations.first.map { $0.version == "2" && $0.removable } == true && stale.state == .failed && stale.events.last?.payload?["message"]?.stringValue == "Irisin ended the installation as interrupted, exit status 0 without saying why, and com.example.lost 2 is not installed. Try again." && goneState == .failed, "lost installs confirmed only by fresh dpkg list")
+        check(landed.state == .succeeded && landed.events.contains { $0.kind == "stage" && $0.payload?["stage"]?.stringValue == "confirmed" } && landedList.installations.first.map { $0.version == "2" && $0.removable } == true && stale.state == .failed && stale.events.last?.payload?["message"]?.stringValue == "The installer ended the installation as interrupted, exit status 0 without saying why, and com.example.lost 2 is not installed. Try again." && goneState == .failed, "lost installs confirmed only by fresh dpkg list")
 
         let tc = try await installResult("toolchain-abc123", tcDigest, caller: envCaller)
         let tcAgent = try await install.list(InstallationListRequest(packageID: "wiki.qaq.apelin.toolchain.abc123"), caller: lister)
@@ -327,8 +327,8 @@ func installBridgeAndConflictsChecks() async throws {
         let (_, cM) = try await refused("local.apelin.shim", files: ["/usr/lib/libsubstrate.dylib"], text: "owned")
         let (uC, uM) = try await refused("local.apelin.dockflip", files: [dylib], text: "the preinst failed")
         let (oC, oM) = try await refused("local.apelin.plain", files: nil, text: owned)
-        check(rC == [InstallConflict(relation: .file, file: dylib, packageID: "local.apelin.dockflip", version: "0.1", installationID: renamed.installationID, projectID: "p")] && rM == "\(dylib) already belongs to local.apelin.dockflip 0.1, which Apelin installed (installation \(renamed.installationID)). Remove that installation first, then install again. Irisin reported: \(owned)", "renamed Apelin-installed conflict named")
-        check(dC.map(\.relation) == [.conflicts, .breaks] && dC.allSatisfy { $0.packageID == "local.apelin.old" && $0.installationID == nil } && dM == "This package's Conflicts names local.apelin.old 1.0, which is installed. The installer does not remove it: remove it with your preferred package manager first, then install again. Irisin reported: \(conflicting)", "Conflicts/Breaks reported and Replaces ignored")
+        check(rC == [InstallConflict(relation: .file, file: dylib, packageID: "local.apelin.dockflip", version: "0.1", installationID: renamed.installationID, projectID: "p")] && rM == "\(dylib) already belongs to local.apelin.dockflip 0.1, which Apelin installed (installation \(renamed.installationID)). Remove that installation first, then install again. The installer reported: \(owned)", "renamed Apelin-installed conflict named")
+        check(dC.map(\.relation) == [.conflicts, .breaks] && dC.allSatisfy { $0.packageID == "local.apelin.old" && $0.installationID == nil } && dM == "This package's Conflicts names local.apelin.old 1.0, which is installed. The installer does not remove it: remove it with your preferred package manager first, then install again. The installer reported: \(conflicting)", "Conflicts/Breaks reported and Replaces ignored")
         check(fC == [InstallConflict(relation: .file, file: foreignDylib, packageID: "com.example.foreign", version: "2.0")] && fM.hasPrefix("\(foreignDylib) already belongs to com.example.foreign 2.0, which Apelin did not install. Remove it with your preferred package manager first, then install again. Add com.example.foreign to this package's Replaces only if") && cM.hasPrefix("/usr/lib/libsubstrate.dylib already belongs to mobilesubstrate 0.9, a protected system package. Leave that file out of this package") && uC.isEmpty && uM == "the preinst failed" && oC.isEmpty && oM == owned, "foreign/protected/self-upgrade/unlisted conflict messages")
     }
 }
@@ -446,7 +446,7 @@ func installServiceDiagnosisChecks() async throws {
     let fail2 = "Installation stopped at com.example.locked (configuring): exit status 1"; irisin.lock.withLock { irisin.failNext = true; irisin.failNextText = fail2; irisin.failNextPhase = "verifying" }
     let b2 = try await waitForEnd(registry, installing.install(InstallPackageRequest(artifactID: "file:locked.deb", digest: sha256(deb)), caller: .app))
     stopHolder()
-    check(b1.state == .failed && b1.events.last?.payload?["message"]?.stringValue == "\(busy) Irisin reported: \(fail1)" && b2.events.last?.payload?["message"]?.stringValue == fail2 && PackageDatabaseLock.holders(installRoot: root).isEmpty, "preparing failure prepends holder; post-preparing omits; release clears")
+    check(b1.state == .failed && b1.events.last?.payload?["message"]?.stringValue == "\(busy) The installer reported: \(fail1)" && b2.events.last?.payload?["message"]?.stringValue == fail2 && PackageDatabaseLock.holders(installRoot: root).isEmpty, "preparing failure prepends holder; post-preparing omits; release clears")
 }
 
 func toolchainPruneChecks() async throws {

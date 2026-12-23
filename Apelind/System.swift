@@ -28,6 +28,21 @@ func executablePath(pid: Int32) -> String? {
     return length > 0 ? CanonicalPath.resolve(String(cString: buffer)) : nil
 }
 
+@_silgen_name("proc_listpids")
+func daemonProcListPIDs(_ type: UInt32, _ typeinfo: UInt32, _ buffer: UnsafeMutableRawPointer?, _ size: Int32) -> Int32
+
+/// Every process ID the system lists, the caller's own included.
+func processIDs() -> [Int32] {
+    let procAllPIDs: UInt32 = 1
+    let capacity = 8192
+    var buffer = [Int32](repeating: 0, count: capacity)
+    let bytes = buffer.withUnsafeMutableBytes {
+        daemonProcListPIDs(procAllPIDs, 0, $0.baseAddress, Int32($0.count))
+    }
+    guard bytes > 0 else { return [] }
+    return buffer.prefix(Int(bytes) / MemoryLayout<Int32>.size).filter { $0 > 0 }
+}
+
 func canonicalPath(_ path: String) -> String? {
     CanonicalPath.resolve(path)
 }

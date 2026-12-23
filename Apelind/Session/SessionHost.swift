@@ -39,7 +39,7 @@ final class SessionHost: @unchecked Sendable {
         installations = InstallationStore(directory: stateDirectory.appendingPathComponent("installations", isDirectory: true))
         install = InstallBridge(
             paths: .init(installRoot: installRoot, dataFolder: dataFolder.root.path, staging: stateDirectory.appendingPathComponent("staging", isDirectory: true)),
-            service: IrisinInstallService(), registry: registry, artifacts: artifacts, installations: installations,
+            service: LocalInstallService(installRoot: installRoot, hostPath: ownPath), registry: registry, artifacts: artifacts, installations: installations,
             packages: DpkgStatusDatabase(installRoot: installRoot), fileLists: DpkgFileLists(installRoot: installRoot), approvals: approvals,
         )
         scopes = FileScopes(installRoot: installRoot, dataFolder: dataFolder)

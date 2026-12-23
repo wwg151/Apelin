@@ -5,12 +5,23 @@ import UIKit
 
 @MainActor
 enum ProjectActions {
+    /// Where a folder action opens: the directory to show, and the project
+    /// whose root it sits under — nil for a conversation's temporary folder,
+    /// which belongs to no project and is not in any project's folder.
+    struct FolderTarget {
+        let directory: String
+        let projectRoot: String?
+    }
+
     static func menu(
         projectName: String, from presenter: UIViewController, anchor: UIBarButtonItem,
         distributionBlocker: String? = nil, chatActions: [UIKit.UIAction] = [],
         instructions: UIKit.UIAction? = nil, onPrepareDistribution: ((String) -> Void)? = nil,
     ) -> UIMenu {
-        let folders = folderActions(from: presenter, failureTitle: "Unable to Open Project") { try directory(named: projectName) }
+        let folders = folderActions(from: presenter, failureTitle: "Unable to Open Project") {
+            let path = try directory(named: projectName)
+            return FolderTarget(directory: path, projectRoot: path)
+        }
         let renameAction = UIAction(title: String(localized: "Rename…"), image: UIImage(systemName: "pencil")) { [weak presenter] _ in
             if let presenter {
                 rename(projectName, from: presenter)
@@ -34,15 +45,38 @@ enum ProjectActions {
         ])
     }
 
-    static func folderActions(from presenter: UIViewController, failureTitle: String.LocalizationValue, folder: @escaping () throws -> String) -> [UIKit.UIAction] {
-        let openFolder = { [weak presenter] (scheme: String) in
+    /// Open Terminal and Browse Files for the folder `folder` answers when one
+    /// is picked; a folder it cannot answer is `failureTitle`'s notice. Both
+    /// pages are Apelin's own — the terminal (`TerminalPresenter`) and the
+    /// file browser (`FileBrowserPresenter`) — so neither action needs
+    /// another app installed. `UIKit.UIAction` is spelled out in types here:
+    /// ApelinProtocol has a `UIAction` of its own, the wire's.
+    static func folderActions(
+        from presenter: UIViewController, failureTitle: String.LocalizationValue,
+        folder: @escaping () throws -> FolderTarget,
+    ) -> [UIKit.UIAction] {
+        let resolve = { [weak presenter] (open: (URL, URL?, UIViewController) -> Void) in
             guard let presenter else { return }
-            do { try open(folder(), in: scheme, from: presenter) }
-            catch { presenter.presentNotice(title: failureTitle, message: error.readableMessage) }
+            do {
+                let target = try folder()
+                open(
+                    URL(fileURLWithPath: target.directory, isDirectory: true),
+                    target.projectRoot.map { URL(fileURLWithPath: $0, isDirectory: true) },
+                    presenter,
+                )
+            } catch { presenter.presentNotice(title: failureTitle, message: error.readableMessage) }
         }
         return [
-            UIAction(title: String(localized: "Open in iGhostVT"), image: UIImage(systemName: "terminal")) { _ in openFolder("ighostvt") },
-            UIAction(title: String(localized: "Open in Fila"), image: UIImage(systemName: "folder")) { _ in openFolder("fila") },
+            UIAction(title: String(localized: "Open Terminal"), image: UIImage(systemName: "terminal")) { _ in
+                resolve { directory, root, from in
+                    TerminalPresenter.open(directory: directory, projectRoot: root, from: from)
+                }
+            },
+            UIAction(title: String(localized: "Browse Files"), image: UIImage(systemName: "folder")) { _ in
+                resolve { directory, root, from in
+                    FileBrowserPresenter.open(directory: directory, projectRoot: root, from: from)
+                }
+            },
         ]
     }
 
@@ -84,20 +118,5 @@ enum ProjectActions {
               let path = CanonicalPath.resolve(folder.path), path == root + "/Temporary/" + id.uuidString
         else { throw ApelinError(.notFound, String(localized: "The chat’s folder is not available.")) }
         return path
-    }
-
-    private static func open(_ path: String, in scheme: String, from presenter: UIViewController) {
-        var components = URLComponents()
-        components.scheme = scheme
-        components.host = scheme == "fila" ? "open" : "new"
-        components.queryItems = scheme == "fila"
-            ? [URLQueryItem(name: "path", value: path), URLQueryItem(name: "tab", value: "new")]
-            : [URLQueryItem(name: "directory", value: path)]
-        guard let url = components.url else { return }
-        UIApplication.shared.open(url) { [weak presenter] opened in
-            if !opened {
-                presenter?.presentNotice(title: "Unable to Open App", message: String(localized: "Install or update the required app with your preferred package manager, then try again."))
-            }
-        }
     }
 }

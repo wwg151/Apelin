@@ -40,7 +40,7 @@ enum InstallServiceProblem: Equatable, Sendable {
     }
 }
 
-/// Diagnoses irisind handshake failures locally using dpkg status, lstat admission checks, and own entitlements.
+/// Diagnoses built-in service handshake failures locally using dpkg status, lstat admission checks, and own entitlements.
 struct InstallServiceDiagnosis: Sendable {
     let installRoot: String
     var ownExecutable: @Sendable () -> String?

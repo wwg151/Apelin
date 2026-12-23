@@ -216,7 +216,7 @@ public struct ToolchainService: Sendable {
                 if journal.enter("installing") {
                     reporter.stage("installing")
                 }
-                // Settled so a cancel waits for irisind's answer rather than abandoning an install.
+                // Settled so a cancel waits for the installer's answer rather than abandoning an install.
                 let result = try await Self.settled {
                     if let pending = journal.installTaskID {
                         reporter.emit("installResumed", .object(["installTask": .string(pending)]))
@@ -242,7 +242,7 @@ public struct ToolchainService: Sendable {
                 sdk: URL(fileURLWithPath: sdk, isDirectory: true), journal: journalFolder, scratch: scratch,
                 install: { _ in
                     guard installs.value == nil else {
-                        throw ApelinError(.internal, "irisind installed \(artifact.packageID), but the bytes under \(tree.installRelativePath) are not the package's")
+                        throw ApelinError(.internal, "the installer installed \(artifact.packageID), but the bytes under \(tree.installRelativePath) are not the package's")
                     }
                     try await install()
                 },

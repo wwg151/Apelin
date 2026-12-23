@@ -10,7 +10,7 @@ link stubs. The formats are specified in
 
 | Package | Templates | Support | Depends (beyond `wiki.qaq.apelin (>= 0.1.0)`) |
 |---|---|---|---|
-| `wiki.qaq.apelin.dev.app` | `uikit-objc`, `uikit-swift` (Swift component required) | — | `uikittools` |
+| `wiki.qaq.apelin.dev.app` | `uikit-objc`, `uikit-swift` (Swift component required) | — | — |
 | `wiki.qaq.apelin.dev.tweak` | `objc-hook` | `substrate`: `substrate.h`, `libsubstrate.tbd` per bootstrap | `mobilesubstrate` |
 | `wiki.qaq.apelin.dev.cli` | `c`, `objc` | — | — |
 | `wiki.qaq.apelin.dev.preferences` | `objc-bundle` | `preferences`: `Preferences/PSListController.h`, `Preferences.framework/Preferences.tbd` | `preferenceloader` |

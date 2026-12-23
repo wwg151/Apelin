@@ -16,7 +16,7 @@
       "after": [{"removeProject": "Hello"}]
     },
     "i1-smoke": {
-      "needs": ["package:wiki.qaq.irisin>=4.7.3", "!package:com.example.apelin-smoke"],
+      "needs": ["!package:com.example.apelin-smoke"],
       "before": [
         {"root": "printf 'apelin smoke original\\n' > \"$JB/etc/apelin-smoke.conf\" && chown 0:0 \"$JB/etc/apelin-smoke.conf\" && chmod 644 \"$JB/etc/apelin-smoke.conf\""},
         {"push": "Documents/Console/fixtures/apelin-smoke_1.0_all.deb", "to": "console/apelin-smoke_1.0_all.deb"}
@@ -87,17 +87,17 @@
       "before": [{"stageSDK": "iPhoneOS.sdk"}]
     },
     "t1-toolchain-setup": {
-      "needs": ["sdk", "!toolchain", "package:wiki.qaq.irisin>=4.7.3"],
+      "needs": ["sdk", "!toolchain"],
       "timeout": 1800
     },
     "i3-chain": {
-      "needs": ["toolchain", "sdk", "package:wiki.qaq.apelin.dev.tweak", "package:wiki.qaq.irisin>=4.7.3"],
+      "needs": ["toolchain", "sdk", "package:wiki.qaq.apelin.dev.tweak"],
       "before": [{"removeProject": "I3 Chain Tweak"}],
       "expectOutput": [{"line": "run.resumed", "min": 1}],
       "after": [{"removeProject": "I3 Chain Tweak"}]
     },
     "project-build-install": {
-      "needs": ["toolchain", "sdk", "package:wiki.qaq.apelin.dev.tweak", "package:wiki.qaq.irisin>=4.7.3"],
+      "needs": ["toolchain", "sdk", "package:wiki.qaq.apelin.dev.tweak"],
       "before": [{"removeProject": "Console Build Check"}],
       "after": [{"removeProject": "Console Build Check"}]
     },
@@ -129,7 +129,7 @@
       ]
     },
     "r2-resume-toolchain": {
-      "needs": ["sdk", "!toolchain", "package:wiki.qaq.irisin>=4.7.3"],
+      "needs": ["sdk", "!toolchain"],
       "during": [{"when": {"result": "setup"}, "delay": 5, "do": "killSessionHost"}],
       "expectOutput": [{"step": "after-kill", "event": "resumed"}],
       "timeout": 1800
@@ -153,24 +153,23 @@
       "manual": "removes the device passcode a person saved and tested in Settings; run it by name on a device whose saved passcode may go"
     },
     "t5-toolchain-auto-sdk": {
-      "needs": ["package:wiki.qaq.irisin>=4.7.3"],
       "timeout": 3600,
       "manual": "requires no registered SDK at or below 17.4 and an enabled SDK source to exercise download; installs CLT 15.3 and imports SDK 17.4, leaving both for inspection"
     },
     "t4-toolchain-swift": {
-      "needs": ["installed-toolchain", "sdk", "package:wiki.qaq.apelin.dev.app", "package:wiki.qaq.irisin>=4.7.3"],
+      "needs": ["installed-toolchain", "sdk", "package:wiki.qaq.apelin.dev.app"],
       "before": [{"removeProject": "T4 Swift App"}],
       "after": [{"removeProject": "T4 Swift App"}],
       "timeout": 3600,
       "manual": "sets up 27.3, with Swift, beside the registered toolchain (about 480 MB installed); remove it with toolchainRemove afterwards"
     },
     "t6-toolchain-beside": {
-      "needs": ["installed-toolchain", "package:wiki.qaq.irisin>=4.7.3"],
+      "needs": ["installed-toolchain"],
       "timeout": 1800,
       "note": "a whole setup on a device that already has a toolchain, which t1 skips: download, extract, retarget, package, install, self-test and removal of CLT 14.2, and its SDK fetched when none fits"
     },
     "t3-toolchain-side-by-side": {
-      "needs": ["installed-toolchain", "package:wiki.qaq.irisin>=4.7.3"],
+      "needs": ["installed-toolchain"],
       "timeout": 3600,
       "manual": "needs an iPhoneOS 18.5 SDK (or older) as console's inbox/iPhoneOS18.5.sdk, which no registered SDK can stand in for, and the 27.0 toolchain registered first"
     },
