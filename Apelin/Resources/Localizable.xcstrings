@@ -1090,12 +1090,6 @@
     "%@, %@\n%@": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@, %@\n%@"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -1103,6 +1097,12 @@
           }
         },
         "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@, %@\n%@"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "%@, %@\n%@"
@@ -1482,24 +1482,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "لم تُرسَل أي رسالة"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "لم تُرسَل الرسالة"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "لم تُرسَل رسالتان"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -1512,10 +1494,28 @@
                   "value": "لم تُرسَل %lld رسالة"
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لم تُرسَل الرسالة"
+                }
+              },
               "other": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "لم تُرسَل %lld رسالة"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لم تُرسَل رسالتان"
+                }
+              },
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لم تُرسَل أي رسالة"
                 }
               }
             }
@@ -1656,12 +1656,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld сообщение не отправлено"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -1672,6 +1666,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld сообщений не отправлено"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld сообщение не отправлено"
                 }
               },
               "other": {
@@ -1727,24 +1727,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تعذّر إرجاع %lld مرفق"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تعذّر إرجاع مرفق واحد"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تعذّر إرجاع مرفقين"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -1757,7 +1739,25 @@
                   "value": "تعذّر إرجاع %lld مرفقًا"
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّر إرجاع مرفق واحد"
+                }
+              },
               "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّر إرجاع %lld مرفق"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعذّر إرجاع مرفقين"
+                }
+              },
+              "zero": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "تعذّر إرجاع %lld مرفق"
@@ -1901,12 +1901,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Не удалось вернуть %lld вложение"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -1917,6 +1911,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Не удалось вернуть %lld вложений"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Не удалось вернуть %lld вложение"
                 }
               },
               "other": {
@@ -1972,24 +1972,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld ملف"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "ملف واحد"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "ملفان"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -2002,7 +1984,25 @@
                   "value": "%lld ملفًا"
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملف واحد"
+                }
+              },
               "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld ملف"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "ملفان"
+                }
+              },
+              "zero": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld ملف"
@@ -2146,12 +2146,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "%lld файл"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -2162,6 +2156,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "%lld файлов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld файл"
                 }
               },
               "other": {
@@ -2217,24 +2217,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "لم يُفحص أي عنصر"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تم فحص عنصر واحد"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تم فحص عنصرين"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -2247,10 +2229,28 @@
                   "value": "تم فحص %lld عنصرًا"
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تم فحص عنصر واحد"
+                }
+              },
               "other": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "تم فحص %lld عنصر"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تم فحص عنصرين"
+                }
+              },
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لم يُفحص أي عنصر"
                 }
               }
             }
@@ -2391,12 +2391,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Проверен %lld объект"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -2407,6 +2401,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Проверено %lld объектов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Проверен %lld объект"
                 }
               },
               "other": {
@@ -2622,24 +2622,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "لم يتم عرض %lld مهارة إضافية. لرؤيتها، الصق رابطًا لمجلد في هذا المستودع."
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "هناك مهارة واحدة أخرى غير مدرجة. لعرضها، الصق رابطًا لمجلد في هذا المستودع."
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "هناك مهارتان أخريان غير مدرجتين. لعرضهما، الصق رابطًا لمجلد في هذا المستودع."
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -2652,7 +2634,25 @@
                   "value": "لم يتم عرض %lld مهارة إضافية. لرؤيتها، الصق رابطًا لمجلد في هذا المستودع."
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "هناك مهارة واحدة أخرى غير مدرجة. لعرضها، الصق رابطًا لمجلد في هذا المستودع."
+                }
+              },
               "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لم يتم عرض %lld مهارة إضافية. لرؤيتها، الصق رابطًا لمجلد في هذا المستودع."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "هناك مهارتان أخريان غير مدرجتين. لعرضهما، الصق رابطًا لمجلد في هذا المستودع."
+                }
+              },
+              "zero": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "لم يتم عرض %lld مهارة إضافية. لرؤيتها، الصق رابطًا لمجلد في هذا المستودع."
@@ -2796,12 +2796,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Еще %lld навык не показан. Чтобы увидеть его, вставьте ссылку на папку в этом репозитории."
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -2812,6 +2806,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Еще %lld навыков не показаны. Чтобы увидеть их, вставьте ссылку на папку в этом репозитории."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Еще %lld навык не показан. Чтобы увидеть его, вставьте ссылку на папку в этом репозитории."
                 }
               },
               "other": {
@@ -2940,12 +2940,6 @@
     "%lld of %lld characters": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld of %lld characters"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -2956,6 +2950,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld von %lld Zeichen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld characters"
           }
         },
         "es": {
@@ -5049,12 +5049,6 @@
     "A unique package ID is required.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A unique package ID is required."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -5065,6 +5059,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eine eindeutige Paket-ID ist erforderlich."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A unique package ID is required."
           }
         },
         "es": {
@@ -5906,12 +5906,6 @@
     "Add Package Icon?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add Package Icon?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -5922,6 +5916,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paketsymbol hinzufügen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add Package Icon?"
           }
         },
         "es": {
@@ -6470,24 +6470,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "لم تُضف أي مرفقات"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تمت إضافة مرفق واحد"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "تمت إضافة مرفقين"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -6500,10 +6482,28 @@
                   "value": "تمت إضافة %lld مرفقًا"
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تمت إضافة مرفق واحد"
+                }
+              },
               "other": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "تمت إضافة %lld مرفق"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تمت إضافة مرفقين"
+                }
+              },
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "لم تُضف أي مرفقات"
                 }
               }
             }
@@ -6644,12 +6644,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Добавлено %lld вложение"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -6660,6 +6654,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Добавлено %lld вложений"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Добавлено %lld вложение"
                 }
               },
               "other": {
@@ -8750,8 +8750,8 @@
       }
     },
     "Apache 2.0": {
-      "extractionState": "manual",
       "comment": "The licence a notice names, spelled out. A product name: the same in every language.",
+      "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -12153,12 +12153,6 @@
     "Batch Remove…": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Batch Remove…"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -12169,6 +12163,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mehrere entfernen…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Batch Remove…"
           }
         },
         "es": {
@@ -13681,6 +13681,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在建置套件"
+          }
+        }
+      }
+    },
+    "Builds": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مخرجات البناء"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Build-Ordner"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Builds"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilaciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilations"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilazioni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビルド"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빌드"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compilações"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сборки"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bản dựng"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "构建产物"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建置產物"
           }
         }
       }
@@ -16998,12 +17080,6 @@
     "Choose Image…": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose Image…"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -17014,6 +17090,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bild auswählen…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Image…"
           }
         },
         "es": {
@@ -18201,12 +18283,6 @@
     "Clear Instructions": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear Instructions"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -18217,6 +18293,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anweisungen leeren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Instructions"
           }
         },
         "es": {
@@ -18284,12 +18366,6 @@
     "Clear Instructions?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear Instructions?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -18300,6 +18376,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anweisungen leeren?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Instructions?"
           }
         },
         "es": {
@@ -18595,12 +18677,6 @@
     "Close this page and try again.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close this page and try again."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -18611,6 +18687,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schließe diese Seite und versuche es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close this page and try again."
           }
         },
         "es": {
@@ -24886,12 +24968,6 @@
     "Custom Instructions": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Custom Instructions"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -24902,6 +24978,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eigene Anweisungen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom Instructions"
           }
         },
         "es": {
@@ -24969,12 +25051,6 @@
     "Custom Instructions…": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Custom Instructions…"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -24985,6 +25061,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eigene Anweisungen…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom Instructions…"
           }
         },
         "es": {
@@ -26161,6 +26243,88 @@
         }
       }
     },
+    "Delete “%@”?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف “%@”؟"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” löschen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete “%@”?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Eliminar “%@”?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supprimer « %@ » ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eliminare “%@”?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”を削除しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”을(를) 삭제할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir “%@”?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить «%@»?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xóa “%@”?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除“%@”？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除「%@」？"
+          }
+        }
+      }
+    },
     "Denied": {
       "extractionState": "manual",
       "localizations": {
@@ -26579,12 +26743,6 @@
     "Destination File": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Destination File"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -26595,6 +26753,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zieldatei"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination File"
           }
         },
         "es": {
@@ -27118,6 +27282,82 @@
           "stringUnit": {
             "state": "translated",
             "value": "全部停用"
+          }
+        }
+      }
+    },
+    "Discard": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تجاهل"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwerfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandonner"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "破棄"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "버리기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bỏ thay đổi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丢弃"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "捨棄"
           }
         }
       }
@@ -27850,12 +28090,6 @@
     "Download": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -27863,6 +28097,12 @@
           }
         },
         "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Download"
@@ -27933,12 +28173,6 @@
     "Downloaded": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloaded"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -27949,6 +28183,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Heruntergeladen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloaded"
           }
         },
         "es": {
@@ -28016,12 +28256,6 @@
     "Downloaded from Apple. No Apple ID needed.\n\nIncludes C, C++ and Objective-C. “—” in the Swift column means Swift is unavailable.\n\nSDK shows the highest supported version. A compatible iOS SDK downloads automatically.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloaded from Apple. No Apple ID needed.\n\nIncludes C, C++ and Objective-C. “—” in the Swift column means Swift is unavailable.\n\nSDK shows the highest supported version. A compatible iOS SDK downloads automatically."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -28032,6 +28266,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Download von Apple. Keine Apple-ID erforderlich.\n\nEnthält C, C++ und Objective-C. „—“ in der Swift-Spalte bedeutet, dass Swift nicht verfügbar ist.\n\nSDK zeigt die höchste unterstützte Version. Ein kompatibles iOS-SDK wird automatisch geladen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloaded from Apple. No Apple ID needed.\n\nIncludes C, C++ and Objective-C. “—” in the Swift column means Swift is unavailable.\n\nSDK shows the highest supported version. A compatible iOS SDK downloads automatically."
           }
         },
         "es": {
@@ -30050,6 +30290,88 @@
         }
       }
     },
+    "End a terminal that is still running, then try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أنهِ طرفية لا تزال قيد التشغيل ثم حاول مرة أخرى."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beende ein noch laufendes Terminal und versuche es dann erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End a terminal that is still running, then try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finaliza un terminal que siga en marcha y vuelve a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminez un terminal encore en cours, puis réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termina un terminale ancora in esecuzione, poi riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行中のターミナルを終了してから、もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 중인 터미널을 끝낸 다음 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerre um terminal que ainda está em execução e tente de novo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершите ещё работающий терминал и повторите попытку."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hãy kết thúc một terminal đang chạy rồi thử lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先结束一个仍在运行的终端，然后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先結束一個仍在執行的終端機，然後重試。"
+          }
+        }
+      }
+    },
     "Ended": {
       "localizations": {
         "ar": {
@@ -30467,12 +30789,6 @@
     "Enter a title and memory text. The title must be a single line.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter a title and memory text. The title must be a single line."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -30483,6 +30799,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gib einen Titel und einen Erinnerungstext ein. Der Titel muss einzeilig sein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a title and memory text. The title must be a single line."
           }
         },
         "es": {
@@ -32893,6 +33215,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在匯出工具鏈…"
+          }
+        }
+      }
+    },
+    "Exports": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ملفات التصدير"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exporte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exports"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportaciones"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exports"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esportazioni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き出し"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내보내기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportações"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экспорты"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp xuất"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匯出檔案"
           }
         }
       }
@@ -37877,12 +38281,6 @@
     "Go back and try again.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Go back and try again."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -37893,6 +38291,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Geh zurück und versuche es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go back and try again."
           }
         },
         "es": {
@@ -38506,12 +38910,6 @@
     "How should your agent work in every chat?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "How should your agent work in every chat?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -38522,6 +38920,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wie soll dein Agent in jedem Chat arbeiten?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How should your agent work in every chat?"
           }
         },
         "es": {
@@ -38589,12 +38993,6 @@
     "How should your agent work in this project?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "How should your agent work in this project?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -38605,6 +39003,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wie soll dein Agent in diesem Projekt arbeiten?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How should your agent work in this project?"
           }
         },
         "es": {
@@ -42316,12 +42720,6 @@
     "Installation stopped because a package permission record refers to an unknown user or group.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installation stopped because a package permission record refers to an unknown user or group."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -42332,6 +42730,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Die Installation wurde gestoppt, weil ein Berechtigungseintrag eines Pakets auf einen unbekannten Benutzer oder eine unbekannte Gruppe verweist."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation stopped because a package permission record refers to an unknown user or group."
           }
         },
         "es": {
@@ -42724,12 +43128,6 @@
     "Instructions Changed": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instructions Changed"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -42740,6 +43138,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anweisungen geändert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instructions Changed"
           }
         },
         "es": {
@@ -42807,12 +43211,6 @@
     "Instructions Couldn’t Be Read": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instructions Couldn’t Be Read"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -42823,6 +43221,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anweisungen konnten nicht gelesen werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instructions Couldn’t Be Read"
           }
         },
         "es": {
@@ -43871,12 +44275,6 @@
     "Jump to Latest": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jump to Latest"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -43887,6 +44285,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zum neuesten Eintrag"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to Latest"
           }
         },
         "es": {
@@ -45358,12 +45762,6 @@
     "Link a package repository in Settings → Git.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Link a package repository in Settings → Git."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -45374,6 +45772,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Verknüpfe unter „Einstellungen → Git“ ein Paket-Repository."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link a package repository in Settings → Git."
           }
         },
         "es": {
@@ -47230,8 +47634,8 @@
       }
     },
     "MIT License": {
-      "extractionState": "manual",
       "comment": "The licence a notice names, spelled out. An identifier, so only the word for licence changes.",
+      "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -47391,6 +47795,82 @@
           "stringUnit": {
             "state": "translated",
             "value": "在其他位置管理"
+          }
+        }
+      }
+    },
+    "Match": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تطابق"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Treffer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincidencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résultat"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrispondenza"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일치 항목"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correspondência"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Совпадение"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết quả khớp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "匹配"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "符合項目"
           }
         }
       }
@@ -50699,6 +51179,82 @@
         }
       }
     },
+    "Next Match": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التطابق التالي"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächster Treffer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiente coincidencia"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résultat suivant"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrispondenza successiva"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次の一致"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 일치 항목"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próxima correspondência"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующее совпадение"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết quả khớp tiếp theo"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一个匹配"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一個符合項目"
+          }
+        }
+      }
+    },
     "No": {
       "localizations": {
         "ar": {
@@ -50778,12 +51334,6 @@
     "No AGENTS.md or CLAUDE.md": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No AGENTS.md or CLAUDE.md"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -50794,6 +51344,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keine AGENTS.md oder CLAUDE.md"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No AGENTS.md or CLAUDE.md"
           }
         },
         "es": {
@@ -51415,12 +51971,6 @@
     "No Project Icon": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Project Icon"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -51431,6 +51981,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kein Projektsymbol"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Project Icon"
           }
         },
         "es": {
@@ -51575,12 +52131,6 @@
     "No Published Packages": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Published Packages"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -51591,6 +52141,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keine veröffentlichten Pakete"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Published Packages"
           }
         },
         "es": {
@@ -51734,12 +52290,6 @@
     "No SDKs Yet": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No SDKs Yet"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -51750,6 +52300,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Noch keine SDKs"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No SDKs Yet"
           }
         },
         "es": {
@@ -52071,6 +52627,12 @@
             "value": "Noch keine Toolchains"
           }
         },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Toolchains Yet"
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -52129,12 +52691,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚無工具鏈"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No Toolchains Yet"
           }
         }
       }
@@ -53483,12 +54039,6 @@
     "Not Started": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not Started"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -53499,6 +54049,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nicht gestartet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Started"
           }
         },
         "es": {
@@ -56107,12 +56663,6 @@
     "Package Icon": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Package Icon"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -56123,6 +56673,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paketsymbol"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package Icon"
           }
         },
         "es": {
@@ -56190,12 +56746,6 @@
     "Package Repository": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Package Repository"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -56206,6 +56756,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paket-Repository"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Package Repository"
           }
         },
         "es": {
@@ -58992,6 +59548,82 @@
         }
       }
     },
+    "Previous Match": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التطابق السابق"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriger Treffer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coincidencia anterior"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Résultat précédent"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corrispondenza precedente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前の一致"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이전 일치 항목"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correspondência anterior"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предыдущее совпадение"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết quả khớp trước"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一个匹配"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一個符合項目"
+          }
+        }
+      }
+    },
     "Private": {
       "localizations": {
         "ar": {
@@ -59306,12 +59938,6 @@
     "Project Folder": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Project Folder"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -59322,6 +59948,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Projektordner"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project Folder"
           }
         },
         "es": {
@@ -59465,12 +60097,6 @@
     "Project Instructions": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Project Instructions"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -59481,6 +60107,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Projektanweisungen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project Instructions"
           }
         },
         "es": {
@@ -61580,12 +62212,6 @@
     "Push": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Push"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -61596,6 +62222,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pushen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push"
           }
         },
         "es": {
@@ -61663,12 +62295,6 @@
     "Push Package Icon…": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Push Package Icon…"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -61679,6 +62305,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paketsymbol hochladen…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Push Package Icon…"
           }
         },
         "es": {
@@ -64961,12 +65593,6 @@
     "Remove %lld Local Packages?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove %lld Local Packages?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -64977,6 +65603,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld lokale Pakete entfernen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove %lld Local Packages?"
           }
         },
         "es": {
@@ -65044,12 +65676,6 @@
     "Remove (%lld)": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove (%lld)"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -65060,6 +65686,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Entfernen (%lld)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove (%lld)"
           }
         },
         "es": {
@@ -65452,12 +66084,6 @@
     "Remove Package": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove Package"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -65468,6 +66094,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paket entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove Package"
           }
         },
         "es": {
@@ -66178,12 +66810,6 @@
     "Removed %lld packages; %lld could not be removed.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Removed %lld packages; %lld could not be removed."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -66194,6 +66820,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld Pakete entfernt; %lld konnten nicht entfernt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed %lld packages; %lld could not be removed."
           }
         },
         "es": {
@@ -67135,24 +67767,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "هل تريد استبدال %lld مهارة؟"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "هل تريد استبدال مهارة واحدة؟"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "هل تريد استبدال مهارتين؟"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -67165,7 +67779,25 @@
                   "value": "هل تريد استبدال %lld مهارة؟"
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "هل تريد استبدال مهارة واحدة؟"
+                }
+              },
               "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "هل تريد استبدال %lld مهارة؟"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "هل تريد استبدال مهارتين؟"
+                }
+              },
+              "zero": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "هل تريد استبدال %lld مهارة؟"
@@ -67309,12 +67941,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Заменить %lld навык?"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -67325,6 +67951,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Заменить %lld навыков?"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Заменить %lld навык?"
                 }
               },
               "other": {
@@ -67377,12 +68009,6 @@
     "Replace Package Icon?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Replace Package Icon?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -67393,6 +68019,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paketsymbol ersetzen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace Package Icon?"
           }
         },
         "es": {
@@ -70361,6 +70993,82 @@
         }
       }
     },
+    "Save Changes?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حفظ التغييرات؟"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen sichern?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Guardar cambios?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les modifications ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvare le modifiche?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更を保存しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "변경 사항을 저장할까요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar alterações?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить изменения?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu thay đổi?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存更改？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存更動？"
+          }
+        }
+      }
+    },
     "Save Token Limits?": {
       "extractionState": "manual",
       "localizations": {
@@ -71507,12 +72215,6 @@
     "Select packages to withdraw. Local builds and installed packages are kept. The source updates after GitHub Actions finishes.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select packages to withdraw. Local builds and installed packages are kept. The source updates after GitHub Actions finishes."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -71523,6 +72225,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wähle die zurückzuziehenden Pakete. Lokale Builds und installierte Pakete bleiben erhalten. Die Quelle wird nach Abschluss von GitHub Actions aktualisiert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select packages to withdraw. Local builds and installed packages are kept. The source updates after GitHub Actions finishes."
           }
         },
         "es": {
@@ -71590,12 +72298,6 @@
     "Select the local packages to remove.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Select the local packages to remove."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -71606,6 +72308,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wähle die zu entfernenden lokalen Pakete aus."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select the local packages to remove."
           }
         },
         "es": {
@@ -73918,24 +74626,6 @@
         "ar": {
           "variations": {
             "plural": {
-              "zero": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "عرض %lld ملف"
-                }
-              },
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "عرض ملف واحد"
-                }
-              },
-              "two": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "عرض ملفين"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -73948,7 +74638,25 @@
                   "value": "عرض %lld ملفًا"
                 }
               },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "عرض ملف واحد"
+                }
+              },
               "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "عرض %lld ملف"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "عرض ملفين"
+                }
+              },
+              "zero": {
                 "stringUnit": {
                   "state": "translated",
                   "value": "عرض %lld ملف"
@@ -74092,12 +74800,6 @@
         "ru": {
           "variations": {
             "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Показать %lld файл"
-                }
-              },
               "few": {
                 "stringUnit": {
                   "state": "translated",
@@ -74108,6 +74810,12 @@
                 "stringUnit": {
                   "state": "translated",
                   "value": "Показать %lld файлов"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Показать %lld файл"
                 }
               },
               "other": {
@@ -74313,12 +75021,6 @@
     "Show in Files": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show in Files"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -74329,6 +75031,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "In Dateien anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in Files"
           }
         },
         "es": {
@@ -74933,6 +75641,7 @@
       }
     },
     "Sign In…": {
+      "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
@@ -75006,8 +75715,7 @@
             "value": "登入…"
           }
         }
-      },
-      "extractionState": "manual"
+      }
     },
     "Sign Out": {
       "localizations": {
@@ -79006,12 +79714,6 @@
     "Status": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Status"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -79019,6 +79721,12 @@
           }
         },
         "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Status"
@@ -79172,12 +79880,6 @@
     "Steps": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Steps"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -79188,6 +79890,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schritte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Steps"
           }
         },
         "es": {
@@ -81386,6 +82094,12 @@
             "value": "Tippe auf „+“, um die Command Line Tools von Apple zu laden oder eine Toolchain aus einer Datei zu importieren."
           }
         },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap “+” to download Apple’s Command Line Tools or import a toolchain from a file."
+          }
+        },
         "es": {
           "stringUnit": {
             "state": "translated",
@@ -81445,24 +82159,12 @@
             "state": "translated",
             "value": "點一下「+」下載 Apple 的 Command Line Tools，或從檔案匯入工具鏈。"
           }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap “+” to download Apple’s Command Line Tools or import a toolchain from a file."
-          }
         }
       }
     },
     "Tap “+” to download an iOS SDK.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap “+” to download an iOS SDK."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -81473,6 +82175,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tippe auf „+“, um ein iOS-SDK zu laden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap “+” to download an iOS SDK."
           }
         },
         "es": {
@@ -84269,6 +84977,82 @@
         }
       }
     },
+    "The folder and everything in it will be deleted. This cannot be undone.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيتم حذف المجلد وكل ما فيه. لا يمكن التراجع عن ذلك."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Ordner und alles darin werden gelöscht. Das lässt sich nicht rückgängig machen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se eliminará la carpeta y todo su contenido. No se puede deshacer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier et tout son contenu seront supprimés. Action irréversible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La cartella e tutto il suo contenuto verranno eliminati. Operazione irreversibile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダーとその中身がすべて削除されます。元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더와 그 안의 모든 항목이 삭제됩니다. 되돌릴 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pasta e tudo o que há nela serão excluídos. Não dá para desfazer."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папка и всё её содержимое будут удалены. Отменить это нельзя."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thư mục và mọi thứ bên trong sẽ bị xóa. Không thể hoàn tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹及其中所有内容都会被删除，无法撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "資料夾及其中所有內容都會被刪除，無法復原。"
+          }
+        }
+      }
+    },
     "The folder could not be read.": {
       "localizations": {
         "ar": {
@@ -84354,12 +85138,6 @@
     "The icon is in the package repository.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The icon is in the package repository."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -84370,6 +85148,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das Symbol ist jetzt im Paket-Repository."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The icon is in the package repository."
           }
         },
         "es": {
@@ -84672,12 +85456,6 @@
     "The linked repository changed. Reopen this page.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The linked repository changed. Reopen this page."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -84688,6 +85466,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das verknüpfte Repository hat sich geändert. Öffne diese Seite erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The linked repository changed. Reopen this page."
           }
         },
         "es": {
@@ -86158,12 +86942,6 @@
     "The previous copy was kept aside, so you can write your instructions again here.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The previous copy was kept aside, so you can write your instructions again here."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -86174,6 +86952,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Die vorherige Version wurde aufbewahrt. Du kannst deine Anweisungen hier neu schreiben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous copy was kept aside, so you can write your instructions again here."
           }
         },
         "es": {
@@ -86552,12 +87336,6 @@
     "The repository already contains this icon.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The repository already contains this icon."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -86568,6 +87346,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dieses Symbol ist bereits im Repository vorhanden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The repository already contains this icon."
           }
         },
         "es": {
@@ -88406,12 +89190,6 @@
     "These files will no longer be available to share or publish. You will need to build them again. Installed packages, repository copies, logs and debug symbols are kept.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These files will no longer be available to share or publish. You will need to build them again. Installed packages, repository copies, logs and debug symbols are kept."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -88422,6 +89200,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Dateien müssen neu gebaut werden, bevor sie geteilt oder veröffentlicht werden können. Installierte Pakete, Repository-Kopien, Protokolle und Debugsymbole bleiben erhalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These files will no longer be available to share or publish. You will need to build them again. Installed packages, repository copies, logs and debug symbols are kept."
           }
         },
         "es": {
@@ -88489,12 +89273,6 @@
     "These instructions were changed in another window. Reopen them to review the latest version before editing.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These instructions were changed in another window. Reopen them to review the latest version before editing."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -88505,6 +89283,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Anweisungen wurden in einem anderen Fenster geändert. Öffne sie erneut, um vor dem Bearbeiten die neueste Version zu prüfen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These instructions were changed in another window. Reopen them to review the latest version before editing."
           }
         },
         "es": {
@@ -88572,12 +89356,6 @@
     "These packages will be removed from the repository in one commit. Local builds and installed packages are kept. The source updates after GitHub Actions finishes.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These packages will be removed from the repository in one commit. Local builds and installed packages are kept. The source updates after GitHub Actions finishes."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -88588,6 +89366,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Pakete werden mit einem Commit aus dem Repository entfernt. Lokale Builds und installierte Pakete bleiben erhalten. Die Quelle wird nach Abschluss von GitHub Actions aktualisiert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These packages will be removed from the repository in one commit. Local builds and installed packages are kept. The source updates after GitHub Actions finishes."
           }
         },
         "es": {
@@ -89235,12 +90019,6 @@
     "This Project": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This Project"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -89251,6 +90029,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dieses Projekt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Project"
           }
         },
         "es": {
@@ -90398,6 +91182,158 @@
         }
       }
     },
+    "This file is not text.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا الملف ليس نصًا."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei ist kein Text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo no es texto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier n’est pas du texte."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo file non è testo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テキストファイルではありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "텍스트 파일이 아닙니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo não é texto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это не текстовый файл."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đây không phải tệp văn bản."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这不是文本文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這不是文字檔。"
+          }
+        }
+      }
+    },
+    "This file is too large to open here.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذا الملف كبير جدًا لفتحه هنا."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei ist zu groß, um sie hier zu öffnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo es demasiado grande para abrirlo aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier est trop volumineux pour être ouvert ici."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo file è troppo grande per essere aperto qui."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルは大きすぎてここでは開けません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 파일은 너무 커서 여기에서 열 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo é grande demais para abrir aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Файл слишком велик, чтобы открыть его здесь."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp quá lớn để mở ở đây."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件太大，无法在这里打开。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檔案太大，無法在這裡開啟。"
+          }
+        }
+      }
+    },
     "This file now leads somewhere else.": {
       "localizations": {
         "ar": {
@@ -90558,6 +91494,82 @@
           "stringUnit": {
             "state": "translated",
             "value": "該檔案已被其他檔案取代。"
+          }
+        }
+      }
+    },
+    "This file will be deleted. This cannot be undone.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيتم حذف هذا الملف. لا يمكن التراجع عن ذلك."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei wird gelöscht. Das lässt sich nicht rückgängig machen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo se eliminará. No se puede deshacer."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier sera supprimé. Action irréversible."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo file verrà eliminato. Operazione irreversibile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このファイルは削除されます。元に戻せません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 파일이 삭제됩니다. 되돌릴 수 없습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este arquivo será excluído. Não dá para desfazer."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот файл будет удалён. Отменить это нельзя."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tệp này sẽ bị xóa. Không thể hoàn tác."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个文件将被删除，无法撤销。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個檔案將被刪除，無法復原。"
           }
         }
       }
@@ -94028,12 +95040,6 @@
     "Toolchain Setup": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toolchain Setup"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -94044,6 +95050,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toolchain-Einrichtung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toolchain Setup"
           }
         },
         "es": {
@@ -95629,6 +96641,158 @@
         }
       }
     },
+    "Unable to Create File": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر إنشاء الملف"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei kann nicht erstellt werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo crear el archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de créer le fichier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile creare il file"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを作成できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 만들 수 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível criar o arquivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось создать файл"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể tạo tệp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法新建文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法新增檔案"
+          }
+        }
+      }
+    },
+    "Unable to Create Folder": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر إنشاء المجلد"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner kann nicht erstellt werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo crear la carpeta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de créer le dossier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile creare la cartella"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダを作成できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더를 만들 수 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível criar a pasta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось создать папку"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể tạo thư mục"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法新建文件夹"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法新增資料夾"
+          }
+        }
+      }
+    },
     "Unable to Create Project": {
       "extractionState": "manual",
       "localizations": {
@@ -96027,6 +97191,89 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法刪除專案"
+          }
+        }
+      }
+    },
+    "Unable to Edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر التعديل"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bearbeiten nicht möglich"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to Edit"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede editar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modification impossible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile modificare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編集できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "편집할 수 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível editar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось изменить"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể sửa"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法编辑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法編輯"
           }
         }
       }
@@ -96843,12 +98090,6 @@
     "Unable to Load Instructions": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unable to Load Instructions"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -96859,6 +98100,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anweisungen konnten nicht geladen werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to Load Instructions"
           }
         },
         "es": {
@@ -97078,6 +98325,82 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法打開"
+          }
+        }
+      }
+    },
+    "Unable to Open File": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر فتح الملف"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datei kann nicht geöffnet werden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede abrir el archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’ouvrir le fichier"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile aprire il file"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを開けません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "파일을 열 수 없음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível abrir o arquivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось открыть файл"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể mở tệp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法打開檔案"
           }
         }
       }
@@ -97320,6 +98643,82 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法開啟 Skill"
+          }
+        }
+      }
+    },
+    "Unable to Paste": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر اللصق"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einfügen nicht möglich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo pegar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collage impossible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile incollare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペーストできません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "붙여넣을 수 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível colar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось вставить"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể dán"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法粘贴"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法貼上"
           }
         }
       }
@@ -97887,12 +99286,6 @@
     "Unable to Remove Package": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unable to Remove Package"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -97903,6 +99296,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Paket kann nicht entfernt werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to Remove Package"
           }
         },
         "es": {
@@ -98126,6 +99525,82 @@
         }
       }
     },
+    "Unable to Rename": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر إعادة التسمية"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umbenennen nicht möglich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cambiar el nombre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommage impossible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile rinominare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前を変更できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이름을 바꿀 수 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível renomear"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось переименовать"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể đổi tên"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法重命名"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法重新命名"
+          }
+        }
+      }
+    },
     "Unable to Rename Project": {
       "localizations": {
         "ar": {
@@ -98198,6 +99673,82 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法重新命名專案"
+          }
+        }
+      }
+    },
+    "Unable to Save": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر الحفظ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichern nicht möglich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement impossible"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile salvare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存できません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장할 수 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể lưu"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法儲存"
           }
         }
       }
@@ -98454,12 +100005,6 @@
     "Unable to Save Instructions": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unable to Save Instructions"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -98470,6 +100015,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anweisungen konnten nicht gesichert werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to Save Instructions"
           }
         },
         "es": {
@@ -99792,6 +101343,82 @@
         }
       }
     },
+    "Unable to Use That Name": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذر استخدام هذا الاسم"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Name ist nicht möglich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede usar ese nombre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce nom ne peut pas être utilisé"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile usare questo nome"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その名前は使えません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그 이름을 사용할 수 없습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível usar esse nome"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это имя не подходит"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không dùng được tên đó"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能使用这个名字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能使用這個名字"
+          }
+        }
+      }
+    },
     "Unable to Verify Models": {
       "extractionState": "manual",
       "localizations": {
@@ -99878,12 +101505,6 @@
     "Unable to Withdraw Packages": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unable to Withdraw Packages"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -99894,6 +101515,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pakete konnten nicht zurückgezogen werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unable to Withdraw Packages"
           }
         },
         "es": {
@@ -103777,12 +105404,6 @@
     "Waiting for Approval": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Waiting for Approval"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -103793,6 +105414,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Warten auf Genehmigung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for Approval"
           }
         },
         "es": {
@@ -104683,12 +106310,6 @@
     "What should the agent remember?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What should the agent remember?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -104699,6 +106320,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Was soll sich der Agent merken?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What should the agent remember?"
           }
         },
         "es": {
@@ -105001,12 +106628,6 @@
     "Withdraw": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Withdraw"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -105017,6 +106638,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zurückziehen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdraw"
           }
         },
         "es": {
@@ -105084,12 +106711,6 @@
     "Withdraw from Repository?": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Withdraw from Repository?"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -105100,6 +106721,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aus Repository zurückziehen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdraw from Repository?"
           }
         },
         "es": {
@@ -105167,12 +106794,6 @@
     "Withdraw from Repository…": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Withdraw from Repository…"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -105183,6 +106804,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aus Repository zurückziehen…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdraw from Repository…"
           }
         },
         "es": {
@@ -105250,12 +106877,6 @@
     "Withdrawing Packages": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Withdrawing Packages"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -105266,6 +106887,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pakete werden zurückgezogen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdrawing Packages"
           }
         },
         "es": {
@@ -105333,12 +106960,6 @@
     "Withdrawn": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Withdrawn"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -105349,6 +106970,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zurückgezogen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Withdrawn"
           }
         },
         "es": {
@@ -105734,12 +107361,6 @@
     "Working…": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Working…"
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -105750,6 +107371,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Wird ausgeführt…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working…"
           }
         },
         "es": {
@@ -106543,12 +108170,6 @@
     "Your agent follows these in every chat in this project, ahead of your custom instructions for all chats. They can’t change approvals or Apelin’s rules.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your agent follows these in every chat in this project, ahead of your custom instructions for all chats. They can’t change approvals or Apelin’s rules."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -106559,6 +108180,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein Agent befolgt diese Anweisungen in jedem Chat dieses Projekts vorrangig vor deinen eigenen Anweisungen für alle Chats. Sie können weder Genehmigungen noch die Regeln von Apelin ändern."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent follows these in every chat in this project, ahead of your custom instructions for all chats. They can’t change approvals or Apelin’s rules."
           }
         },
         "es": {
@@ -106626,12 +108253,6 @@
     "Your agent follows these in every chat, such as checking your assumptions before it starts. They can’t change approvals or Apelin’s rules.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your agent follows these in every chat, such as checking your assumptions before it starts. They can’t change approvals or Apelin’s rules."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -106642,6 +108263,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein Agent befolgt diese Anweisungen in jedem Chat, etwa um deine Annahmen vorab zu prüfen. Sie können weder Genehmigungen noch die Regeln von Apelin ändern."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent follows these in every chat, such as checking your assumptions before it starts. They can’t change approvals or Apelin’s rules."
           }
         },
         "es": {
@@ -106792,12 +108419,6 @@
     "Your agent reads these when a chat starts, and an open chat picks up changes with your next message. They can’t change approvals or Apelin’s rules.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your agent reads these when a chat starts, and an open chat picks up changes with your next message. They can’t change approvals or Apelin’s rules."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -106808,6 +108429,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein Agent liest diese Anweisungen beim Start eines Chats; ein geöffneter Chat übernimmt Änderungen mit deiner nächsten Nachricht. Sie können weder Genehmigungen noch die Regeln von Apelin ändern."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent reads these when a chat starts, and an open chat picks up changes with your next message. They can’t change approvals or Apelin’s rules."
           }
         },
         "es": {
@@ -106875,12 +108502,6 @@
     "Your agent reads these when a chat starts, and an open chat picks up changes with your next message. This project’s instructions come before those for all chats, and both before AGENTS.md or CLAUDE.md. None of them can change approvals or Apelin’s rules.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your agent reads these when a chat starts, and an open chat picks up changes with your next message. This project’s instructions come before those for all chats, and both before AGENTS.md or CLAUDE.md. None of them can change approvals or Apelin’s rules."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -106891,6 +108512,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein Agent liest diese Anweisungen beim Start eines Chats; ein geöffneter Chat übernimmt Änderungen mit deiner nächsten Nachricht. Die Anweisungen dieses Projekts haben Vorrang vor denen für alle Chats und beide vor AGENTS.md oder CLAUDE.md. Keine davon kann Genehmigungen oder die Regeln von Apelin ändern."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent reads these when a chat starts, and an open chat picks up changes with your next message. This project’s instructions come before those for all chats, and both before AGENTS.md or CLAUDE.md. None of them can change approvals or Apelin’s rules."
           }
         },
         "es": {
@@ -107034,12 +108661,6 @@
     "Your agent will no longer follow these in any chat.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your agent will no longer follow these in any chat."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -107050,6 +108671,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein Agent befolgt diese Anweisungen dann in keinem Chat mehr."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent will no longer follow these in any chat."
           }
         },
         "es": {
@@ -107117,12 +108744,6 @@
     "Your agent will no longer follow these in this project.": {
       "extractionState": "manual",
       "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your agent will no longer follow these in this project."
-          }
-        },
         "ar": {
           "stringUnit": {
             "state": "translated",
@@ -107133,6 +108754,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dein Agent befolgt diese Anweisungen in diesem Projekt dann nicht mehr."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent will no longer follow these in this project."
           }
         },
         "es": {
@@ -108216,6 +109843,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "「%@」及其訊息將被刪除。此操作無法復原。"
+          }
+        }
+      }
+    },
+    "“%@” has changes that are not saved.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” بها تغييرات غير محفوظة."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ enthält ungesicherte Änderungen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” has changes that are not saved."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» tiene cambios sin guardar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« %@ » contient des modifications non enregistrées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” ha modifiche non salvate."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”に保存されていない変更があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”에 저장되지 않은 변경 사항이 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” tem alterações não salvas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В «%@» есть несохранённые изменения."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” có thay đổi chưa lưu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”有未保存的更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」有未儲存的更動。"
           }
         }
       }

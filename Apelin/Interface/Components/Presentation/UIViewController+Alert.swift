@@ -56,6 +56,24 @@ extension UIViewController {
         }
     }
 
+    /// Asks about a changed file that is about to be closed: stay on the
+    /// page, drop the edit, or write it first. A separate helper because the
+    /// usual confirmation carries two actions, and window dismissal is not a
+    /// choice here.
+    func presentUnsavedChanges(
+        title: String.LocalizationValue,
+        message: String.LocalizationValue,
+        onDiscard: @escaping () -> Void,
+        onSave: @escaping () -> Void,
+    ) {
+        let alert = AlertViewController(title: title, message: message) { context in
+            context.addAction(title: "Cancel") { context.dispose() }
+            context.addAction(title: "Discard") { context.dispose { onDiscard() } }
+            context.addAction(title: "Save", attribute: .accent) { context.dispose { onSave() } }
+        }
+        topmostPresented.present(alert, animated: true)
+    }
+
     func presentTextInput(
         title: String.LocalizationValue, message: String.LocalizationValue, placeholder: String.LocalizationValue,
         doneTitle: String.LocalizationValue, onConfirm: @escaping @MainActor (String) -> Void,

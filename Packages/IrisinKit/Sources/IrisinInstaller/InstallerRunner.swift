@@ -391,7 +391,12 @@ public final class InstallerRunner {
     private func unregisterLeavingApplications(of transaction: InstallerJob.Transaction) -> Leaving {
         var leaving = Leaving()
         guard !transaction.remove.isEmpty else { return leaving }
-        for path in leavingApplications(of: transaction.remove).sorted() {
+        // Irisin's own bundles wait for `finishAfterExit`: unregistering the
+        // running app here would stop it before it has read the transcript's
+        // end. `ownApplications` still sees the list the transaction is about
+        // to remove.
+        let own = ownApplications()
+        for path in leavingApplications(of: transaction.remove).sorted() where !own.contains(path) {
             guard BundleStamp(infoPlist: path + "/Info.plist") != nil else { continue }
             let name = (path as NSString).lastPathComponent
             leaving.attempted.insert(name)

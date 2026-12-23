@@ -262,7 +262,7 @@ final class FileBrowserController: UIViewController {
             case let .success(entries):
                 rows = entries
                 accessByPath = Dictionary(
-                    entries.map { ($0.url.path, policy.access(to: $0.url)) },
+                    entries.map { ($0.url.path, self.policy.access(to: $0.url)) },
                     uniquingKeysWith: { first, _ in first }
                 )
             case let .failure(reason):
