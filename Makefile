@@ -290,7 +290,7 @@ harness:
 		echo "error: no $$mod.swiftmodule under $$scratch" >&2; return 1; \
 	}; \
 	module_flags() { \
-		local scratch="$$1" m; m="$$(find_mod "$$scratch" ApelinProtocol)" || return 1; echo "-I $$m"; \
+		local scratch="$$1" module="$${2:-ApelinProtocol}" m; m="$$(find_mod "$$scratch" "$$module")" || return 1; echo "-I $$m"; \
 		{ find "$$scratch/out" -name '*.modulemap' -path '*GeneratedModuleMaps*' 2>/dev/null; \
 		  find "$$scratch" -path '*/debug/*.build/module.modulemap' -not -path '*/out/*' -not -path '*/index-build/*' 2>/dev/null; \
 		  find "$$scratch/checkouts" -name module.modulemap -not -path '*/Tests/*' 2>/dev/null; } \
