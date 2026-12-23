@@ -1,14 +1,24 @@
+import AlertController
 import ApelinProtocol
 import Then
 import UIKit
 
+/// Settings ▸ Model Providers: every provider Apelin can sign in to, in the
+/// grouped layout Luros uses. Signed-in ones first, each with who it is
+/// signed in as under its name and a `…` menu (Rename Account,
+/// Edit, Add Account, Models, Model Parameters, Sign Out); then the
+/// rest, those signed in to with an account apart from those that take a
+/// typed key. A search field narrows the list by name.
 final class ModelProvidersController: FormTableController, UISearchResultsUpdating {
     private var accounts: [AgentAccount] = []
     @objc private dynamic var loaded = false
     @objc private dynamic var failure: Error?
     @objc private dynamic var query = ""
     private var loader: Task<Void, Never>?
-    deinit { loader?.cancel() }
+    deinit {
+        loader?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -19,6 +29,12 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
             accounts = cached
             loaded = true
         }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(namesChanged),
+            name: .apelinAccountNamesChanged,
+            object: nil,
+        )
         regroup()
     }
 
@@ -46,6 +62,10 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
         }
     }
 
+    @objc private dynamic func namesChanged() {
+        regroup()
+    }
+
     @objc dynamic func updateSearchResults(for searchController: UISearchController) {
         let text = (searchController.searchBar.text ?? "").trimmingCharacters(in: .whitespaces)
         guard text != query else { return }
@@ -62,7 +82,9 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
             return
         }
         let shown = query.isEmpty ? accounts : accounts.filter {
-            $0.provider.displayName.localizedStandardContains(query) || ($0.account ?? "").localizedStandardContains(query)
+            $0.provider.displayName.localizedStandardContains(query)
+                || ($0.account ?? "").localizedStandardContains(query)
+                || (AccountNames.customName(for: $0.provider) ?? "").localizedStandardContains(query)
         }
         let groups: [(id: String, title: String, items: [AgentAccount])] = [
             ("signedIn", String(localized: "Signed In"), shown.filter(\.signedIn)),
@@ -78,11 +100,12 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
         apply(groups.enumerated().map { index, group in
             FormSection(group.id, header: group.title, footer: index == groups.count - 1 ? footer : nil, rows: group.items.map { account in
                 .value(
-                    account.provider.rawValue, title: account.provider.displayName,
+                    account.provider.rawValue,
+                    title: account.signedIn ? AccountNames.title(for: account) : account.provider.displayName,
                     detail: account.signedIn ? Self.signedInLine(account) : nil,
                     style: account.signedIn ? .stacked : .plain,
                     image: account.provider.icon.map { .rendered($0, id: account.provider.rawValue) }, imageMaxSize: 29, reserveImageSize: true,
-                    detailColor: .secondaryLabel, textLines: 1, detailLines: 1,
+                    detailColor: .secondaryLabel, textLines: 1, detailLines: account.signedIn ? 2 : 1,
                     accessory: account.signedIn ? .none : .disclosureIndicator,
                     accessoryView: account.signedIn ? { [weak self] in
                         UIButton(type: .system).then {
@@ -90,7 +113,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
                             $0.showsMenuAsPrimaryAction = true
                             $0.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] in $0(self?.accountActions(account) ?? []) }])
                             $0.frame = CGRect(x: 0, y: 0, width: 32, height: 44)
-                            $0.accessibilityLabel = String(localized: "\(account.provider.displayName) Options")
+                            $0.accessibilityLabel = String(localized: "\(AccountNames.title(for: account)) Options")
                         }
                     } : nil,
                     menu: account.signedIn ? { [weak self] in UIMenu(children: self?.accountActions(account) ?? []) } : nil,
@@ -100,21 +123,87 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
         })
     }
 
+    /// Who is signed in and until when, as Luros writes it under the name:
+    /// the provider beside the account label when the reader gave the account
+    /// a name of their own, so the page still says what it belongs to.
     private static func signedInLine(_ account: AgentAccount) -> String {
-        let name = account.account ?? String(localized: "Signed In")
-        guard let expiresAt = account.expiresAt else { return name }
-        let date = expiresAt.formatted(date: .abbreviated, time: .shortened)
-        return expiresAt < Date() ? String(localized: "\(name), expired \(date)") : String(localized: "\(name), until \(date)")
+        let label = account.account?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasLabel = label?.isEmpty == false
+        var line: String
+        if AccountNames.customName(for: account.provider) != nil {
+            if let label, hasLabel {
+                line = "\(account.provider.displayName), \(label)"
+            } else {
+                line = account.provider.displayName
+            }
+        } else if let label, hasLabel {
+            line = label
+        } else {
+            line = String(localized: "Signed In")
+        }
+        if let expiresAt = account.expiresAt {
+            let date = expiresAt.formatted(date: .abbreviated, time: .shortened)
+            line = expiresAt < Date()
+                ? String(localized: "\(line), expired \(date)")
+                : String(localized: "\(line), until \(date)")
+        }
+        return line
     }
 
     private func accountActions(_ account: AgentAccount) -> [UIMenuElement] {
         [
+            UIAction(title: String(localized: "Rename Account"), image: UIImage(systemName: "tag")) { [weak self] _ in
+                self?.renameAccount(account)
+            },
             UIAction(title: String(localized: "Edit"), image: UIImage(systemName: account.isAPIKeyAccount ? "pencil" : "arrow.clockwise")) { [weak self] _ in self?.signIn(account) },
+            UIAction(title: String(localized: "Add Account"), image: UIImage(systemName: "person.badge.plus")) { [weak self] _ in
+                self?.addAccount(account)
+            },
             UIAction(title: String(localized: "Models"), image: UIImage(systemName: "checklist")) { [weak self] _ in self?.presentPageAsFormSheet(ModelActivationController(account: account)) },
+            UIAction(title: String(localized: "Model Parameters"), image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in
+                self?.presentPageAsFormSheet(ModelParametersController(account: account))
+            },
             UIMenu(options: .displayInline, children: [
                 UIAction(title: String(localized: "Sign Out"), image: UIImage(systemName: "rectangle.portrait.and.arrow.right"), attributes: .destructive) { [weak self] _ in self?.confirmSignOut(account) },
             ]),
         ]
+    }
+
+    private func renameAccount(_ account: AgentAccount) {
+        let provider = account.provider
+        present(AlertInputViewController(
+            title: "Rename Account",
+            message: "Enter a custom name for this account, or leave it empty to use the default name.",
+            placeholder: "Account Name",
+            text: AccountNames.customName(for: provider) ?? "",
+            doneButtonText: "Rename",
+            onConfirm: { [weak self] name in
+                AccountNames.save(name, for: provider)
+                self?.regroup()
+            },
+        ), animated: true)
+    }
+
+    /// A fixed provider holds one sign-in in Apelin's credential store; an
+    /// OpenAI-compatible family is told apart by endpoint, and the account
+    /// list already carries the next free endpoint row to sign in with.
+    private func addAccount(_ account: AgentAccount) {
+        guard account.provider.kind == .openAICompatible,
+              let free = accounts.first(where: { !$0.signedIn && $0.provider.kind == .openAICompatible })
+        else {
+            explainSingleAccount()
+            return
+        }
+        signIn(free)
+    }
+
+    /// Apelin keeps one sign-in per provider in the agent's credential store,
+    /// so a second account is not something this build can hold yet.
+    private func explainSingleAccount() {
+        presentNotice(
+            title: "Add Account",
+            message: "Apelin signs in one account per provider. Sign out first to use another account.",
+        )
     }
 
     private func signIn(_ account: AgentAccount) {
@@ -129,7 +218,8 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
 
     private func confirmSignOut(_ account: AgentAccount) {
         let provider = account.provider
-        let name = provider.kind == .openAICompatible ? account.account ?? provider.displayName : provider.displayName
+        let name = AccountNames.customName(for: provider)
+            ?? (provider.kind == .openAICompatible ? account.account ?? provider.displayName : provider.displayName)
         presentConfirmation(
             title: "Sign Out of \(name)?", message: "Agent sessions that use it stop working until you sign in again.",
             confirmTitle: "Sign Out", destructive: true,
@@ -138,6 +228,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
                 do {
                     try await ApelinService.app.agentSignOut(provider: provider)
                     EnabledModels.remove(for: provider)
+                    AccountNames.remove(for: provider)
                     AccountCatalogCache.shared.invalidate()
                     self?.reloadAccounts()
                 } catch { self?.presentNotice(title: "Unable to Sign Out", message: error.readableMessage) }

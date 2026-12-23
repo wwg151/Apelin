@@ -1,44 +1,33 @@
 import UIKit
 
+/// The composer's text band: just the text, as tall as it is from one line to
+/// 200 points, and placeholder when empty. The controls that go out with the
+/// message live on the model row under it, in the same card.
 class ComposerInputView: ComposerSectionView, UITextViewDelegate {
     let textView = TextEditorView()
     private let font = UIFont.preferredFont(forTextStyle: .body)
     private let maxTextHeight: CGFloat = 200
-    private let spacing: CGFloat = 10
-    private let iconSide: CGFloat = 30
+    private let verticalPadding: CGFloat = 8
     private let placeholderLabel = UILabel()
 
-    @objc private dynamic lazy var cameraButton = ComposerButton.icon("ComposerCamera", label: String(localized: "Camera")) { [weak self] in self?.onImport?(.camera) }
-    @objc private dynamic lazy var moreButton = ComposerButton.icon("ComposerMore", label: String(localized: "More")) { [weak self] in self?.onMore?() }
-    @objc private dynamic lazy var sendButton = ComposerButton.icon("ComposerSend", label: String(localized: "Send")) { [weak self] in self?.onSubmit?() }
-
-    private enum LayoutStatus { case standard, preFocusText, editingText }
-
-    private var layoutStatus: LayoutStatus = .standard {
-        didSet {
-            guard oldValue != layoutStatus else { return }
-            setNeedsLayout()
-        }
-    }
-
     var onImport: ((ComposerImportAction) -> Void)?
-    @objc dynamic var onMore: (() -> Void)?
-    @objc dynamic var onBeginEditing: (() -> Void)?
-    @objc dynamic var onSubmit: (() -> Void)?
-    @objc dynamic var onTextChanged: ((String) -> Void)?
-    @objc dynamic var onRecallLastMessage: (() -> Void)?
+    var onBeginEditing: (() -> Void)?
+    var onEndEditing: (() -> Void)?
+    var onSubmit: (() -> Void)?
+    var onTextChanged: ((String) -> Void)?
+    var onRecallLastMessage: (() -> Void)?
 
-    @objc dynamic var hasAttachments = false {
+    var hasAttachments = false {
         didSet {
             guard hasAttachments != oldValue else { return }
             switchToRequiredStatus()
         }
     }
 
-    @objc private dynamic var textHeight: CGFloat = 0
-    @objc private dynamic var lastMeasuredWidth: CGFloat = 0
+    private var textHeight: CGFloat = 0
+    private var lastMeasuredWidth: CGFloat = 0
 
-    @objc override dynamic func initializeViews() {
+    override func initializeViews() {
         super.initializeViews()
         clipsToBounds = true
         NotificationCenter.default.addObserver(self, selector: #selector(updateReturnKeyType), name: .composerBehaviorChanged, object: nil)
@@ -66,39 +55,19 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
         placeholderLabel.isAccessibilityElement = false
         textView.accessibilityLabel = placeholder
 
-        [cameraButton, textView, placeholderLabel, moreButton, sendButton].forEach(addSubview)
+        [textView, placeholderLabel].forEach(addSubview)
         updateReturnKeyType()
         syncTextHeight(animated: false)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let scaleHalf = CGAffineTransform(scaleX: 0.5, y: 0.5)
-        [cameraButton, moreButton, sendButton].forEach { $0.transform = .identity }
-
-        let trailingX = bounds.width - spacing - iconSide
-        let bottomY = bounds.height - iconSide - spacing
-        let isStandard = layoutStatus == .standard
-        let isEditing = layoutStatus == .editingText
-        let sendX = isEditing ? trailingX : bounds.width + spacing + (layoutStatus == .preFocusText ? spacing : 0)
-
-        cameraButton.frame = CGRect(x: isStandard ? spacing : -spacing - iconSide, y: spacing, width: iconSide, height: iconSide)
-        cameraButton.alpha = isStandard ? 1 : 0
-        moreButton.frame = CGRect(x: trailingX, y: isEditing ? bottomY : spacing, width: iconSide, height: iconSide)
-        moreButton.alpha = isEditing ? 0 : 1
-        sendButton.frame = CGRect(x: sendX, y: isStandard ? spacing : bottomY, width: iconSide, height: iconSide)
-        sendButton.alpha = isEditing ? 1 : 0
-
-        let textMinX = isStandard ? cameraButton.frame.maxX + spacing : spacing
-        textView.frame = CGRect(x: textMinX, y: (bounds.height - textHeight) / 2, width: max(0, trailingX - textMinX - spacing), height: textHeight)
+        let top = verticalPadding
+        let textWidth = bounds.width
+        textView.frame = CGRect(x: 0, y: top, width: textWidth, height: textHeight)
         placeholderLabel.frame = textView.frame
-
-        cameraButton.transform = layoutStatus == .preFocusText ? scaleHalf : .identity
-        moreButton.transform = isEditing ? scaleHalf : .identity
-        sendButton.transform = isEditing ? .identity : scaleHalf
-
-        mirrorForLayoutDirection([cameraButton, textView, placeholderLabel, moreButton, sendButton])
         placeholderLabel.alpha = textView.text.isEmpty ? 1 : 0
+        mirrorForLayoutDirection([textView, placeholderLabel])
 
         if textView.bounds.width > 0, textView.bounds.width != lastMeasuredWidth {
             lastMeasuredWidth = textView.bounds.width
@@ -106,49 +75,41 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
         }
     }
 
-    @objc dynamic func showPanelState(_ open: Bool) {
-        ComposerButton.setIcon(open ? "ComposerClose" : "ComposerMore", on: moreButton)
-        moreButton.accessibilityLabel = open ? String(localized: "Close") : String(localized: "More")
-    }
-
-    @objc dynamic func set(text: String) {
+    func set(text: String) {
         textView.text = text
         placeholderLabel.alpha = text.isEmpty ? 1 : 0
+        syncTextHeight(animated: false)
         switchToRequiredStatus()
-        syncTextHeight(animated: true)
     }
 
     @objc dynamic func updateReturnKeyType() {
         textView.returnKeyType = ComposerBehavior.useConfirmationOnSend ? .default : .send
     }
 
-    @objc dynamic func switchToRequiredStatus() {
-        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(switchToRequiredStatusEx), object: nil)
-        perform(#selector(switchToRequiredStatusEx), with: nil, afterDelay: 0.1)
+    private func switchToRequiredStatus() {
+        // The text band has no extra controls to swap in or out; kept so
+        // callers that signal a content change still get a layout pass.
+        setNeedsLayout()
     }
 
-    @objc private dynamic func switchToRequiredStatusEx() {
-        let target: LayoutStatus = !textView.text.isEmpty || hasAttachments ? .editingText : textView.isFirstResponder ? .preFocusText : .standard
-        guard target != layoutStatus else { return }
-        doWithAnimation { self.layoutStatus = target }
-    }
-
-    @objc private dynamic func syncTextHeight(animated: Bool) {
-        let width = textView.bounds.width > 0 ? textView.bounds.width : .greatestFiniteMagnitude
-        let height = ceil(min(max(textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height, font.lineHeight), maxTextHeight))
+    private func syncTextHeight(animated: Bool) {
+        let width = textView.bounds.width > 0 ? textView.bounds.width : max(0, bounds.width)
+        let measured = width > 0
+            ? textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+            : font.lineHeight
+        let height = ceil(min(max(measured, font.lineHeight), maxTextHeight))
         guard height != textHeight else { return }
-        let apply = { [self] in
-            textHeight = height
-            preferredHeight = max(height, iconSide) + spacing * 2
-            setNeedsLayout()
+        textHeight = height
+        preferredHeight = height + verticalPadding * 2
+        setNeedsLayout()
+        if animated {
+            doWithAnimation { [weak self] in self?.superview?.layoutIfNeeded() }
         }
-        animated ? doWithAnimation(apply) : apply()
     }
 
-    @objc private dynamic func notifyTextChange(_ text: String) {
+    private func notifyTextChange(_ text: String) {
         syncTextHeight(animated: true)
         onTextChanged?(text)
-        switchToRequiredStatus()
     }
 
     @objc dynamic func textViewDidBeginEditing(_ textView: UITextView) {
@@ -159,6 +120,7 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
     @objc dynamic func textViewDidEndEditing(_ textView: UITextView) {
         textView.attributedText = NSAttributedString(string: textView.text ?? "", attributes: [.font: font, .foregroundColor: UIColor.label])
         notifyTextChange(textView.text)
+        onEndEditing?()
     }
 
     @objc dynamic func textViewDidChange(_ textView: UITextView) {
@@ -170,7 +132,6 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
         UIMenu(children: suggestedActions + [
             UIAction(title: String(localized: "Insert New Line")) { _ in textView.insertText("\n") },
             UIAction(title: String(localized: "Paste as Attachment"), attributes: UIPasteboard.general.hasStrings ? [] : [.disabled]) { [weak self] _ in self?.onImport?(.paste) },
-            UIAction(title: String(localized: "More")) { [weak self] _ in self?.onMore?() },
         ])
     }
 

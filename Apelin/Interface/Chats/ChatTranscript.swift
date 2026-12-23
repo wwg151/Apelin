@@ -442,6 +442,8 @@ struct ChatTranscript {
         case .conversationRead: return String(localized: "Read a chat")
         case .conversationStop: return String(localized: "Stop a chat")
         case .conversationCompact: return String(localized: "Compact the context")
+        case .todoList: return String(localized: "Read the todo list")
+        case .todoWrite: return String(localized: "Update the todo list")
         case .questionAsk: return String(localized: "Ask a question")
         case .notificationSend: return String(localized: "Send a notification")
         case .webFetch:

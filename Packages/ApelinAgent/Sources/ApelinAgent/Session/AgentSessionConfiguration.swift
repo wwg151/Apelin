@@ -82,18 +82,23 @@ extension AgentModelLimits {
 struct ContextNote {
     private(set) var told = 0
     static let tag = "context-usage"
-    static let automaticPercent = Int((AgentContextBudget.automaticCompaction * 100).rounded())
+    private let automaticPercent: Int
+
+    init(automaticThreshold: Double = AgentContextBudget.automaticCompaction) {
+        let threshold = automaticThreshold.isFinite ? min(max(automaticThreshold, 0), 1) : AgentContextBudget.automaticCompaction
+        automaticPercent = Int((threshold * 100).rounded())
+    }
 
     mutating func note(percent: Int) -> String? {
         told = AgentContextBudget.suggestions.last { $0 <= percent && $0 <= told } ?? 0
-        guard percent < Self.automaticPercent,
+        guard percent < automaticPercent,
               let due = AgentContextBudget.suggestions.last(where: { $0 <= percent }), due > told
         else { return nil }
         told = due
-        return Self.text(percent: percent)
+        return Self.text(percent: percent, automaticPercent: automaticPercent)
     }
 
-    static func text(percent: Int) -> String {
+    static func text(percent: Int, automaticPercent: Int = Int((AgentContextBudget.automaticCompaction * 100).rounded())) -> String {
         let tool = AgentToolName.conversationCompact.rawValue
         return "\n\n<\(tag)>The context is \(percent)% full. At a good stopping point, consider calling \(tool) to save space; at \(automaticPercent)% Apelin compacts it automatically.</\(tag)>"
     }

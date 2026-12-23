@@ -52,6 +52,7 @@ final class SettingsViewController: FormTableController {
                 rows: [link("git", String(localized: "Git")) { GitSettingsController() }],
             ),
             FormSection("channels", header: String(localized: "Other"), rows: [
+                link("storage", String(localized: "Storage")) { StorageController() },
                 link("clawBot", String(localized: "ClawBot")) { ChannelController() },
             ]),
             FormSection("about", header: String(localized: "About"), rows: [

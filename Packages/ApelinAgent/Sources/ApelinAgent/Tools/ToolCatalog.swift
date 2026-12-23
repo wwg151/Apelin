@@ -1,4 +1,6 @@
 import struct ApelinCore.MemoryStore
+import struct ApelinCore.TodoStore
+import enum ApelinCore.TodoStatus
 import enum ApelinCore.ProjectDisplayName
 import enum ApelinProtocol.AgentContextBudget
 import enum ApelinProtocol.AgentQuestionRules
@@ -47,14 +49,15 @@ extension AgentToolName {
              .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitFetch, .gitPull, .gitClone,
              .gitRemoteSet, .gitRemoteRemove,
              .conversationCreate, .conversationSend, .conversationStop, .projectSetEnvironment, .notificationSend,
-             .conversationCompact:
+             .conversationCompact, .todoWrite:
             .writeProject
         case .fileRead, .fileList, .fileGrep, .fileFind, .fileShow, .sdkAnalyzeFramework, .sdkReadHeader,
              .packageList, .packageConfirmLoaded, .logRead, .crashList, .crashRead, .crashSymbolicate,
              .screenCapture, .screenReadTree, .memoryList, .skillList, .skillRead, .projectCheckDistribution,
              .templateList, .projectList, .gitStatus, .gitDiff, .gitReadSettings, .gitRemoteList,
              .gitListWorkflows, .gitListWorkflowRuns,
-             .conversationList, .conversationRead, .toolchainList, .sdkList, .webFetch, .feedbackRead, .questionAsk:
+             .conversationList, .conversationRead, .toolchainList, .sdkList, .webFetch, .feedbackRead, .questionAsk,
+             .todoList:
             .readOnly
         case .shellRun, .projectBuild, .packageInstall, .packageRemove, .deviceRespring, .screenInteract, .gitPush,
              .gitSquash,
@@ -149,21 +152,34 @@ extension AgentToolName {
         case .conversationList: "List the conversations of this project, or of the one project names; in General Chat, without project, of every project you may reach. Each with its session id, link, title, its project when not this one, state (open, waitingForApproval or ended), the conversation that opened it, and when it was last active. An ended one can still be read, but takes no message until the user reopens it."
         case .conversationRead: "Read a conversation of this project, or of the one project names: its state (running, waitingForApproval, idle or ended), the assistant's messages after after_seq, the approvals it is waiting on, and last_seq to pass as after_seq next time. With wait_seconds, wait until it finishes a turn after after_seq, asks for approval, or ends."
         case .conversationStop: "Stop the turn a conversation you opened is running. With close: true, also end the conversation and free its place; the user can still reopen it from the sidebar."
-        case .conversationCompact: "Compact this conversation to free context space: the earlier messages become a summary you go on from, and the most recent stay as they are. It happens before your next step, after the calls you make with it; nothing of the user's changes, and it never asks. Call it at a good stopping point (a step finished, nothing half done) once the context is past half full, as a <\(ContextNote.tag)> note at the end of a tool's result suggests; at \(ContextNote.automaticPercent)% Apelin compacts on its own. Refused while the context is under \(AgentContextBudget.compactionFloor)% full or the conversation is too short to summarize."
+        case .conversationCompact: "Compact this conversation to free context space: the earlier messages become a summary you go on from, and the most recent stay as they are. It happens before your next step, after the calls you make with it; nothing of the user's changes, and it never asks. Call it at a good stopping point (a step finished, nothing half done) once the context is past half full, as a <\(ContextNote.tag)> note at the end of a tool's result suggests. Refused while the context is under \(AgentContextBudget.compactionFloor)% full or the conversation is too short to summarize."
         case .toolchainList: "List the toolchains set up on this device (id, Command Line Tools version, components, the newest SDK each reads, self-test results) and the releases Apelin can set up from Apple's catalog, each with its download size, requirements and why this device cannot take it, if so; and which toolchain this project binds."
         case .sdkList: "List the iPhoneOS SDKs registered on this device and the ones the enabled SDK sources offer, each with the registered toolchains that read it; and which SDK this project binds."
         case .toolchainSetup: "Set up a Command Line Tools release from apelin_toolchain_list on this device: Apple's package is downloaded, adapted, installed as a package and self-tested, importing a compatible SDK first if none is registered. Long; asks the user in Strict mode. Then bind it with apelin_project_set_environment."
         case .sdkImport: "Import an iPhoneOS SDK an enabled source offers (apelin_sdk_list's available) onto this device: one branch is fetched, checked and registered. Asks the user in Strict mode. Then bind it with apelin_project_set_environment."
         case .toolchainSelfTest: "Run a registered toolchain's self-test again: small programs are compiled, signed and run for each language and architecture, and the results recorded. A failure is reported, never unregistered."
         case .projectSetEnvironment: "Switch this project to a registered toolchain and/or SDK (ids from apelin_toolchain_list and apelin_sdk_list). The switch is checked first as projectCheck checks a project, and an incompatible pair, such as an SDK newer than the toolchain reads, is refused with that reason; then apelin-project.json is rewritten with the registry's digests."
+        case .todoList: "Read this conversation's todo list, as the composer's banner shows it: every item's id, title and status, and what is open, done and blocked."
+        case .todoWrite: "Replace this conversation's todo list with the steps you mean to do, in order: the whole list, in one call. Keep it as you go, marking each step inProgress while you work on it and completed as you finish it; an item tried and given up stays as blocked. Only an id the list already holds is kept."
         }
     }
 
     var parameters: JSONValue {
         switch self {
         case .templateList, .projectList, .gitStatus, .gitInit, .gitReadSettings, .toolchainList, .sdkList,
-             .gitRemoteList, .conversationCompact, .deviceRespring:
+             .gitRemoteList, .conversationCompact, .deviceRespring, .todoList:
             Schema.object([:])
+        case .todoWrite:
+            Schema.object([
+                "items": Schema.array(
+                    of: Schema.object([
+                        "id": Schema.string("The id of an item this list already holds, to keep it across the rewrite. Omit for a new item."),
+                        "title": Schema.string("What is to be done, in a few words, at most \(TodoStore.maximumTitleLength) characters."),
+                        "status": Schema.enum(TodoStatus.allCases.map(\.rawValue), "pending, inProgress (being worked on now), completed or blocked (tried and given up)."),
+                    ], required: ["title", "status"]),
+                    description: "The whole list, in the order to work through, at most \(TodoStore.maximumItems) items.",
+                ),
+            ], required: ["items"])
         case .skillList:
             Schema.object([
                 "query": Schema.string("Optional keywords (case-insensitive, space-separated) matching skill names and descriptions."),

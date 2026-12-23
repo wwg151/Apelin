@@ -14,8 +14,14 @@ actor AgentSession {
     nonisolated let log: SessionEventLog
     nonisolated let journal: SessionJournal
 
+    /// The approval mode this conversation ran under before the last
+    /// automatic run asked for full, so the next run that keeps the reader's
+    /// own approval mode gets it back instead of inheriting full.
+    private var approvalModeBeforeAuto: ApprovalMode?
     /// Settings ▸ Preferences ▸ Context Management, as the app last sent them.
     private var modelDefaults: AgentModelDefaults
+    /// The run mode the composer's pill set for the messages coming in.
+    private var runMode: AgentRunMode = .build
     private let agent: Agent
     private let gate: ApprovalGate
     private let runner: ToolRunner
@@ -31,7 +37,7 @@ actor AgentSession {
     /// Unmodified resolved model to which limit-only changes are re-applied.
     private var resolvedModel: Model
     private var compactionAsked = false
-    private var contextNote = ContextNote()
+    private var contextNote: ContextNote
     /// Tool call IDs whose result had a `<context-usage>` note appended (stripped before logging to app/journal).
     private var notedCalls: [String: String] = [:]
     private var titleTask: Task<Void, Never>?
@@ -120,6 +126,7 @@ actor AgentSession {
             digests: digests ?? HostDigestLedger(service: host.service, projectURL: projectURL, dataFolder: configuration.dataRoot.url),
             gate: gate,
             memory: MemoryStore(root: configuration.dataRoot.url),
+            todos: TodoStore(root: configuration.dataRoot.url),
             skills: configuration.dataRoot.skills,
             readOnlyRoots: ReadOnlyRoots(installRoot: configuration.installRoot, dataRoot: configuration.dataRoot),
             record: { _ = try await log.append($0) },
@@ -158,6 +165,7 @@ actor AgentSession {
         resolvedModel = resolved.model
         self.configuration = configuration
         modelDefaults = configuration.modelDefaults
+        contextNote = ContextNote(automaticThreshold: configuration.modelDefaults.automaticCompressionThreshold ?? AgentContextBudget.automaticCompaction)
         self.log = log
         self.journal = journal
         self.agent = agent
@@ -215,6 +223,10 @@ actor AgentSession {
     /// own, and how much recent conversation a compaction keeps verbatim.
     func setModelDefaults(_ defaults: AgentModelDefaults?) {
         guard let defaults else { return }
+        if defaults.automaticCompressionThreshold != modelDefaults.automaticCompressionThreshold ||
+            defaults.automaticCompressionEnabled != modelDefaults.automaticCompressionEnabled {
+            contextNote = ContextNote(automaticThreshold: defaults.automaticCompressionThreshold ?? AgentContextBudget.automaticCompaction)
+        }
         modelDefaults = defaults
         applyCompactionSettings()
     }
@@ -257,6 +269,38 @@ actor AgentSession {
         journal.modeChanged(to: mode)
         if var metadata = try? await log.readMetadata() {
             metadata.mode = mode; try? await log.writeMetadata(metadata)
+        }
+    }
+
+    /// A plan run reads and answers; build and automatic runs behave as the
+    /// approval mode allows. The tool runner enforces it whatever the model reads.
+    func setRunMode(_ mode: AgentRunMode) async {
+        runMode = mode
+        await runner.setRunMode(mode)
+    }
+
+    /// Applies the mode a prompt carries, together with the approval mode it
+    /// runs under. Absent on old requests, which run as build rather than
+    /// inheriting the mode the previous turn happened to use.
+    ///
+    /// Automatic asks for full for this run only: the approval mode in force
+    /// before it is remembered and put back when a later prompt keeps the
+    /// reader's own approval mode.
+    func applyRunMode(_ mode: AgentRunMode, approvalMode: ApprovalMode?) async {
+        await setRunMode(mode)
+        if let implied = mode.impliedApprovalMode {
+            if let approvalMode {
+                approvalModeBeforeAuto = approvalMode
+            } else if approvalModeBeforeAuto == nil {
+                approvalModeBeforeAuto = await runner.approvalMode
+            }
+            await setApprovalMode(implied)
+        } else {
+            let chosen = approvalMode ?? approvalModeBeforeAuto
+            approvalModeBeforeAuto = nil
+            if let chosen {
+                await setApprovalMode(chosen)
+            }
         }
     }
 
@@ -348,6 +392,7 @@ actor AgentSession {
             configuration.systemState,
             mode: runner.approvalMode,
             asksBeforeScreen: runner.asksBeforeScreen,
+            runMode: runMode,
             changes: changes,
             hostRestarted: delta && restartUntoldBefore,
             installRoot: configuration.installRoot,
@@ -442,7 +487,10 @@ actor AgentSession {
     }
 
     /// Starts a run or queues a steering message if a run is already active; records the event before slower work.
-    func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil, source: String? = nil) async throws {
+    func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil, source: String? = nil, runMode: AgentRunMode? = nil) async throws {
+        if let runMode {
+            await setRunMode(runMode)
+        }
         // Claim before the first suspension so concurrent retries with the same ID are deduplicated.
         if let messageID, !submitted.insert(messageID).inserted {
             return
@@ -583,7 +631,7 @@ actor AgentSession {
             throw ToolDeniedError(message: "Not compacted: the conversation is too short to summarize. Carry on with the task.")
         }
         guard percent >= AgentContextBudget.compactionFloor else {
-            throw ToolDeniedError(message: "Not compacted: the context is only \(percent)% full (about \(usage.tokens) of \(usage.window) tokens), and compacting now would lose detail for little space. Carry on with the task; compact at a good stopping point once it is past half full, and at \(ContextNote.automaticPercent)% Apelin compacts it on its own.")
+            throw ToolDeniedError(message: "Not compacted: the context is only \(percent)% full (about \(usage.tokens) of \(usage.window) tokens), and compacting now would lose detail for little space. Carry on with the task; compact at a good stopping point once it is past half full.")
         }
         compactionAsked = true
         return "Apelin compacts this conversation before your next step: the earlier messages become a summary you go on from, and the most recent stay as they are. The context is \(percent)% full now. Carry on with the task."
@@ -616,7 +664,8 @@ actor AgentSession {
         measured.messages.append(.toolResult(ToolResultMessage(toolCallId: call.toolCall.id, toolName: call.toolCall.name, content: call.result.content, details: call.result.details, isError: call.isError)))
         let usage = AgentContextCompactor.currentUsage(context: measured, model: agent.state.model)
         let percent = ContextNote.percent(usage)
-        guard let note = contextNote.note(percent: percent) else { return nil }
+        guard modelDefaults.automaticCompressionEnabled != false,
+              let note = contextNote.note(percent: percent) else { return nil }
         notedCalls[call.toolCall.id] = note
         journal.contextNoted(percent: percent, usage: usage, call: call.toolCall.id)
         return AfterToolCallResult(content: call.result.content + [.text(TextContent(text: note))])

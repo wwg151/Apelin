@@ -63,6 +63,8 @@ enum ToolSymbol {
             "⚠️"
         case .memoryList, .memorySave, .memoryDelete:
             "💾"
+        case .todoList, .todoWrite:
+            "📋"
         case .skillList, .skillRead, .skillSave, .skillRemove:
             "📖"
         case .conversationCreate, .conversationSend, .conversationList, .conversationRead, .conversationStop:

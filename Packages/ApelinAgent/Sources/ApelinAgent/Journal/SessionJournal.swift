@@ -73,6 +73,7 @@ struct JournalRedaction: Sendable {
         .fileRead, .fileList, .fileGrep, .fileFind, .fileShow, .memoryList, .memorySave, .memoryDelete,
         .skillList, .skillRead, .skillSave, .skillRemove, .conversationRead, .webFetch, .logRead,
         .crashList, .crashRead, .crashSymbolicate, .screenCapture, .screenReadTree, .screenInteract,
+        .todoList, .todoWrite,
     ]
 
     let log: LogRedaction

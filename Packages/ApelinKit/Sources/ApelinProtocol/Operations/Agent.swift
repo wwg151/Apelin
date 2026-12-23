@@ -299,6 +299,9 @@ public struct AgentPromptRequest: OperationRequest {
     public var source: String?
     /// A phone cannot unlock the screen; the setting stays the app's.
     public var allowsUnlock: Bool?
+    /// What this run may do, as the composer's mode pill sets it. Absent in
+    /// older requests, which run as build.
+    public var runMode: AgentRunMode?
 
     public init(
         sessionID: String, text: String, messageID: UUID? = nil, attachments: [AgentInputAttachment]? = nil,
@@ -306,12 +309,13 @@ public struct AgentPromptRequest: OperationRequest {
         reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil, modelLimits: AgentModelLimits? = nil, approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil, fromSessionID: String? = nil, source: String? = nil, allowsUnlock: Bool? = nil,
+        runMode: AgentRunMode? = nil,
     ) {
         self.sessionID = sessionID; self.text = text; self.messageID = messageID; self.provider = provider
         self.model = model; self.modelDefaults = modelDefaults; self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier
         self.modelLimits = modelLimits; self.attachments = attachments; self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen; self.fromSessionID = fromSessionID
-        self.source = source; self.allowsUnlock = allowsUnlock
+        self.source = source; self.allowsUnlock = allowsUnlock; self.runMode = runMode
     }
 
     /// Attachments one message carries, counting a video and its frames once.

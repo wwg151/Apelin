@@ -1,5 +1,11 @@
 import Foundation
 
+/// Sidebar ancestry only; never the host's authorization lineage.
+enum ChatRelationship: String, Hashable, Codable, Sendable {
+    /// A conversation an agent opened from another one (`AgentConversations`).
+    case derived
+}
+
 /// Sidebar metadata for one conversation.
 struct ChatSummary: Hashable, Codable, Sendable {
     var id = UUID()
@@ -12,6 +18,9 @@ struct ChatSummary: Hashable, Codable, Sendable {
     var isUnread = false
     /// When true, agent-suggested titles no longer overwrite `title`.
     var isNamedByReader: Bool?
+    /// The direct parent chat, not its host session. Absent in old records.
+    var parentChatID: UUID?
+    var relationship: ChatRelationship?
 
     static func untitled(lastInteraction: Date, projectName: String?) -> ChatSummary {
         ChatSummary(title: "", lastInteraction: lastInteraction, projectName: projectName)
@@ -45,9 +54,25 @@ struct ChatSummary: Hashable, Codable, Sendable {
     }
 }
 
+/// Sidebar lineage rules shared by adoption and the standalone checks.
+enum ChatLineage {
+    /// A new edge must remain within one project and must not close a cycle.
+    static func canAttach(_ child: ChatSummary, to parent: ChatSummary, summaries: [UUID: ChatSummary]) -> Bool {
+        guard child.id != parent.id, let project = child.projectName, project == parent.projectName else { return false }
+        var current = parent
+        var visited: Set<UUID> = [child.id]
+        while true {
+            guard visited.insert(current.id).inserted else { return false }
+            guard let parentID = current.parentChatID, let next = summaries[parentID] else { return true }
+            current = next
+        }
+    }
+}
+
 extension ChatSummary {
     private enum CodingKeys: String, CodingKey {
         case id, title, projectName, isPinned, isWorking, isUnread, isNamedByReader
+        case parentChatID, relationship
         case lastInteraction = "updated"
     }
 
@@ -61,6 +86,8 @@ extension ChatSummary {
         isWorking = try c.decode(Bool.self, forKey: .isWorking)
         isUnread = try c.decodeIfPresent(Bool.self, forKey: .isUnread) ?? false
         isNamedByReader = try c.decodeIfPresent(Bool.self, forKey: .isNamedByReader)
+        parentChatID = try c.decodeIfPresent(UUID.self, forKey: .parentChatID)
+        relationship = try c.decodeIfPresent(ChatRelationship.self, forKey: .relationship)
         // Migrate legacy localized "New Chat" placeholders to empty untitled strings.
         if isNamedByReader != true, Self.savedPlaceholders.contains(title) {
             title = ""

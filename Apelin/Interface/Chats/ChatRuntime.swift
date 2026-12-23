@@ -33,6 +33,9 @@ final class ChatRuntime {
     private var opening: [UUID: Task<AgentOpenResponse, Error>] = [:]
     private var attachmentCache: [String: ComposerAttachment] = [:]
     private var transcripts = ChatTranscriptCache()
+    /// The host's session list from the last reconciliation, kept as lineage
+    /// evidence while deferred records are loaded later.
+    private var listedSessions: [AgentSessionSummary] = []
     private var saves: [UUID: SaveSlot] = [:]
     private var savesDrained: [() -> Void] = []
     private static let saveInterval: Duration = .seconds(3)
@@ -124,6 +127,7 @@ final class ChatRuntime {
             previewCache.removeValue(forKey: id)
             widgetCache.removeValue(forKey: id)
             transcripts.remove(id)
+            restoreLineage()
             if unsent {
                 persist(id, urgent: true)
             }
@@ -231,6 +235,7 @@ final class ChatRuntime {
         onChange?()
 
         let live = await (try? ApelinService.app.agentList().sessions) ?? []
+        listedSessions = live
         for record in Array(records.values) {
             let id = record.summary.id
             if let session = live.first(where: { $0.sessionID == record.sessionID }) {
@@ -242,12 +247,33 @@ final class ChatRuntime {
                 changed(id)
             }
         }
+        var pending = live
+        while !pending.isEmpty {
+            let existing = Array(records.values)
+            var progressed = false
+            for session in pending {
+                let record = ChatAdoption.record(session: session, records: existing)
+                    ?? ChatAdoption.record(channel: session, records: existing)
+                guard let record else { continue }
+                adopt(record)
+                progressed = true
+            }
+            guard progressed else { break }
+            // A grandchild can only be adopted once its parent record exists.
+            pending = live.filter { session in !records.values.contains { $0.sessionID == session.sessionID } }
+        }
+        restoreLineage()
         isReconciled = true
         onChange?()
-        live.forEach { session in
-            let adopted = Array(records.values)
-            adopt(ChatAdoption.record(session: session, records: adopted)
-                ?? ChatAdoption.record(channel: session, records: adopted))
+    }
+
+    /// Repairs missing parent links on records already saved, from the
+    /// opener's saved events and the host's session list. Never resurrects a
+    /// deleted chat or rewrites an explicit relationship.
+    private func restoreLineage() {
+        let changed = ChatAdoption.restoreLineage(in: &records, sessions: listedSessions)
+        for id in changed {
+            persist(id, urgent: true)
         }
     }
 
@@ -492,6 +518,7 @@ final class ChatRuntime {
             sessionID: opened.sessionID, text: draft.text, messageID: draft.id, attachments: inputs,
             provider: s?.provider, model: s?.model, modelDefaults: Preferences.wire, reasoningEffort: s?.effort, serviceTier: s?.tier,
             modelLimits: s?.limits, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
+            runMode: ComposerModeStore.mode(for: id),
         ), descriptors: descriptors)
         guard !pending.isWithdrawn else {
             try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
@@ -615,6 +642,9 @@ final class ChatRuntime {
                         for event in fresh where event.kind == AgentConversations.openedEventKind {
                             adopt(ChatAdoption.record(opened: event.payload, parent: parent, records: Array(records.values)))
                         }
+                    }
+                    if fresh.contains(where: { $0.kind == AgentConversations.openedEventKind }) {
+                        restoreLineage()
                     }
                     let dropped = fresh.filter { $0.kind == "queueDropped" }
                         // persisted-read: one event's field, nothing written back from it

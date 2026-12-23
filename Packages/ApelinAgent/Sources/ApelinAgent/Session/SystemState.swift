@@ -1,3 +1,4 @@
+import ApelinProtocol
 import CoreFoundation
 import Foundation
 
@@ -40,14 +41,15 @@ enum SystemState {
         var date: Date
         var timeZone: TimeZone
         var mode: ApprovalMode
+        var runMode: AgentRunMode = .build
         var asksBeforeScreen = true
         var changes: [String] = []
         var hostRestarted = false
         var installRoot: String?
     }
 
-    static func facts(_ source: SystemStateSource, mode: ApprovalMode, asksBeforeScreen: Bool = true, changes: [String] = [], hostRestarted: Bool = false, installRoot: String? = nil) -> Facts {
-        Facts(languages: source.languages(), region: source.region(), date: source.now(), timeZone: source.timeZone(), mode: mode, asksBeforeScreen: asksBeforeScreen, changes: changes, hostRestarted: hostRestarted, installRoot: installRoot)
+    static func facts(_ source: SystemStateSource, mode: ApprovalMode, asksBeforeScreen: Bool = true, runMode: AgentRunMode = .build, changes: [String] = [], hostRestarted: Bool = false, installRoot: String? = nil) -> Facts {
+        Facts(languages: source.languages(), region: source.region(), date: source.now(), timeZone: source.timeZone(), mode: mode, runMode: runMode, asksBeforeScreen: asksBeforeScreen, changes: changes, hostRestarted: hostRestarted, installRoot: installRoot)
     }
 
     static func make(_ facts: Facts) -> String {
@@ -72,6 +74,11 @@ enum SystemState {
             "- Approval mode: \(modeName(facts.mode)).",
             "- Ask Before Using the Screen: \(facts.asksBeforeScreen ? "on" : "off").",
         ]
+        if let instruction = facts.runMode.instruction {
+            lines.append("- Run mode: Plan. \(instruction)")
+        } else if facts.runMode == .auto {
+            lines.append("- Run mode: Automatic. Ask nothing: decide and do the work as the approval mode allows, noting anything that changes the device in your reply.")
+        }
         if facts.hostRestarted {
             lines.append(restartNote(installRoot: facts.installRoot, changesBelow: !facts.changes.isEmpty))
         }

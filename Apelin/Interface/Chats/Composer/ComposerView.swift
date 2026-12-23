@@ -1,8 +1,15 @@
+import ApelinCore
 import UIKit
 
+/// The composer at the foot of a conversation: its bands stacked top to
+/// bottom on one rounded ground — attachments above the text band, the model
+/// row on the same ground under it — the whole as tall as they want. The
+/// to-do banner sits above the card and pushes it down; the import panel sits
+/// below it.
 class ComposerView: ComposerSectionView {
     let approvalSection = ComposerApprovalSection()
     let modelBar = ComposerModelBar()
+    let todoPanel = ComposerTodoPanel()
     let spacing: CGFloat = 10
     weak var delegate: Delegate?
 
@@ -22,13 +29,10 @@ class ComposerView: ComposerSectionView {
             view.clipsToBounds = true
             return view
         }
-        let view = UIView()
-        view.backgroundColor = UIColor { $0.userInterfaceStyle == .light ? .white : .gray.withAlphaComponent(0.1) }
-        view.layer.shadowColor = UIColor.black.cgColor
-        view.layer.shadowOpacity = 0.08
-        view.layer.shadowRadius = 8
-        view.layer.shadowOffset = .zero
-        return view
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+        blur.clipsToBounds = true
+        blur.isUserInteractionEnabled = false
+        return blur
     }()
 
     @objc override dynamic func initializeViews() {
@@ -36,9 +40,9 @@ class ComposerView: ComposerSectionView {
         fittingHeightConstraint.priority = .defaultHigh
         fittingHeightConstraint.isActive = true
 
-        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, dropContainer].forEach(addSubview)
+        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, dropContainer].forEach(addSubview)
         for view in [cardView, dropContainer] {
-            view.layer.cornerRadius = 16
+            view.layer.cornerRadius = ComposerMetrics.Radius.ground
             view.layer.cornerCurve = .continuous
         }
         dropContainer.clipsToBounds = true
@@ -46,19 +50,21 @@ class ComposerView: ComposerSectionView {
 
         inputEditor.onImport = { [weak self] in self?.delegate?.onComposerImport($0) }
         controlPanel.onImport = inputEditor.onImport
-        inputEditor.onMore = { [weak self] in
-            self?.endEditing(true)
-            self?.controlPanel.toggle()
-        }
         inputEditor.onBeginEditing = { [weak self] in
-            self?.controlPanel.close()
-            self?.delegate?.onComposerBeginEditing()
+            guard let self else { return }
+            controlPanel.close()
+            todoPanel.holdFolded(true)
+            delegate?.onComposerBeginEditing()
+        }
+        inputEditor.onEndEditing = { [weak self] in
+            self?.todoPanel.holdFolded(false)
         }
         inputEditor.onSubmit = { [weak self] in self?.submitValues() }
         inputEditor.onRecallLastMessage = { [weak self] in self?.delegate?.onComposerRecallLastMessage() }
         inputEditor.onTextChanged = { [weak self] text in
             guard let self else { return }
             dropContainer.backgroundColor = .clear
+            modelBar.hasContent = !text.isEmpty || !currentDraft.attachments.isEmpty
             publishNewEditorStatus()
             if text.isEmpty {
                 controlPanel.close()
@@ -66,16 +72,25 @@ class ComposerView: ComposerSectionView {
         }
         controlPanel.onOpenChanged = { [weak self] open in
             guard let self else { return }
-            inputEditor.showPanelState(open)
-            modelBar.setVisible(!approvalSection.isPresentingRequest && !open)
+            modelBar.setPanelOpen(open)
+            setNeedsLayout()
         }
         attachmentsBar.onRemove = { [weak self] id in
             guard let self else { return }
             currentDraft.attachments.removeAll { $0.id == id }
             attachmentsBar.show(currentDraft.attachments)
+            modelBar.hasContent = !inputEditor.textView.text.isEmpty || !currentDraft.attachments.isEmpty
             publishNewEditorStatus()
         }
         attachmentsBar.onPreview = { [weak self] in self?.delegate?.onComposerPreviewAttachment($0) }
+
+        modelBar.onAddTapped = { [weak self] in
+            guard let self else { return }
+            endEditing(true)
+            controlPanel.toggle()
+        }
+        modelBar.onSendTapped = { [weak self] in self?.submitValues() }
+        inputEditor.hasAttachments = !currentDraft.attachments.isEmpty
         subviewHeightDidChange()
     }
 
@@ -90,31 +105,61 @@ class ComposerView: ComposerSectionView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let presenting = approvalSection.isPresentingRequest
-        for band in [attachmentsBar, inputEditor, controlPanel] {
+        for band in [attachmentsBar, inputEditor, modelBar] {
             band.alpha = presenting ? 0 : 1
             band.isUserInteractionEnabled = !presenting
             band.accessibilityElementsHidden = presenting
         }
 
         let width = bounds.width - spacing * 2
-        func place(_ band: ComposerSectionView, at y: CGFloat) -> CGFloat {
-            band.frame = CGRect(x: spacing, y: y, width: width, height: band.preferredHeight)
-            return band.preferredHeight > 0 ? band.frame.maxY + spacing : y
+        var y = spacing
+        if todoPanel.preferredHeight > 0 {
+            todoPanel.isHidden = false
+            todoPanel.frame = directionalFrame(CGRect(x: spacing, y: y, width: width, height: todoPanel.preferredHeight))
+            y = todoPanel.frame.maxY + spacing
+        } else {
+            todoPanel.isHidden = true
         }
 
-        let inputHeight = place(inputEditor, at: place(attachmentsBar, at: spacing)) - spacing * 2
-        cardView.frame = CGRect(x: spacing, y: spacing, width: width, height: presenting ? approvalSection.preferredHeight : inputHeight)
-        approvalSection.frame = cardView.frame.insetBy(dx: ChatMarkdownView.blockSpacing, dy: 0)
-        dropContainer.frame = cardView.frame
-        if !(cardView is UIVisualEffectView) {
-            cardView.layer.shadowPath = UIBezierPath(roundedRect: cardView.bounds, cornerRadius: 16).cgPath
+        let cardTop = y
+        let horizontal: CGFloat = 14
+        let vertical: CGFloat = 8
+        if presenting {
+            let height = approvalSection.preferredHeight
+            cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: height)
+            approvalSection.frame = cardView.frame.insetBy(dx: ChatMarkdownView.blockSpacing, dy: 0)
+            dropContainer.frame = cardView.frame
+        } else {
+            var innerY = cardTop + vertical
+            let innerWidth = max(0, width - horizontal * 2)
+            if attachmentsBar.preferredHeight > 0 {
+                attachmentsBar.isHidden = false
+                attachmentsBar.frame = directionalFrame(CGRect(x: spacing + horizontal, y: innerY, width: innerWidth, height: attachmentsBar.preferredHeight))
+                innerY = attachmentsBar.frame.maxY + 6
+            } else {
+                attachmentsBar.isHidden = true
+            }
+            inputEditor.frame = directionalFrame(CGRect(x: spacing + horizontal, y: innerY, width: innerWidth, height: inputEditor.preferredHeight))
+            innerY = inputEditor.frame.maxY
+            if modelBar.preferredHeight > 0 {
+                innerY += 4
+                modelBar.frame = directionalFrame(CGRect(x: spacing + horizontal, y: innerY, width: innerWidth, height: modelBar.preferredHeight))
+                innerY = modelBar.frame.maxY
+            }
+            let cardBottom = innerY + vertical
+            cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: cardBottom - cardTop)
+            dropContainer.frame = cardView.frame
         }
 
-        var y = cardView.frame.maxY + spacing
-        for band in [modelBar, controlPanel] {
-            y = place(band, at: y)
+        var bottom = cardView.frame.maxY
+        if controlPanel.preferredHeight > 0, !presenting {
+            controlPanel.isHidden = false
+            controlPanel.frame = directionalFrame(CGRect(x: spacing, y: bottom + spacing, width: width, height: controlPanel.preferredHeight))
+            bottom = controlPanel.frame.maxY
+        } else {
+            controlPanel.isHidden = true
         }
-        preferredHeight = y - spacing
+        preferredHeight = bottom + spacing
     }
 
     func showApproval(_ message: ChatMessage?) {
@@ -123,7 +168,19 @@ class ComposerView: ComposerSectionView {
             controlPanel.close()
         }
         approvalSection.show(message)
-        modelBar.setVisible(!approvalSection.isPresentingRequest && !controlPanel.isOpen)
+        todoPanel.holdFolded(message != nil)
+        modelBar.setVisible(message == nil)
+        setNeedsLayout()
+    }
+
+    func setRunMode(_ mode: ComposerMode) {
+        modelBar.modePill.set(mode: mode)
+        modelBar.setNeedsLayout()
+    }
+
+    func setTodo(_ list: TodoList, for sessionID: String?) {
+        todoPanel.show(list, for: sessionID)
+        setNeedsLayout()
     }
 
     var draft: ComposerDraft {
@@ -143,6 +200,7 @@ class ComposerView: ComposerSectionView {
         inputEditor.hasAttachments = !draft.attachments.isEmpty
         controlPanel.close()
         inputEditor.set(text: draft.text)
+        modelBar.hasContent = !draft.text.isEmpty || !draft.attachments.isEmpty
     }
 
     @objc dynamic func beginEditing() {
@@ -153,6 +211,7 @@ class ComposerView: ComposerSectionView {
     func insertAttachment(_ attachment: ComposerAttachment) {
         currentDraft.attachments.append(attachment)
         attachmentsBar.show(currentDraft.attachments)
+        modelBar.hasContent = !inputEditor.textView.text.isEmpty || !currentDraft.attachments.isEmpty
         publishNewEditorStatus()
     }
 

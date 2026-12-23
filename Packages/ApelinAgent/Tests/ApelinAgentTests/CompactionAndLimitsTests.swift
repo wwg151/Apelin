@@ -149,6 +149,11 @@ struct CompactionAndLimitsTests {
         #expect(leap.told == 60)
         #expect(leap.note(percent: 70) == ContextNote.text(percent: 70))
 
+        var early = ContextNote(automaticThreshold: 0.60)
+        #expect(early.note(percent: 52)?.contains("at 60%") == true)
+        #expect(early.note(percent: 60) == nil)
+        var late = ContextNote(automaticThreshold: 0.90)
+        #expect(late.note(percent: 80)?.contains("at 90%") == true)
         let text = ContextNote.text(percent: 52)
         #expect(text.contains("<context-usage>The context is 52% full.") && text.contains("apelin_conversation_compact") && text.contains("at 75% Apelin compacts it automatically"))
         let output: [ToolResultBlock] = [.text(TextContent(text: "listed 3 files"))]

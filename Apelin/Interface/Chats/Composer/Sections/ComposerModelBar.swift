@@ -1,106 +1,190 @@
 import ApelinProtocol
 import UIKit
 
+/// The row under the draft, on the composer card: what the run may do, which
+/// model answers it, how hard that model thinks, how full the context is and
+/// whether it compacts itself — all on the left, in reading order; the plus
+/// and the send on the right.
+///
+/// The left controls are icons rather than words, because the row is read at a
+/// glance between typing and sending: a mark says whose model it is faster than
+/// its name does, and the pill is the only one that needs a word.
 final class ComposerModelBar: ComposerSectionView {
-    let button = ComposerButton.block(title: String(localized: "Select Model"), image: UIImage(named: "ComposerModel"))
-    private let effortButton = ComposerButton.block(title: String(localized: "High"), image: UIImage(systemName: "brain"))
-    private let tierButton = ComposerButton.block(title: String(localized: "Standard"), image: UIImage(systemName: "bolt"))
-    let branchButton = ComposerButton.block(title: "", image: UIImage(systemName: "arrow.triangle.branch"))
-    private let stopButton = ComposerButton.block(title: String(localized: "Stop"), image: UIImage(systemName: "stop.fill"), tint: .systemRed, border: .systemRed.withAlphaComponent(0.5))
-    var onEffortChanged: ((AgentReasoningEffort) -> Void)?
-    var onTierChanged: ((AgentServiceTier?) -> Void)?
-    @objc private dynamic var cancelOutput: (() -> Void)?
-    private var titles: [UIButton: (text: String, width: ComposerBarWidths.Item)] = [:]
+    let modePill = ComposerModePill()
+    let modelButton = ComposerIconButton(symbolName: "cpu", label: String(localized: "Select Model"))
+    private let effortButton = ComposerIconButton(symbolName: "sparkles", label: String(localized: "Reasoning Effort"))
+    private let tierButton = ComposerIconButton(symbolName: "hare", label: String(localized: "Speed"))
+    let usageButton = ComposerUsageButton()
+    let branchButton = ComposerIconButton(symbolName: "arrow.triangle.branch", label: String(localized: "Branch"))
+    let addButton = ComposerIconButton(symbolName: "plus", label: String(localized: "Add Attachment"))
+    let sendButton = ComposerIconButton(symbolName: "arrow.up", label: String(localized: "Send"))
 
-    private var controls: [UIButton] {
-        [button, effortButton, tierButton, branchButton, stopButton]
+    var onModeChanged: ((ComposerMode) -> Void)?
+    var onModelTapped: (() -> Void)?
+    var onEffortTapped: (() -> Void)?
+    var onTierTapped: (() -> Void)?
+    var onContextTapped: (() -> Void)?
+    var onAddTapped: (() -> Void)?
+    var onSendTapped: (() -> Void)?
+    var onStopTapped: (() -> Void)?
+
+    /// Something would be sent: typed text or an attachment. What decides
+    /// whether the send button draws as able.
+    var hasContent = false {
+        didSet {
+            guard hasContent != oldValue else { return }
+            updateSendButton()
+            setNeedsLayout()
+        }
     }
 
-    @objc override dynamic func initializeViews() {
+    private var cancelOutput: (() -> Void)?
+    private var visible = true
+    private var efforts: [AgentReasoningEffort] = []
+    private var tiers: [AgentServiceTier] = []
+    private var branchName: String?
+    private var usage: ChatContextUsage?
+    private var compacting = false
+
+    override func initializeViews() {
         super.initializeViews()
-        controls.forEach(addSubview)
-        [effortButton, tierButton, branchButton].forEach { $0.showsMenuAsPrimaryAction = true }
-        [effortButton, tierButton, branchButton, stopButton].forEach { setControl($0, visible: false) }
-        setTitle(String(localized: "Stop"), on: stopButton)
-        branchButton.accessibilityLabel = String(localized: "Branch")
-        stopButton.accessibilityLabel = String(localized: "Stop Generating")
-        stopButton.addAction(UIAction { [weak self] _ in self?.cancelOutput?() }, for: .touchUpInside)
+        for control in [modePill, modelButton, effortButton, tierButton, usageButton, branchButton, addButton, sendButton] {
+            addSubview(control)
+        }
+        modePill.onChange = { [weak self] mode in
+            self?.setNeedsLayout()
+            self?.onModeChanged?(mode)
+        }
+        modelButton.tapAction = { [weak self] in self?.onModelTapped?() }
+        effortButton.tapAction = { [weak self] in self?.onEffortTapped?() }
+        tierButton.tapAction = { [weak self] in self?.onTierTapped?() }
+        usageButton.tapAction = { [weak self] in self?.onContextTapped?() }
+        addButton.tapAction = { [weak self] in self?.onAddTapped?() }
+        sendButton.tapAction = { [weak self] in self?.tapSend() }
+
+        sendButton.iconInset = (ComposerMetrics.Send.diameter - ComposerMetrics.Send.iconSize) / 2
+        addButton.iconInset = sendButton.iconInset
+        sendButton.fillColor = ComposerPalette.inert
+        sendButton.iconView.tintColor = .secondaryLabel
+        effortButton.iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
+        usageButton.isHidden = false
+
+        setControl(effortButton, visible: false)
+        setControl(tierButton, visible: false)
+        setControl(branchButton, visible: false)
         setModelName(nil)
+        updateSendButton()
         setVisible(true)
     }
 
     @objc dynamic func setModelName(_ name: String?) {
         updateControls { [self] in
-            setTitle(name ?? String(localized: "Select Model"), on: button)
-            button.accessibilityLabel = String(localized: "Select Model")
-            button.accessibilityValue = name
+            modelButton.accessibilityLabel = String(localized: "Select Model")
+            modelButton.accessibilityValue = name
         }
     }
 
     @objc dynamic func setVisible(_ visible: Bool) {
+        self.visible = visible
         handOver(visible: visible)
         updateControls { [self] in
+            isHidden = !visible
             isUserInteractionEnabled = visible
             accessibilityElementsHidden = !visible
-            preferredHeight = visible ? button.intrinsicContentSize.height : 0
+            preferredHeight = visible ? max(modePill.intrinsicContentSize.height, ComposerMetrics.Send.diameter) : 0
         }
+        updateSendButton()
     }
 
     func setEfforts(_ efforts: [AgentReasoningEffort], selected: AgentReasoningEffort?) {
-        setMenu(on: effortButton, label: String(localized: "Reasoning Effort"), options: efforts, selected: selected ?? .high, title: Self.title(for:)) { [weak self] effort in
-            self?.setEfforts(efforts, selected: effort)
-            self?.onEffortChanged?(effort)
+        self.efforts = efforts
+        updateControls { [self] in
+            setControl(effortButton, visible: !efforts.isEmpty)
+            if let selected {
+                effortButton.iconView.tintColor = ComposerPalette.effort(selected)
+                effortButton.accessibilityValue = Self.title(for: selected)
+            } else {
+                effortButton.accessibilityValue = nil
+            }
         }
     }
 
     func setTiers(_ tiers: [AgentServiceTier], selected: AgentServiceTier?) {
-        setMenu(on: tierButton, label: String(localized: "Speed"), options: tiers.isEmpty ? [] : [nil] + tiers, selected: selected, title: Self.title(for:)) { [weak self] tier in
-            self?.setTiers(tiers, selected: tier)
-            self?.onTierChanged?(tier)
+        self.tiers = tiers
+        updateControls { [self] in
+            setControl(tierButton, visible: !tiers.isEmpty)
+            tierButton.iconView.tintColor = tiers.isEmpty ? .label : .tintColor
+            tierButton.accessibilityValue = Self.title(for: selected)
         }
     }
 
     /// Without a branch there is no button.
     @objc dynamic func setBranch(_ name: String?) {
-        guard name != branchButton.accessibilityValue || (name != nil) != branchButton.isUserInteractionEnabled else { return }
+        guard name != branchName || (name != nil) != branchButton.isUserInteractionEnabled else { return }
+        branchName = name
         updateControls { [self] in
-            // A button on its way out keeps the name it had.
-            name.map { setTitle($0, on: branchButton) }
             branchButton.accessibilityValue = name
             setControl(branchButton, visible: name != nil)
         }
     }
 
+    @objc dynamic func setContextUsage(_ usage: ChatContextUsage?, compacting: Bool) {
+        let changed = self.usage != usage || self.compacting != compacting
+        self.usage = usage
+        self.compacting = compacting
+        guard changed else { return }
+        updateControls { [self] in
+            usageButton.set(usage: usage, compacting: compacting)
+        }
+    }
+
+    /// Automatic compaction was switched on or off, or its threshold changed.
+    @objc dynamic func refreshUsage() {
+        usageButton.set(usage: usage, compacting: compacting)
+    }
+
     @objc dynamic func setOutputCancellation(_ cancel: (() -> Void)?) {
         cancelOutput = cancel
-        updateControls { [self] in setControl(stopButton, visible: cancel != nil) }
+        updateSendButton()
     }
 
-    private func setMenu<Option: Equatable>(
-        on control: UIButton, label: String, options: [Option], selected: Option,
-        title: (Option) -> String, onSelect: @escaping (Option) -> Void,
-    ) {
-        let current = title(selected)
+    /// The import panel is open: the plus draws as a close, so the same tap
+    /// that opened it folds it away.
+    @objc dynamic func setPanelOpen(_ open: Bool) {
         updateControls { [self] in
-            setControl(control, visible: !options.isEmpty)
-            setTitle(current, on: control)
-            control.accessibilityLabel = label
-            control.accessibilityValue = current
+            addButton.change(symbolName: open ? "xmark" : "plus")
+            addButton.accessibilityLabel = open ? String(localized: "Close") : String(localized: "Add Attachment")
         }
-        control.menu = UIMenu(children: options.map { option in
-            UIAction(title: title(option), state: option == selected ? .on : .off) { _ in onSelect(option) }
-        })
     }
 
-    @objc private dynamic func setTitle(_ title: String, on control: UIButton) {
-        func width(titled title: String?) -> CGFloat {
-            control.configuration?.title = title
-            control.updateConfiguration()
-            return control.intrinsicContentSize.width
+    private func tapSend() {
+        if cancelOutput != nil, !hasContent {
+            cancelOutput?()
+        } else {
+            onSendTapped?()
         }
-        guard titles[control]?.text != title else { return }
-        let icon = width(titled: nil)
-        titles[control] = (title, .init(full: width(titled: title), icon: icon, isName: control === button || control === branchButton))
+    }
+
+    private func updateSendButton() {
+        let stop = cancelOutput != nil && !hasContent
+        let able = stop || hasContent
+        sendButton.iconView.image = UIImage(systemName: stop ? "stop.fill" : "arrow.up")?
+            .withRenderingMode(.alwaysTemplate)
+        let fill = stop
+            ? ComposerPalette.stop
+            : (hasContent ? (cancelOutput != nil ? ComposerPalette.queued : ComposerPalette.send) : ComposerPalette.inert)
+        sendButton.fillColor = fill
+        sendButton.iconView.tintColor = able ? ComposerPalette.label(on: fill) : .secondaryLabel
+        sendButton.isUserInteractionEnabled = able && visible
+        if sendButton.isUserInteractionEnabled {
+            sendButton.accessibilityTraits.remove(.notEnabled)
+        } else {
+            sendButton.accessibilityTraits.insert(.notEnabled)
+        }
+        sendButton.accessibilityLabel = stop
+            ? String(localized: "Stop Generating")
+            : String(localized: "Send")
+        sendButton.accessibilityValue = nil
     }
 
     @objc private dynamic func setControl(_ control: UIButton, visible: Bool) {
@@ -117,7 +201,7 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    private static func title(for effort: AgentReasoningEffort) -> String {
+    static func title(for effort: AgentReasoningEffort) -> String {
         switch effort {
         case .off: String(localized: "Off")
         case .minimal: String(localized: "Minimal")
@@ -129,7 +213,7 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    private static func title(for tier: AgentServiceTier?) -> String {
+    static func title(for tier: AgentServiceTier?) -> String {
         switch tier {
         case nil: String(localized: "Standard")
         case .priority: String(localized: "Fast")
@@ -140,27 +224,61 @@ final class ComposerModelBar: ComposerSectionView {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0 else { return }
-        let spacing: CGFloat = 10
-        let shown = controls.filter(\.isUserInteractionEnabled)
-        let items = shown.map { titles[$0]?.width ?? .init(full: $0.intrinsicContentSize.width, icon: $0.intrinsicContentSize.width) }
-        let yielding = [stopButton, tierButton, effortButton, branchButton].compactMap(shown.firstIndex(of:))
-        let widths = ComposerBarWidths.fit(items, yielding: yielding, spacing: spacing, in: bounds.width)
-        let total = widths.reduce(0, +) + spacing * CGFloat(max(shown.count - 1, 0))
-        var x = max(0, (bounds.width - total) / 2)
-        for control in controls {
-            let position = shown.firstIndex(of: control)
-            let width = position.map { widths[$0] } ?? titles[control]?.width.full ?? control.intrinsicContentSize.width
-            if let position, let title = titles[control]?.text {
-                let fitting = width > items[position].icon ? title : nil
-                if control.configuration?.title != fitting {
-                    control.configuration?.title = fitting
-                    control.updateConfiguration()
-                }
+        let sendSize = ComposerMetrics.Send.diameter
+        let addSize = ComposerMetrics.Send.diameter
+        let spacing = ComposerMetrics.Spacing.xs
+
+        // The right pair keeps the row's end: the plus, then the send.
+        let sendFrame = CGRect(x: bounds.width - sendSize, y: (bounds.height - sendSize) / 2, width: sendSize, height: sendSize)
+        sendButton.frame = directionalFrame(sendFrame)
+        let addFrame = CGRect(x: sendFrame.minX - spacing - addSize, y: sendFrame.minY, width: addSize, height: addSize)
+        addButton.frame = directionalFrame(addFrame)
+        addButton.iconInset = (addSize - ComposerMetrics.Send.iconSize) / 2
+        let maxRight = addFrame.minX - spacing
+
+        // A control that does not fit before the right pair is drawn hidden
+        // rather than overlapping it or leaving an invisible accessibility stop.
+        // Once one does not fit, nothing after it is placed ahead of it.
+        var roomExhausted = false
+        func place(_ control: UIView, desired: Bool, width: CGFloat, height: CGFloat, inset: CGFloat, y: CGFloat) {
+            guard desired, !roomExhausted, x + width <= maxRight else {
+                if desired { roomExhausted = true }
+                control.frame = .zero
+                control.alpha = 0
+                control.isUserInteractionEnabled = false
+                control.accessibilityElementsHidden = true
+                return
             }
-            control.frame = directionalFrame(CGRect(x: x, y: 0, width: width, height: button.intrinsicContentSize.height))
-            if position != nil {
-                x += width + spacing
-            }
+            (control as? ComposerIconButton)?.iconInset = inset
+            control.frame = directionalFrame(CGRect(x: x, y: y, width: width, height: height))
+            control.alpha = 1
+            control.isUserInteractionEnabled = true
+            control.accessibilityElementsHidden = false
+            x += width + spacing
         }
+
+        // The left side reads in the order it is decided in: what the run may
+        // do, which model answers, how hard it thinks, how fast, how full the
+        // context is and whether it compacts itself.
+        var x: CGFloat = 0
+        let pillSize = modePill.intrinsicContentSize
+        let pillWidth = min(pillSize.width, max(0, maxRight))
+        modePill.frame = directionalFrame(CGRect(
+            x: x,
+            y: (bounds.height - pillSize.height) / 2,
+            width: pillWidth,
+            height: pillSize.height,
+        ))
+        x += pillWidth + ComposerMetrics.Spacing.sm
+
+        let iconSize: CGFloat = 32
+        let markSize = ComposerMetrics.Send.iconSize + 6
+        let iconY = (bounds.height - iconSize) / 2
+        place(modelButton, desired: true, width: iconSize, height: iconSize, inset: (iconSize - markSize) / 2, y: iconY)
+        place(effortButton, desired: !efforts.isEmpty, width: iconSize, height: iconSize, inset: 4, y: iconY)
+        place(tierButton, desired: !tiers.isEmpty, width: iconSize, height: iconSize, inset: 6, y: iconY)
+        let ringSize = ComposerUsageButton.size
+        place(usageButton, desired: true, width: ringSize, height: ringSize, inset: 0, y: (bounds.height - ringSize) / 2)
+        place(branchButton, desired: branchName != nil, width: iconSize, height: iconSize, inset: 4, y: iconY)
     }
 }

@@ -81,12 +81,22 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
 
     @objc private dynamic func restoreChatIfReady() {
         guard !WelcomeFlow.shouldPresent, chatRuntime.isLoaded, !isResolvingLink else { return }
+        let openingLink = pendingLink != nil
         if let link = pendingLink {
             pendingLink = nil
             open(link)
             guard link.isImport else { return }
         }
         guard !restoredChat else { return }
+        // What the reader chose in Settings ▸ Preferences decides between the
+        // conversation they were last in and a new one. An opened link keeps
+        // its own destination rather than being replaced by a new chat.
+        if Preferences.launch == .newChat, !openingLink {
+            guard sidebar.hasLoadedProjects else { return }
+            restoredChat = true
+            sidebar.startNewChat(picked: false)
+            return
+        }
         if let saved = Self.savedChatID, let summary = chatRuntime.records[saved]?.summary {
             restoredChat = true
             sidebar.select(summary)

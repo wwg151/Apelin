@@ -1,3 +1,4 @@
+import ApelinCore
 import ApelinProtocol
 import ListViewKit
 import SnapKit
@@ -82,27 +83,20 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         replaceMessageList()
         [topBlur, composerBackground, composer, latestMessageButton].forEach(view.addSubview)
 
-        composerBackground.backgroundColor = .pageBackground
-        let separator = UIView()
-        separator.backgroundColor = .separator
-        composerBackground.addSubview(separator)
-        separator.snp.makeConstraints { make in
-            make.leading.top.trailing.equalToSuperview()
-            make.height.equalTo(1 / max(traitCollection.displayScale, 1))
-        }
+        composerBackground.backgroundColor = .clear
 
         composer.delegate = self
         composer.approvalSection.onDecision = { [weak self] request, decision, alwaysAllowScreen, answer in
             guard let self, let chat else { return }
             Task { await self.decide(request, decision, in: chat.id, alwaysAllowScreen: alwaysAllowScreen, answer: answer) }
         }
-        composer.modelBar.onEffortChanged = { ComposerModelPreferences.effort = $0 }
-        composer.modelBar.onTierChanged = { ComposerModelPreferences.tier = $0 }
-        composer.modelBar.button.showsMenuAsPrimaryAction = true
-        composer.modelBar.button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
-            guard let self else { completion([]); return }
-            loadModelMenu(completion: completion)
-        }])
+        composer.modelBar.onModeChanged = { [weak self] mode in
+            ComposerModeStore.set(mode, for: self?.chat?.id)
+        }
+        composer.modelBar.onModelTapped = { [weak self] in self?.presentModelPicker() }
+        composer.modelBar.onEffortTapped = { [weak self] in self?.presentEffortPicker() }
+        composer.modelBar.onTierTapped = { [weak self] in self?.presentTierPicker() }
+        composer.modelBar.onContextTapped = { [weak self] in self?.presentCompressionController() }
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(updateModelSelection), name: .composerModelSelectionChanged, object: nil)
@@ -306,6 +300,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         ConversationNotices.shared.withdraw(session: runtime.records[chat.id]?.sessionID)
         updateModelSelection()
         ensureModelSelection()
+        composer.setRunMode(ComposerModeStore.mode(for: chat.id))
+        refreshTodo(for: chat.id)
         branchPicker.show(chat.projectName, isOpening: true)
         title = chat.displayTitle
         titleView.setTitle(chat.displayTitle, animated: previous != nil && view.window != nil)
@@ -366,6 +362,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         titleView.setTitle(summary.displayTitle, animated: view.window != nil)
         let transcript = runtime.transcript(chat.id)
+        composer.modelBar.setContextUsage(transcript.contextUsage, compacting: transcript.isCompacting)
+        refreshTodo(for: chat.id)
         if messages != transcript.messages {
             let items = transcript.messages
             let revealsCompaction = followedTurn == nil && distanceFromLatestMessage <= 2
@@ -548,47 +546,140 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         onComposerSubmit(draft: ComposerDraft(text: userMessage.text, attachments: userMessage.attachments)) {}
     }
 
-    private func modelMenuElements(from listed: [AgentAccount]) -> [UIMenuElement]? {
-        let accounts = EnabledModels.accounts(from: listed)
-        guard !accounts.isEmpty else { return nil }
-        let selected = ComposerModelSelection.current
-        return accounts.map { account in
-            UIMenu(title: account.account ?? account.provider.displayName, options: .displayInline, children: (account.models ?? []).map { model in
-                UIAction(title: model, state: account.provider == selected?.provider && model == selected?.model ? .on : .off) { _ in
-                    ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
-                }
-            })
+    private func refreshTodo(for id: UUID) {
+        guard let sessionID = runtime.records[id]?.sessionID else {
+            composer.setTodo(TodoList(), for: nil)
+            return
         }
+        let list = TodoStore(root: DataFolder.app.root).list(for: sessionID)
+        composer.setTodo(list, for: sessionID)
     }
 
-    @objc private dynamic func loadModelMenu(completion: @escaping ([UIMenuElement]) -> Void) {
-        guard let chat else { completion([]); return }
-        if let cached = AccountCatalogCache.shared.cachedAccounts, let elements = modelMenuElements(from: cached) {
-            completion(elements)
+    private func modelSections(from listed: [AgentAccount], into page: ComposerChoiceController) -> Bool {
+        let accounts = EnabledModels.accounts(from: listed)
+        guard !accounts.isEmpty else { return false }
+        let selected = ComposerModelSelection.current
+        let sections = accounts.enumerated().map { index, account in
+            FormSection(
+                "account.\(index)",
+                header: account.account ?? account.provider.displayName,
+                rows: (account.models ?? []).map { model in
+                    ComposerChoiceController.choose(
+                        "model.\(index).\(model)",
+                        title: model,
+                        selected: account.provider == selected?.provider && model == selected?.model,
+                        from: page,
+                    ) {
+                        ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
+                    }
+                },
+            )
+        }
+        page.update(sections: sections)
+        return true
+    }
+
+    @objc private dynamic func presentModelPicker() {
+        guard let chat, presentedViewController == nil else { return }
+        let page = ComposerChoiceController(title: String(localized: "Model"))
+        page.onRetry = { [weak self, weak page] in
+            guard let self, let page, self.chat?.id == chat.id else { return }
+            self.loadModelChoices(into: page, for: chat.id)
+        }
+        presentPageAsFormSheet(page)
+        if let cached = AccountCatalogCache.shared.cachedAccounts, modelSections(from: cached, into: page) {
             AccountCatalogCache.shared.warmUp()
             return
         }
+        loadModelChoices(into: page, for: chat.id)
+    }
+
+    private func loadModelChoices(into page: ComposerChoiceController, for id: UUID) {
         modelLoader?.cancel()
-        modelLoader = Task { [weak self] in
-            guard let self else { completion([]); return }
+        page.update(loading: true)
+        modelLoader = Task { [weak self, weak page] in
+            guard let self, let page else { return }
             do {
                 let listed = try await AccountCatalogCache.shared.accounts(forceRefresh: false)
-                guard !Task.isCancelled, self.chat?.id == chat.id else { completion([]); return }
-                guard let elements = modelMenuElements(from: listed) else {
-                    completion([])
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self, presentedViewController == nil else { return }
-                        presentPageAsFormSheet(ModelProvidersController())
-                    }
+                guard !Task.isCancelled, self.chat?.id == id,
+                      self.presentedViewController != nil,
+                      !page.isBeingDismissed
+                else { return }
+                guard self.modelSections(from: listed, into: page) else {
+                    page.update(loading: false, failure: String(localized: "Models Unavailable"))
                     return
                 }
-                completion(elements)
             } catch {
-                completion([])
-                guard !Task.isCancelled, self.chat?.id == chat.id else { return }
-                presentNotice(title: "Models Unavailable", message: error.readableMessage)
+                guard !Task.isCancelled, self.chat?.id == id,
+                      self.presentedViewController != nil,
+                      !page.isBeingDismissed
+                else { return }
+                page.update(loading: false, failure: error.readableMessage)
             }
         }
+    }
+
+    private func presentEffortPicker() {
+        guard let selection = ComposerModelSelection.current, !selection.supportedEfforts.isEmpty,
+              presentedViewController == nil
+        else { return }
+        let current = selection.effort
+        let page = ComposerChoiceController(title: String(localized: "Reasoning Effort"))
+        page.update(sections: [FormSection("effort", rows: selection.supportedEfforts.map { effort in
+            ComposerChoiceController.choose(
+                "effort.\(effort.rawValue)",
+                title: ComposerModelBar.title(for: effort),
+                selected: effort == current,
+                from: page,
+            ) {
+                ComposerModelPreferences.effort = effort
+            }
+        })])
+        presentPageAsFormSheet(page)
+    }
+
+    private func presentTierPicker() {
+        guard let selection = ComposerModelSelection.current,
+              let tiers = selection.supportedTiers, !tiers.isEmpty,
+              presentedViewController == nil
+        else { return }
+        let current = selection.tier
+        let options: [AgentServiceTier?] = [nil] + tiers.map { Optional($0) }
+        let page = ComposerChoiceController(title: String(localized: "Speed"))
+        page.update(sections: [FormSection("tier", rows: options.map { tier in
+            ComposerChoiceController.choose(
+                "tier.\(tier?.rawValue ?? "standard")",
+                title: ComposerModelBar.title(for: tier),
+                selected: tier == current,
+                from: page,
+            ) {
+                ComposerModelPreferences.tier = tier
+            }
+        })])
+        presentPageAsFormSheet(page)
+    }
+
+    @objc private dynamic func presentCompressionController() {
+        guard let chat, presentedViewController == nil else { return }
+        let transcript = runtime.transcript(chat.id)
+        let page = ComposerCompressionController(
+            usage: transcript.contextUsage,
+            canCompact: runtime.canCompact(chat.id),
+            compacting: transcript.isCompacting,
+        )
+        page.onChanged = { [weak self] in
+            self?.composer.modelBar.refreshUsage()
+        }
+        let id = chat.id
+        page.onCompact = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in
+                do { _ = try await self.runtime.compact(id) }
+                catch { self.presentNotice(title: "Unable to Compact", message: error.readableMessage) }
+                self.refreshRuntime()
+            }
+        }
+        presentPageAsFormSheet(page)
     }
 
     private func previewAttachments(_ attachments: [ComposerAttachment], selectedID: UUID) {

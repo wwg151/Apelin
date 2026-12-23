@@ -1,5 +1,8 @@
 import struct ApelinCore.MemorySnapshot
 import struct ApelinCore.MemoryStore
+import struct ApelinCore.TodoStore
+import enum ApelinCore.TodoStoreError
+import enum ApelinProtocol.AgentRunMode
 import enum ApelinCore.MemoryStoreError
 import enum ApelinProtocol.AgentToolName
 import struct ApelinProtocol.ApelinError
@@ -33,6 +36,7 @@ actor ToolRunner {
     let digests: any ApprovalDigestStore
     let gate: ApprovalGate
     let memory: MemoryStore?
+    let todos: TodoStore?
     let skills: URL?
     let readOnlyRoots: ReadOnlyRoots
     let record: (@Sendable (AgentSessionEvent) async throws -> Void)?
@@ -41,6 +45,7 @@ actor ToolRunner {
     let journal: SessionJournal?
     private var notices = UserNotices()
     private var compaction: (@Sendable () async throws -> String)?
+    private var planMode = false
 
     static let maxImageBytes = 4 * 1024 * 1024
     static let stopGrace: Duration = .seconds(2)
@@ -48,12 +53,12 @@ actor ToolRunner {
     init(
         sessionID: String, project: ProjectIdentity, root: ScopedRoot, policy: ApprovalPolicy,
         host: HostClient, digests: any ApprovalDigestStore, gate: ApprovalGate,
-        memory: MemoryStore? = nil, skills: URL? = nil, readOnlyRoots: ReadOnlyRoots = .none,
+        memory: MemoryStore? = nil, todos: TodoStore? = nil, skills: URL? = nil, readOnlyRoots: ReadOnlyRoots = .none,
         record: (@Sendable (AgentSessionEvent) async throws -> Void)? = nil,
         webFetch: WebFetch = .shared, journal: SessionJournal? = nil,
     ) {
         self.sessionID = sessionID; self.project = project; self.root = root; self.policy = policy
-        self.host = host; self.digests = digests; self.gate = gate; self.memory = memory
+        self.host = host; self.digests = digests; self.gate = gate; self.memory = memory; self.todos = todos
         self.skills = skills; self.readOnlyRoots = readOnlyRoots; self.record = record
         self.webFetch = webFetch; self.journal = journal; toolExtensions = ToolExtensionSessions(host: host)
     }
@@ -70,6 +75,14 @@ actor ToolRunner {
 
     var asksBeforeScreen: Bool {
         policy.asksBeforeScreen
+    }
+
+    func setRunMode(_ mode: AgentRunMode) {
+        planMode = mode == .plan
+    }
+
+    var isPlanRun: Bool {
+        planMode
     }
 
     func setAsksBeforeScreen(_ asks: Bool) {
@@ -130,6 +143,10 @@ actor ToolRunner {
         }
         if case .local(.projectBuild) = tool, ProjectBuildSystem.read(in: root) == .external, ProjectBuildSystem.externalScript(in: root) == nil {
             throw ToolDeniedError(message: ProjectBuildSystem.externalBuildRefusal)
+        }
+        if planMode, let refusal = planRefusal(tool, arguments: arguments) {
+            journal?.note(ToolCallOutcome(.denied, "a plan run refused it"), for: toolCallID)
+            throw ToolDeniedError(message: refusal)
         }
         let facts = try await gatherFacts(tool, arguments: arguments)
         let workingDirectory = arguments.argString("cwd") ?? "."
@@ -211,6 +228,7 @@ actor ToolRunner {
         let files = ProjectFileTools(root: root)
         switch name {
         case .memoryList, .memorySave, .memoryDelete: return try executeMemory(name, arguments: arguments)
+        case .todoList, .todoWrite: return try executeTodos(name, arguments: arguments)
         case .skillRead:
             guard let skills else { throw ToolDeniedError(message: "Skills are unavailable.") }
             return try text(SkillReader(userDirectory: skills).read(arguments))
@@ -447,6 +465,51 @@ actor ToolRunner {
         case .feedbackEdit:
             guard case let .feedbackEdit(edit) = facts.detail else { throw ToolDeniedError(message: "the edit to make could not be read") }
             return try await json(host.editFeedback(edit))
+        }
+    }
+
+    /// What a plan run may not do, in words the model can act on; nil when
+    /// the call is one a plan can make.
+    private func planRefusal(_ tool: InvocationFacts.Tool, arguments: JSONValue) -> String? {
+        switch tool {
+        case let .toolExtension(t):
+            return "This run is a plan: \(t.name) is not a tool a plan uses. Read what you need and answer with the plan instead."
+        case let .local(name):
+            switch name {
+            case .todoList, .todoWrite, .questionAsk:
+                return nil
+            case .shellRun:
+                if arguments.argBool("root") == true {
+                    return "This run is a plan: a plan runs nothing as root. Read what you need and answer with the plan instead."
+                }
+                guard let command = try? CommandClassifier.classify(arguments), case let .argv(argv) = command else {
+                    return "This run is a plan: shell_run may run only a read-only preset here (ls, cat, head, tail, wc, file, stat, plutil -p, git status, git diff, git log), as a plain argv. A plan edits, builds and installs nothing: answer with the plan instead."
+                }
+                let cwd = arguments.argString("cwd") ?? "."
+                guard root.mayReach(cwd),
+                      ApprovalPresets.default.commands.contains(where: {
+                          $0.matches(argv, root: root, workingDirectory: cwd)
+                      })
+                else {
+                    return "This run is a plan: shell_run may run only a read-only preset here (ls, cat, head, tail, wc, file, stat, plutil -p, git status, git diff, git log), as a plain argv. A plan edits, builds and installs nothing: answer with the plan instead."
+                }
+                return nil
+            default:
+                guard name.risk == .readOnly else {
+                    return "This run is a plan: \(name.rawValue) changes something, and a plan edits, creates, deletes, builds and installs nothing. Read what you need, keep the steps in apelin_todo_write, and answer with the plan instead."
+                }
+                return nil
+            }
+        }
+    }
+
+    private func executeTodos(_ name: AgentToolName, arguments: JSONValue) throws -> AgentToolResult {
+        guard let todos else { throw ToolDeniedError(message: "Todo storage is unavailable.") }
+        let tools = TodoTools(store: todos, sessionID: sessionID)
+        do {
+            return try json(name == .todoList ? tools.list() : tools.write(arguments))
+        } catch let error as TodoStoreError {
+            throw ToolArgumentError(error.errorDescription ?? "The todo list could not be saved.")
         }
     }
 

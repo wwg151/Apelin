@@ -28,6 +28,39 @@ final class PreferencesController: FormTableController {
         let enabled = Preferences.automaticCompression
         apply([
             FormSection(
+                "app",
+                footer: String(localized: "The interface changes the next time Apelin starts."),
+                rows: [
+                    .value(
+                        "language",
+                        title: String(localized: "Language"),
+                        detail: Preferences.Language.summary,
+                        accessory: .disclosureIndicator,
+                        onSelect: { [weak self] in self?.chooseLanguage() },
+                    ),
+                ],
+            ),
+            FormSection(
+                "chat",
+                header: String(localized: "Chat"),
+                rows: [
+                    .value(
+                        "launch",
+                        title: String(localized: "On Launch"),
+                        detail: Preferences.launch.title,
+                        accessory: .disclosureIndicator,
+                        onSelect: { [weak self] in self?.chooseLaunch() },
+                    ),
+                    .value(
+                        "returnKey",
+                        title: String(localized: "Return Key"),
+                        detail: ComposerBehavior.useConfirmationOnSend ? String(localized: "New Line") : String(localized: "Send"),
+                        accessory: .disclosureIndicator,
+                        onSelect: { [weak self] in self?.chooseReturnKey() },
+                    ),
+                ],
+            ),
+            FormSection(
                 "context",
                 header: String(localized: "Context Management"),
                 footer: String(localized: "Context compaction starts when usage reaches this percentage, adjustable from 0 to 100%."),
@@ -84,9 +117,73 @@ final class PreferencesController: FormTableController {
             ),
         ])
     }
+
+    private func chooseLanguage() {
+        let choices = Preferences.Language.choices
+        let selected = Preferences.Language.chosen
+            .flatMap { code in choices.firstIndex { $0.code == code } }
+            .map { $0 + 1 } ?? 0
+        navigationController?.pushViewController(
+            SettingChoiceController(
+                title: String(localized: "Language"),
+                options: [String(localized: "Follow System")] + choices.map { $0.title },
+                selected: selected,
+            ) { [weak self] index in
+                let code = index == 0 ? nil : choices[index - 1].code
+                // Read before the choice lands: following the system changes
+                // nothing while the app already follows it.
+                let changes = Preferences.Language.changes(code)
+                Preferences.Language.choose(code)
+                if changes { self?.offerRestart() }
+            },
+            animated: true,
+        )
+    }
+
+    private func chooseLaunch() {
+        let launches = Preferences.Launch.allCases
+        navigationController?.pushViewController(
+            SettingChoiceController(
+                title: String(localized: "On Launch"),
+                options: launches.map(\.title),
+                selected: launches.firstIndex(of: Preferences.launch) ?? 0,
+            ) { index in
+                Preferences.launch = launches[index]
+            },
+            animated: true,
+        )
+    }
+
+    private func chooseReturnKey() {
+        navigationController?.pushViewController(
+            SettingChoiceController(
+                title: String(localized: "Return Key"),
+                options: [String(localized: "Send"), String(localized: "New Line")],
+                selected: ComposerBehavior.useConfirmationOnSend ? 1 : 0,
+            ) { index in ComposerBehavior.useConfirmationOnSend = index == 1 },
+            animated: true,
+        )
+    }
+
+    /// A bundle settles its language when it starts, so the choice is kept
+    /// for the next launch: say so, and offer to leave now to see it.
+    private func offerRestart() {
+        let alert = UIAlertController(
+            title: String(localized: "Language"),
+            message: String(localized: "The interface changes the next time Apelin starts."),
+            preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Later"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Quit"), style: .destructive) { _ in
+            QuietExit.run()
+        })
+        // The page that took the tap is on top of the same stack; presenting
+        // from it would be presenting from a view that is not on screen.
+        (navigationController ?? self).present(alert, animated: true)
+    }
 }
 
-private final class CompressionSliderCell: UITableViewCell {
+final class CompressionSliderCell: UITableViewCell {
     private let slider = CompressionSlider()
     private var onChange: ((Double) -> Void)?
 

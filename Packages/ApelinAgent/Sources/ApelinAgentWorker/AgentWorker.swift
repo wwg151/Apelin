@@ -41,9 +41,7 @@ public enum AgentWorker {
                 if let defaults = prompt.modelDefaults {
                     await session.setModelDefaults(defaults)
                 }
-                if let mode = prompt.approvalMode {
-                    await session.setApprovalMode(mode)
-                }
+                await session.applyRunMode(prompt.runMode ?? .build, approvalMode: prompt.approvalMode)
                 if let asks = prompt.asksBeforeScreen {
                     await session.setAsksBeforeScreen(asks)
                 }
@@ -79,7 +77,7 @@ public enum AgentWorker {
                 } else {
                     nil
                 }
-                try await session.prompt(prompt.text, messageID: prompt.messageID, files: files, from: sender, source: prompt.source)
+                try await session.prompt(prompt.text, messageID: prompt.messageID, files: files, from: sender, source: prompt.source, runMode: prompt.runMode)
                 await session.generateTitle(for: prompt.text)
             }
         case .agentSteer: await serveAcknowledged(AgentSteerRequest.self, request) { try await state.session($0.sessionID).steer($0.text) }

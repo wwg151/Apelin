@@ -20,6 +20,7 @@ final class ChatBranchPicker {
         self.bar = bar
         self.page = page
         self.isAgentWorking = isAgentWorking
+        bar.branchButton.showsMenuAsPrimaryAction = true
         bar.branchButton.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
             guard let self, let project else { completion([]); return }
             Task { await completion(self.menu(of: project)) }

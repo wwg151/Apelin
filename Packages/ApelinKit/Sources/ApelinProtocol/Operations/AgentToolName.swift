@@ -36,6 +36,7 @@ public enum AgentToolName: String, Sendable, Hashable, Codable, CaseIterable {
     case toolchainList = "apelin_toolchain_list", sdkList = "apelin_sdk_list", toolchainSetup = "apelin_toolchain_setup"
     case sdkImport = "apelin_sdk_import", toolchainSelfTest = "apelin_toolchain_self_test"
     case projectSetEnvironment = "apelin_project_set_environment"
+    case todoList = "apelin_todo_list", todoWrite = "apelin_todo_write"
 }
 
 public extension AgentToolName {
