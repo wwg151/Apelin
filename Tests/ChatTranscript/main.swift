@@ -144,11 +144,11 @@ private func checkCoreTranscript() throws {
     let editedCall = editing + [toolResult(5, "t1", "Patched Sources/Tweak.x (1 replacement, +3 -1)\n--- a/Sources/Tweak.x")]
     let thinkingAfter = editedCall + [event(6, "messageStarted"), textEvent(7, "thinking", "Now build it")]
     let written = thinkingAfter + [toolCall(8, "t2", "file_write", #"{"reason":"Add the preferences","path":"Prefs/Root.plist"}"#), toolResult(9, "t2", "Created Prefs/Root.plist (812 bytes, +24 -0)")]
-    check(banner(editing) == ToolCallBanner(reason: "Turn the hook on", file: "Tweak.x") && banner(editedCall) == ToolCallBanner(reason: "Turn the hook on", file: "Tweak.x", change: .init(added: 3, removed: 1)))
+    check(banner(editing) == ToolCallBanner(reason: "Turn the hook on", file: "Tweak.x", tool: "file_edit") && banner(editedCall) == ToolCallBanner(reason: "Turn the hook on", file: "Tweak.x", change: .init(added: 3, removed: 1), tool: "file_edit"))
     check(banner(editing + [toolResult(5, "t1", "Patched Sources/Tweak.x (1 replacement, +3 -1)", isError: true)])?.change == nil && banner(thinkingAfter)?.reason == "Turn the hook on")
-    check(banner(written) == ToolCallBanner(reason: "Add the preferences", file: "Root.plist", change: .init(added: 24, removed: 0)) && banner(written + [toolCall(10, "t3", "apelin_project_build")]) == ToolCallBanner(reason: "Build the project"))
-    check(banner(written + [toolCall(10, "t3", "file_read", #"{"reason":"Check the hook","path":"Sources/Tweak.x"}"#)]) == ToolCallBanner(reason: "Check the hook"))
-    check(banner(Array(editing.prefix(3)) + [toolCall(4, "t1", "patch_file", #"{"reason":"Turn the hook on","path":"Sources/Tweak.x"}"#)]) == banner(editing))
+    check(banner(written) == ToolCallBanner(reason: "Add the preferences", file: "Root.plist", change: .init(added: 24, removed: 0), tool: "file_write") && banner(written + [toolCall(10, "t3", "apelin_project_build")]) == ToolCallBanner(reason: "Build the project", tool: "apelin_project_build"))
+    check(banner(written + [toolCall(10, "t3", "file_read", #"{"reason":"Check the hook","path":"Sources/Tweak.x"}"#)]) == ToolCallBanner(reason: "Check the hook", tool: "file_read"))
+    check(banner(Array(editing.prefix(3)) + [toolCall(4, "t1", "patch_file", #"{"reason":"Turn the hook on","path":"Sources/Tweak.x"}"#)]) == ToolCallBanner(reason: "Turn the hook on", file: "Tweak.x", tool: "patch_file"))
     check(banner(editedCall + [event(6, "finished")]) == nil && banner(Array(editing.prefix(3))) == nil && transcript(editedCall).messages.count == 2)
     check(ToolCallBanner.lineChange(in: "Replaced Tweak.x (40 bytes, +2 -2)") == .init(added: 2, removed: 2) && ToolCallBanner.lineChange(in: "Unable to patch Tweak.x") == nil && ToolCallBanner.lineChange(in: "Patched Tweak.x (1 replacement)") == nil)
 
