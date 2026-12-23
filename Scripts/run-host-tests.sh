@@ -71,6 +71,7 @@ chat-transcript)
         Apelin/Interface/Chats/Messages/ChatMessage.swift
         Apelin/Interface/Chats/Messages/ChatFailure.swift Apelin/Interface/Chats/Messages/ApprovalCardText.swift
         Apelin/Interface/Chats/Messages/ToolCallBanner.swift Apelin/Interface/Chats/Messages/ToolCallDetail.swift
+        Apelin/Interface/Chats/Messages/ToolSymbol.swift
         Apelin/Interface/Chats/Messages/TraceStep.swift Apelin/Interface/Chats/ChatTranscript.swift
         Apelin/Interface/Chats/ChatTranscriptCache.swift Apelin/Interface/Chats/ChatStore.swift
         Apelin/Interface/Chats/ChatAdoption.swift Apelin/Interface/Chats/DroppedMessages.swift

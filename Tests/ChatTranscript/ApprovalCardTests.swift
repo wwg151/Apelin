@@ -109,6 +109,8 @@ func checkTraceStep() {
     let thought = TraceStep(ChatMessage(role: .thinking(seconds: 2, tools: 0), text: "\n  **Plan**\n\nRead the\theader first.  "))
     let words = TraceStep.excerpt(String(repeating: "word ", count: 100)), starting = TraceStep(ChatMessage(role: .thinking(seconds: nil, tools: 0), text: " \n"))
     check(thought.title == String(localized: "Thoughts") && thought.hasDetail && thought.subtitle == "**Plan** Read the header first.")
+    check(thought.icon == "🧠" && ToolSymbol.coversEveryTool)
+    check(ToolSymbol.emoji(for: "file_read") == "📑" && ToolSymbol.emoji(for: nil) == "🧰")
     check(TraceStep.excerpt(String(repeating: "a", count: 200)) == String(repeating: "a", count: TraceStep.excerptLength) + "…")
     check(words.count <= TraceStep.excerptLength + 1 && words.hasSuffix("d…") && TraceStep.excerpt(String(repeating: "a", count: TraceStep.excerptLength)).count == TraceStep.excerptLength && starting.subtitle.isEmpty && !starting.hasDetail)
 

@@ -1,5 +1,7 @@
 import ApelinProtocol
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The symbol a thought or a call is drawn with, by the tool it names: one
 /// per family, so a run reads as what it did rather than as a list of names,
@@ -7,6 +9,7 @@ import UIKit
 enum ToolSymbol {
     static let thought = "🧠"
 
+    #if canImport(UIKit)
     /// Fit a single colour glyph in an icon slot. The row already speaks the
     /// activity, so VoiceOver should not read the emoji too.
     @MainActor
@@ -19,6 +22,7 @@ enum ToolSymbol {
         label.isAccessibilityElement = false
         return label
     }
+    #endif
 
     static func emoji(for tool: String?) -> String {
         guard let tool, let name = AgentToolName.canonical(tool) else { return "🧰" }
@@ -77,6 +81,7 @@ enum ToolSymbol {
         }
     }
 
+    #if canImport(UIKit)
     /// A single `emoji` drawn as an image, for a cell that leads with its
     /// own `UIListContentConfiguration`. Kept in one drawing per glyph.
     @MainActor
@@ -99,6 +104,7 @@ enum ToolSymbol {
 
     @MainActor
     private static var images: [String: UIImage] = [:]
+    #endif
 }
 
 extension ToolSymbol {
