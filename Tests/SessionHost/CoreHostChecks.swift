@@ -332,7 +332,7 @@ func taskRegistryAndResumeChecks() async throws {
         )
 
         // Rewriting the cold task's log after load proves its events are read on demand.
-        var lazyLines = try String(contentsOf: logURL(lazyDir, lazyDone.taskID), encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false)
+        var lazyLines = try String(contentsOf: logURL(lazyDir, lazyDone.taskID), encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         lazyLines[0] = String(decoding: try JSONCoding.encode(TaskEvent(seq: EventSeq(1), kind: "log", payload: .object(["line": .string("built after load")]))), as: UTF8.self)
         try Data(lazyLines.joined(separator: "\n").utf8).write(to: logURL(lazyDir, lazyDone.taskID))
         let lazyBatch = try await l2.attach(lazyDone.taskID, as: .buildAttach, afterSeq: .start, waitMilliseconds: 0)
