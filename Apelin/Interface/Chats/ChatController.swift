@@ -914,7 +914,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func workflowMenu(_ id: UUID, project: String?) -> UIMenu {
-        UIMenu(title: String(localized: "Collaborative Workflow"), image: UIImage(systemName: "person.3"), children: [
+        UIMenu(title: String(localized: "Collaborative Workflow"), image: ComposerModelBar.workflowIcon(true), children: [
             workflowOptions(id, project: project, quick: false),
         ])
     }
@@ -1002,7 +1002,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         if quick {
             let modes = [false, true].map { multi in
                 UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
-                         image: UIImage(systemName: multi ? "person.3" : "person"),
+                         image: ComposerModelBar.workflowIcon(multi),
                          attributes: locked ? .disabled : [], state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
                     guard let self, self.canChangeWorkflow(id) else { return }
                     var next = self.workflowSettings(project)

@@ -13,10 +13,16 @@ final class ComposerModelBar: ComposerSectionView {
     let modePill = ComposerModePill()
     let workflowButton = UIButton(type: .system)
 
+    static func workflowIcon(_ multi: Bool) -> UIImage? {
+        let colors: [UIColor] = multi ? [.systemBlue, .systemPurple, .systemOrange] : [.systemBlue]
+        return UIImage(systemName: multi ? "person.3.fill" : "person.fill",
+                       withConfiguration: UIImage.SymbolConfiguration(paletteColors: colors))?
+            .withRenderingMode(.alwaysOriginal)
+    }
+
     func setWorkflowMode(_ collaborative: Bool) {
         let title = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
-        let icon = UIImage(systemName: collaborative ? "person.3.fill" : "person.fill")
-        workflowButton.setImage(icon, for: .normal)
+        workflowButton.setImage(Self.workflowIcon(collaborative), for: .normal)
         workflowButton.setTitle(title, for: .normal)
         workflowButton.accessibilityLabel = title
         workflowButton.tintColor = collaborative ? .tintColor : .secondaryLabel
