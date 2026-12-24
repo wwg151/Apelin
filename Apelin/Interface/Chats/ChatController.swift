@@ -142,7 +142,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         latestMessageButton.accessibilityLabel = String(localized: "Scroll to latest message")
         latestMessageButton.isHidden = true
         latestMessageButton.alpha = 0
-        latestMessageButton.addAction(UIAction { [weak self] _ in self?.revealLatestMessage() }, for: .touchUpInside)
+        latestMessageButton.addAction(UIKit.UIAction { [weak self] _ in self?.revealLatestMessage() }, for: .touchUpInside)
         latestMessageButton.snp.makeConstraints { make in
             make.centerX.equalTo(safe)
             make.bottom.equalTo(composerBackground.snp.top).offset(-8)
@@ -931,7 +931,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let describe: (WorkflowModel) -> String = { $0.provider.displayName + " / " + $0.model }
         let locked = workflowActive(id) || runtime.records[id]?.summary.isWorking == true
         func configure(_ title: String, _ key: String, _ settings: WorkflowSettings) -> UIMenu {
-            var rows: [UIMenuElement] = [UIAction(title: String(localized: "Enabled"), attributes: locked ? .disabled : [], state: settings.enabled ? .on : .off) { [weak self] action in
+            var rows: [UIMenuElement] = [UIKit.UIAction(title: String(localized: "Enabled"), attributes: locked ? .disabled : [], state: settings.enabled ? .on : .off) { [weak self] action in
                 guard let self, self.canChangeWorkflow(id) else { return }
                 var next = WorkflowSettings.load(key) ?? settings
                 next.enabled.toggle()
@@ -943,7 +943,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 let models = choices.map { choice in
                     let current = settings.stages[i]
                     let selected = current?.provider == choice.provider && current?.model == choice.model
-                    return UIAction(title: describe(choice), state: selected ? .on : .off) { _ in
+                    return UIKit.UIAction(title: describe(choice), state: selected ? .on : .off) { _ in
                         var next = WorkflowSettings.load(key) ?? settings
                         next.stages[i] = choice
                         next.save(key)
@@ -956,7 +956,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         var items: [UIMenuElement] = [configure(String(localized: "Global"), globalKey, global)]
         if let projectKey {
             items.append(configure(String(localized: "Project"), projectKey, active))
-            items.append(UIAction(title: String(localized: "Use Global Settings"), attributes: locked ? .disabled : [], state: local == nil ? .on : .off) { [weak self] _ in
+            items.append(UIKit.UIAction(title: String(localized: "Use Global Settings"), attributes: locked ? .disabled : [], state: local == nil ? .on : .off) { [weak self] _ in
                 guard let self, self.canChangeWorkflow(id) else { return }
                 UserDefaults.standard.removeObject(forKey: projectKey)
                 self.refreshWorkflowMode()
@@ -966,7 +966,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             let enabled = workflowActive(id) || active.enabled
             let key = projectKey ?? globalKey
             let modes = [false, true].map { multi in
-                UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
+                UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
                          image: UIImage(systemName: multi ? "person.3" : "person"),
                          attributes: locked ? .disabled : [], state: enabled == multi ? .on : .off) { [weak self] _ in
                     guard let self, self.canChangeWorkflow(id) else { return }
@@ -995,7 +995,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                           "ended": String(localized: "Ended")]
             let phase = phases[status.phase] ?? status.phase
             let details = ([summary(models)] + [status.checkpoint].compactMap { $0 } + status.issues).joined(separator: "\n\n")
-            items.insert(UIAction(title: String(localized: "Status"), subtitle: phase) { [weak self] _ in
+            items.insert(UIKit.UIAction(title: String(localized: "Status"), subtitle: phase) { [weak self] _ in
                 guard let self, self.chat?.id == id else { return }
                 let alert = UIAlertController(title: phase, message: details, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: String(localized: "Close"), style: .default))
@@ -1003,7 +1003,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }, at: 0)
         }
         let refresh = String(localized: "Refresh Workflow Status")
-        items.append(UIAction(title: refresh, image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in
+        items.append(UIKit.UIAction(title: refresh, image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in
             guard let self, self.chat?.id == id else { return }
             let request = WorkflowRequest(action: .status, design: models[0], implementation: models[1], review: models[2])
             self.submitMessage(ComposerDraft(text: refresh), workflow: request) {}
@@ -1012,7 +1012,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let issues = status?.phase == "decision" ? status?.issues ?? [] : []
         var selected = Set<Int>()
         let replace = String(localized: "Replace Workflow Models")
-        func command(_ action: WorkflowAction, _ title: String, change: Bool = false) -> UIAction {
+        func command(_ action: WorkflowAction, _ title: String, change: Bool = false) -> UIKit.UIAction {
             let stages = change || action == .start ? configured : models
             var request = WorkflowRequest(action: action, design: stages[0], implementation: stages[1], review: stages[2])
             request.revision = status?.revision
@@ -1026,7 +1026,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 }
             }
             let body = parts.joined(separator: "\n\n")
-            return UIAction(title: title, attributes: action == .cancel ? .destructive : []) { [weak self, request] _ in
+            return UIKit.UIAction(title: title, attributes: action == .cancel ? .destructive : []) { [weak self, request] _ in
                 guard let self, self.chat?.id == id else { return }
                 let picked = action == .repair ? selected.sorted().map { issues[$0] }.joined(separator: "\n") : ""
                 let useDraft = action == .start || action == .revise || (action == .repair && picked.isEmpty)
@@ -1057,7 +1057,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         guard let status, status.phase != "ended" else {
             if active.enabled && valid && !locked {
-                items.append(UIAction(title: String(localized: "Start Workflow")) { [weak self] _ in
+                items.append(UIKit.UIAction(title: String(localized: "Start Workflow")) { [weak self] _ in
                     guard let self, let chat = self.chat, chat.id == id else { return }
                     self.startWorkflow(self.composer.draft, in: chat)
                 })
@@ -1070,7 +1070,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             operations = [(.approve, String(localized: "Approve Design")), (.revise, String(localized: "Revise Design"))]
         case "decision":
             for index in issues.indices {
-                items.append(UIAction(title: issues[index], attributes: .keepsMenuPresented) { row in
+                items.append(UIKit.UIAction(title: issues[index], attributes: .keepsMenuPresented) { row in
                     if !selected.insert(index).inserted { selected.remove(index) }
                     row.state = selected.contains(index) ? .on : .off
                 })

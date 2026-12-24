@@ -98,7 +98,7 @@ final class ComposerModelBar: ComposerSectionView {
     /// The mark of the model that will answer, ported from Luros: whose model
     /// the name says it is, and the provider's own where the name says nothing
     /// — its artwork, or a plain symbol for a provider the bundle has none for.
-    @objc dynamic func setModel(_ provider: AgentProvider?, accountName: String? = nil, model: String?) {
+    func setModel(_ provider: AgentProvider?, accountName: String? = nil, model: String?) {
         updateControls { [self] in
             let mark = model.flatMap(ModelBrand.brand(for:))?.icon ?? provider?.icon
             if let mark {
