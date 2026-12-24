@@ -124,14 +124,21 @@ final class SkillsController: FormTableController, UISearchResultsUpdating {
         let filteredSkills: [AgentSkill] = if query.isEmpty {
             listing.skills
         } else {
-            listing.skills.filter {
-                $0.name.localizedStandardContains(query) || $0.description.localizedStandardContains(query)
+            listing.skills.filter { skill in
+                if skill.name.localizedStandardContains(query) || skill.description.localizedStandardContains(query) { return true }
+                guard skill.source == .builtIn else { return false }
+                return Self.searchBundles.contains { bundle in
+                    ["title", "summary"].contains { field in
+                        Self.display(skill, field, fallback: "", bundle: bundle).localizedStandardContains(query)
+                    }
+                }
             }
         }
 
         func builtInRow(_ skill: AgentSkill) -> FormRow {
             .value(
-                "skill:" + skill.name, title: skill.name, detail: skill.description, style: .explanatory, systemImage: "wand.and.stars",
+                "skill:" + skill.name, title: Self.display(skill, "title", fallback: skill.name),
+                detail: Self.display(skill, "summary", fallback: skill.description), style: .explanatory, systemImage: "wand.and.stars",
                 textLines: 1, detailLines: 2, accessory: .disclosureIndicator, spinner: loadingSkillName == skill.name,
                 onSelect: { [weak self] in self?.openSkillDetail(skill) },
             )
@@ -260,11 +267,38 @@ final class SkillsController: FormTableController, UISearchResultsUpdating {
         }
     }
 
+    private static let searchBundles: [Bundle] = [.main] + ["zh-Hans", "en"].compactMap { language in
+        guard let url = Bundle.main.url(forResource: language, withExtension: "lproj") else { return nil }
+        return Bundle(url: url)
+    }
+
+    private static func display(_ skill: AgentSkill, _ field: String, fallback: String, bundle: Bundle = .main) -> String {
+        guard skill.source == .builtIn else { return fallback }
+        let key = skill.name + "." + field
+        let value = bundle.localizedString(forKey: key, value: nil, table: "Skills")
+        return value == key ? fallback : value
+    }
+
+    private static func detailPage(_ skill: AgentSkill) -> MonospacedTextViewController {
+        let title = display(skill, "title", fallback: skill.name)
+        let summary = display(skill, "summary", fallback: skill.description)
+        let body = display(skill, "body", fallback: skill.body)
+        let page = skillTextPage(name: title, summary: summary, text: body, files: skill.files)
+        if skill.source == .builtIn, body != skill.body {
+            let original = Bundle.main.localizedString(forKey: "original", value: "Original", table: "Skills")
+            page.navigationItem.rightBarButtonItem = UIBarButtonItem(primaryAction: UIAction(title: original) { [weak page] _ in
+                let source = Self.skillTextPage(name: skill.name, summary: skill.description, text: skill.body, files: skill.files)
+                page?.navigationController?.pushViewController(source, animated: true)
+            })
+        }
+        return page
+    }
+
     private func openSkillDetail(_ skill: AgentSkill) {
         guard presentedViewController == nil || presentedViewController === navigationItem.searchController else { return }
         if !skill.body.isEmpty {
             navigationController?.pushViewController(
-                Self.skillTextPage(name: skill.name, summary: skill.description, text: skill.body, files: skill.files),
+                Self.detailPage(skill),
                 animated: true,
             )
             return
@@ -294,7 +328,7 @@ final class SkillsController: FormTableController, UISearchResultsUpdating {
                 guard presentedViewController == nil || presentedViewController === navigationItem.searchController,
                       navigationController?.topViewController === self else { return }
                 navigationController?.pushViewController(
-                    Self.skillTextPage(name: loaded.name, summary: loaded.description, text: loaded.body, files: loaded.files),
+                    Self.detailPage(loaded),
                     animated: true,
                 )
             } catch {
