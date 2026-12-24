@@ -18,6 +18,7 @@ enum BuiltInSkills {
         externalBuild,
         deviceExecutables,
         packagingAndInstall,
+        ipaDevelopment,
         packageDependencies,
         crashTriage,
         deviceCLI,
@@ -26,6 +27,7 @@ enum BuiltInSkills {
         githubActions,
         packageRepository,
         packageDepiction,
+        createPlugin,
         grillMe,
     ]
 

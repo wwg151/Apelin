@@ -4769,7 +4769,11 @@ and retargeting the matching frida Python wheel with its file
 as root only with the user's consent, and attaching through
 `127.0.0.1:27042`; `apelin-grill-me` (ported from Luros, 2026-12-24) is
 grilling a plan one question at a time, each with a recommended
-answer, before any work starts.
+answer, before any work starts. `apelin-ipa-development` (ported from
+Luros, 2026-12-24; the ipa output is not in Apelin yet) is the ipa
+project's description, build, install and testing; `apelin-create-plugin`
+(ported from Luros, 2026-12-24; the JS plugin host is not in Apelin yet)
+is creating, editing and hot-reloading a JS plugin.
 Every built-in's name begins `apelin-` (owner, 2026-10-25), so none takes
 the name of a user's skill of the same subject; `BuiltInSkills.legacyNames`
 lets `apelin_skill_read` find one by its old name when no skill has that
