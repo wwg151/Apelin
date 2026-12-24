@@ -1,3 +1,4 @@
+import ApelinCore
 import SnapKit
 import Then
 import UIKit
@@ -46,7 +47,15 @@ final class SidebarController: UIViewController {
     }
 
     private var projects: [ProjectSummary] = []
-    private let projectMonitor = ProjectCatalogMonitor()
+    private let projectMonitor = ProjectCatalogMonitor(folder: .app) {
+        Task { @MainActor in
+            await ProjectSummary.invalidateCacheAndWait()
+            NotificationCenter.default.post(name: .apelinProjectsChanged, object: nil)
+        }
+    }
+    @objc private dynamic var refreshingProjects = false
+    @objc private dynamic var refreshRequested = false
+    @objc private dynamic var synchronizeRequested = false
 
     /// The open workspace. Nil is General Chat, the conversations no project
     /// holds.
@@ -128,6 +137,7 @@ final class SidebarController: UIViewController {
             page = .sessions
         }
         workspacesPage.onCreate = { [weak self] in self?.openNewProject() }
+        workspacesPage.onRefresh = { [weak self] in self?.refreshProjects() }
         workspacesPage.onRename = { [weak self] summary in
             guard let self else { return }
             ProjectActions.rename(summary.name, from: self)
@@ -151,7 +161,6 @@ final class SidebarController: UIViewController {
             presentPageAsFormSheet(page)
         }
 
-        projectMonitor.start()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(projectsChanged),
@@ -159,12 +168,7 @@ final class SidebarController: UIViewController {
             object: nil,
         )
         applyPage()
-        if let name = UserDefaults.standard.string(forKey: "chat.selectedProject"),
-           let saved = projects.first(where: { $0.name == name })
-        {
-            project = saved
-        }
-        Task { await refreshProjects() }
+        refreshProjects()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -265,12 +269,41 @@ final class SidebarController: UIViewController {
     }
 
     @objc private dynamic func projectsChanged() {
-        Task { await refreshProjects(forceRefresh: true) }
+        requestProjectRefresh(synchronize: false)
     }
 
-    private func refreshProjects(forceRefresh: Bool = false) async {
+    @objc dynamic func refreshProjects() {
+        requestProjectRefresh(synchronize: true)
+    }
+
+    /// Only one refresh may apply a snapshot or run deletion upkeep at a time.
+    /// Keep one trailing request if files change during the scan.
+    @objc private dynamic func requestProjectRefresh(synchronize: Bool) {
+        synchronizeRequested = synchronizeRequested || synchronize
+        refreshRequested = true
+        guard !refreshingProjects else { return }
+        refreshingProjects = true
+        workspacesPage.setRefreshing(true)
+        Task { [weak self] in
+            guard let self else { return }
+            while refreshRequested {
+                refreshRequested = false
+                if synchronizeRequested {
+                    synchronizeRequested = false
+                    await projectMonitor.synchronizeWatches()
+                }
+                await reloadProjects()
+            }
+            refreshingProjects = false
+            workspacesPage.setRefreshing(false)
+        }
+    }
+
+    private func reloadProjects() async {
         do {
-            projects = try await ProjectSummary.load(forceRefresh: forceRefresh)
+            let loaded = try await ProjectSummary.load(forceRefresh: true)
+            guard !refreshRequested else { return }
+            projects = loaded
             let deleted = await runtime.forgetDeletedProjects()
             CustomInstructionsUpkeep.removeGoneProjects()
             if let name = project?.name, deleted.contains(name) {

@@ -11,6 +11,7 @@ final class SidebarWorkspacesController: UIViewController {
     /// What a tap picks: a project, or nil for General Chat.
     var onPick: ((ProjectSummary?) -> Void)?
     var onCreate: (() -> Void)?
+    @objc dynamic var onRefresh: (() -> Void)?
     var onRename: ((ProjectSummary) -> Void)?
     var onDelete: ((ProjectSummary) -> Void)?
 
@@ -19,6 +20,7 @@ final class SidebarWorkspacesController: UIViewController {
         let title: String
         let subtitle: String
         let running: Int
+        var project: ProjectSummary? = nil
     }
 
     private static let generalID = "\u{0}general"
@@ -26,8 +28,21 @@ final class SidebarWorkspacesController: UIViewController {
     private var current: ProjectSummary?
     private var chats: [ChatSummary] = []
 
-    /// The way to make another workspace: at the top right of this page,
-    /// under the tabs, as Luros has it.
+    @objc private dynamic lazy var refreshButton: UIButton = {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = String(localized: "Refresh")
+        configuration.titleLineBreakMode = .byTruncatingTail
+        configuration.image = UIImage(systemName: "arrow.clockwise")
+        configuration.imagePadding = 6
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
+        let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = UIFont.preferredFont(forTextStyle: .subheadline)
+        button.accessibilityLabel = String(localized: "Refresh Workspaces")
+        button.addAction(UIAction { [weak self] _ in self?.onRefresh?() }, for: .touchUpInside)
+        return button
+    }()
+
     private lazy var newButton: UIButton = {
         var configuration = UIButton.Configuration.plain()
         configuration.title = String(localized: "New Project")
@@ -38,7 +53,7 @@ final class SidebarWorkspacesController: UIViewController {
         let button = UIButton(configuration: configuration)
         button.titleLabel?.font = UIFont.preferredFont(forTextStyle: .subheadline)
         button.setContentHuggingPriority(.required, for: .horizontal)
-        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
         button.addAction(UIAction { [weak self] _ in self?.onCreate?() }, for: .touchUpInside)
         return button
     }()
@@ -58,12 +73,19 @@ final class SidebarWorkspacesController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        view.addSubview(refreshButton)
         view.addSubview(newButton)
         view.addSubview(tableView)
+        refreshButton.snp.makeConstraints { make in
+            make.top.equalToSuperview()
+            make.leading.equalToSuperview().offset(16)
+            make.trailing.lessThanOrEqualTo(newButton.snp.leading).offset(-4)
+            make.width.greaterThanOrEqualTo(44)
+            make.height.greaterThanOrEqualTo(44)
+        }
         newButton.snp.makeConstraints { make in
-            make.top.equalToSuperview().offset(4)
+            make.top.bottom.equalTo(refreshButton)
             make.trailing.equalToSuperview().offset(-16)
-            make.height.equalTo(28)
         }
         tableView.delegate = self
         tableView.snp.makeConstraints { make in
@@ -71,6 +93,11 @@ final class SidebarWorkspacesController: UIViewController {
             make.leading.trailing.bottom.equalToSuperview()
         }
         applySnapshot()
+    }
+
+    @objc dynamic func setRefreshing(_ refreshing: Bool) {
+        refreshButton.isEnabled = !refreshing
+        refreshButton.configuration?.showsActivityIndicator = refreshing
     }
 
     /// The three things the page draws, as the sidebar works them out.
@@ -111,6 +138,7 @@ final class SidebarWorkspacesController: UIViewController {
                 title: project.displayTitle,
                 subtitle: "projects/\(project.name)",
                 running: chats.count { $0.projectName == project.name && $0.isWorking },
+                project: project,
             )
         }
     }
@@ -138,7 +166,7 @@ final class SidebarWorkspacesController: UIViewController {
         if row.id == Self.generalID {
             content.image = UIImage(systemName: "bubble.left.and.bubble.right")
             content.imageProperties.tintColor = .secondaryLabel
-        } else if let project = projects.first(where: { $0.name == row.id }) {
+        } else if let project = row.project {
             content.image = ProjectIcon.image(for: project)
         }
         cell.contentConfiguration = content

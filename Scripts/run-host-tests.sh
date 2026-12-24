@@ -58,6 +58,8 @@ app-harness)
         Apelin/Interface/Onboarding/WelcomeEnvironmentRecommendation.swift
         Apelin/Interface/Projects/ProjectCreationDraft.swift
         Apelin/Interface/Projects/ProjectBuildMethod.swift
+        Apelin/Interface/Projects/ProjectCatalogMonitor.swift
+        Apelin/Interface/Projects/ProjectSummaryCache.swift
         Apelin/Interface/Settings/Skills/GitHub/GitHubSkillLink.swift
         Apelin/Interface/Settings/Skills/GitHub/GitHubSkillCandidate.swift
         Apelin/Interface/Settings/Skills/GitHub/GitHubSkillScanner.swift
