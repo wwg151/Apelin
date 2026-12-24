@@ -117,6 +117,14 @@ class ComposerView: ComposerSectionView {
     }
 
     func setContext(_ usage: ChatContextUsage?, compactable: Bool, compacting: Bool) {
+        modelBar.setContextUsage(usage)
+        if usage == nil, !compacting {
+            wasCompacting = false
+            revealedForCompaction = false
+            contextPanel.setExpanded(false)
+            modelBar.setContextExpanded(false)
+            return
+        }
         contextPanel.set(
             usedTokens: usage?.tokens ?? 0,
             limitTokens: usage?.window ?? 0,

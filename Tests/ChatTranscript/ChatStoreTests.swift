@@ -164,6 +164,12 @@ func checkReopenAndReplay() throws {
     sameTask.reopen(as: reopened.task!)
     check(unknownHistory.take([prompt(1, "Build it", id: sent.id)]).count == 1 && firstTask.take([event(1, "error", ["message": .string("Sign in first")])]).count == 1 && sameTask.events == reopened.events && sameTask.cursor == EventSeq(12))
 
+    let usageReplay = [event(1, "contextUsage", ["tokens": .number(75), "window": .number(100)]), event(2, "finished")]
+    check(transcript([]).contextUsage == nil)
+    check(transcript(usageReplay).contextUsage?.fraction == 0.75)
+    check(transcript(usageReplay + [event(3, "contextUsage", ["tokens": .number(0), "window": .number(0)])]).contextUsage?.tokens == 75)
+    check(transcript(usageReplay + [event(3, "contextUsage", ["tokens": .number(12), "window": .number(100)])]).contextUsage?.tokens == 12)
+
     let compactionReplay = history + [event(13, "compactionStarted"), event(14, "compactionFinished", ["outcome": .string("compacted")])]
     var compacted = makeRecord("Long", events: compactionReplay, task: agentTask())
     compacted.reopen(as: agentTask())

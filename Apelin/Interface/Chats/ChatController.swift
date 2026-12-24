@@ -395,7 +395,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         titleView.setTitle(summary.displayTitle, animated: view.window != nil)
         let transcript = runtime.transcript(chat.id)
-        composer.modelBar.setContextUsage(transcript.contextUsage, compactable: runtime.canCompact(chat.id))
         composer.setContext(
             transcript.contextUsage,
             compactable: runtime.canCompact(chat.id),

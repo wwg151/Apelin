@@ -14,7 +14,7 @@ final class ComposerUsageButton: UIControl {
     private let label = UILabel()
     private(set) var usage: ChatContextUsage?
 
-    /// The panel under the row is open: the arc thickens and a chevron takes
+    /// The panel under the row is open: a chevron takes
     /// the figure's place, so the ring itself answers whether a tap will fold
     /// what it shows.
     private var isExpanded = false
@@ -22,16 +22,6 @@ final class ComposerUsageButton: UIControl {
 
     /// Asked for when it is tapped, whatever the ring shows.
     var tapAction: () -> Void = {}
-
-    /// Whether the chat can compact right now, which the panel's button reads.
-    /// It has nothing to do with opening the panel: the ring is the way in to
-    /// what the context holds, and a running chat has just as much to say.
-    @objc dynamic var isAvailable = true {
-        didSet {
-            guard isAvailable != oldValue else { return }
-            accessibilityTraits = isAvailable ? .button : [.button, .notEnabled]
-        }
-    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -62,6 +52,7 @@ final class ComposerUsageButton: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = String(localized: "Context")
+        accessibilityHint = String(localized: "Opens the context details.")
         isHidden = true
     }
 
@@ -144,7 +135,7 @@ final class ComposerUsageButton: UIControl {
     }
 
     private func updateAlpha() {
-        alpha = isHighlighted ? 0.4 : (isAvailable ? 1 : 0.5)
+        alpha = isHighlighted ? 0.4 : 1
     }
 
     /// VoiceOver's double tap arrives here through the button trait, and

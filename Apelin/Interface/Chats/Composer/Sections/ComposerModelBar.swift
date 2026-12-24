@@ -95,7 +95,6 @@ final class ComposerModelBar: ComposerSectionView {
         sendButton.fillColor = ComposerPalette.inert
         sendButton.iconView.tintColor = .secondaryLabel
         effortButton.iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
-        usageButton.isHidden = false
 
         setControl(effortButton, visible: false)
         setControl(tierButton, visible: false)
@@ -173,8 +172,7 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    func setContextUsage(_ usage: ChatContextUsage?, compactable: Bool) {
-        usageButton.isAvailable = compactable
+    func setContextUsage(_ usage: ChatContextUsage?) {
         guard usageButton.usage != usage else { return }
         updateControls { [self] in
             usageButton.set(usage)
@@ -286,13 +284,14 @@ final class ComposerModelBar: ComposerSectionView {
         workflowButton.frame = directionalFrame(CGRect(x: end - width, y: (bounds.height - 32) / 2, width: width, height: 32))
         let maxRight = end - width - spacing
 
-        // A control that does not fit before the right pair is drawn hidden
-        // rather than overlapping it or leaving an invisible accessibility stop.
-        // Once one does not fit, nothing after it is placed ahead of it.
-        var roomExhausted = false
+        // Reserve the ring before fitting optional controls, but keep its reading order.
+        let ringSize = ComposerUsageButton.size
+        let showsUsage = !usageButton.isHidden
+        let beforeRing = maxRight - (showsUsage ? ringSize + spacing : 0)
+        var limit = beforeRing
+        var x: CGFloat = 0
         func place(_ control: UIView, desired: Bool, width: CGFloat, height: CGFloat, inset: CGFloat, y: CGFloat) {
-            guard desired, !roomExhausted, x + width <= maxRight else {
-                if desired { roomExhausted = true }
+            guard desired, x + width <= limit else {
                 control.frame = .zero
                 control.alpha = 0
                 control.isUserInteractionEnabled = false
@@ -310,9 +309,11 @@ final class ComposerModelBar: ComposerSectionView {
         // The left side reads in the order it is decided in: what the run may
         // do, which model answers, how hard it thinks, how fast, how full the
         // context is and whether it compacts itself.
-        var x: CGFloat = 0
         let pillSize = modePill.intrinsicContentSize
-        let pillWidth = min(pillSize.width, max(0, maxRight))
+        let iconSize: CGFloat = 32
+        let preferredIcons = iconSize + (efforts.isEmpty ? 0 : iconSize + spacing)
+        let pillBudget = beforeRing - ComposerMetrics.Spacing.sm
+        let pillWidth = min(pillSize.width, max(0, pillBudget), max(42, pillBudget - preferredIcons))
         modePill.frame = directionalFrame(CGRect(
             x: x,
             y: (bounds.height - pillSize.height) / 2,
@@ -321,14 +322,13 @@ final class ComposerModelBar: ComposerSectionView {
         ))
         x += pillWidth + ComposerMetrics.Spacing.sm
 
-        let iconSize: CGFloat = 32
         let markSize = ComposerMetrics.Send.iconSize + 6
         let iconY = (bounds.height - iconSize) / 2
         place(modelButton, desired: true, width: iconSize, height: iconSize, inset: (iconSize - markSize) / 2, y: iconY)
         place(effortButton, desired: !efforts.isEmpty, width: iconSize, height: iconSize, inset: 4, y: iconY)
         place(tierButton, desired: !tiers.isEmpty, width: iconSize, height: iconSize, inset: 6, y: iconY)
-        let ringSize = ComposerUsageButton.size
-        place(usageButton, desired: true, width: ringSize, height: ringSize, inset: 0, y: (bounds.height - ringSize) / 2)
+        limit = maxRight
+        place(usageButton, desired: showsUsage, width: ringSize, height: ringSize, inset: 0, y: (bounds.height - ringSize) / 2)
         place(branchButton, desired: branchName != nil, width: iconSize, height: iconSize, inset: 4, y: iconY)
     }
 }
