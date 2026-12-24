@@ -24,13 +24,26 @@ enum ModelLimitsStore {
         return limits.isAutomatic ? nil : limits
     }
 
-    static func save(_ limits: AgentModelLimits?, for provider: AgentProvider, model: String, in defaults: UserDefaults = .standard) {
+    struct Options {
+        var efforts: [AgentReasoningEffort] = []
+        var tiers: [AgentServiceTier] = []
+    }
+
+    static func options(for provider: AgentProvider, model: String, in defaults: UserDefaults = .standard) -> Options {
+        let entry = defaults.dictionary(forKey: key(provider))?[model] as? [String: Any]
+        return Options(
+            efforts: (entry?["efforts"] as? [String] ?? []).compactMap(AgentReasoningEffort.init(rawValue:)),
+            tiers: (entry?["tiers"] as? [String] ?? []).compactMap(AgentServiceTier.init(rawValue:)),
+        )
+    }
+
+    static func save(_ limits: AgentModelLimits?, for provider: AgentProvider, model: String, options: Options = Options(), in defaults: UserDefaults = .standard) {
         if let unreadable = defaults.object(forKey: key(provider)), !(unreadable is [String: Any]) {
             defaults.set(unreadable, forKey: key(provider) + ".unreadable")
         }
         var entries = defaults.dictionary(forKey: key(provider)) ?? [:]
+        var entry: [String: Any] = [:]
         if let limits, !limits.isAutomatic {
-            var entry: [String: Any] = [:]
             if let contextWindow = limits.contextWindow {
                 entry[contextWindowKey] = contextWindow
             }
@@ -43,10 +56,10 @@ enum ModelLimitsStore {
             if let images = limits.images {
                 entry[imagesKey] = images
             }
-            entries[model] = entry
-        } else {
-            entries[model] = nil
         }
+        if !options.efforts.isEmpty { entry["efforts"] = options.efforts.map(\.rawValue) }
+        if !options.tiers.isEmpty { entry["tiers"] = options.tiers.map(\.rawValue) }
+        entries[model] = entry.isEmpty ? nil : entry
         defaults.set(entries.isEmpty ? nil : entries, forKey: key(provider))
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }

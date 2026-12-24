@@ -149,7 +149,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
         guard !saving else { return }
         let catalogSupportsReasoning = !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
         let page = ModelLimitsController(
-            provider: account.provider,
+            account: account,
             model: model,
             automatic: automaticLimits[model],
             catalogSupportsReasoning: catalogSupportsReasoning,

@@ -30,6 +30,8 @@ final class ModelParametersController: FormTableController {
         super.viewDidLoad()
         title = String(localized: "Model Parameters")
         navigationItem.largeTitleDisplayMode = .never
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 52
         updateRows()
     }
 
@@ -69,12 +71,9 @@ final class ModelParametersController: FormTableController {
         let rows: [FormRow] = models.map { model in
             let saved = ModelLimitsStore.limits(for: provider, model: model)
             let automatic = automaticLimits[model]
-            let detail = saved.map { Self.detail(for: $0) }
-                ?? (automatic?.contextWindow.map { String(localized: "\($0.formatted()) tokens") })
+            let window = saved?.contextWindow ?? automatic?.contextWindow
             return .value(
-                model, title: model, detail: detail, style: .value1,
-                systemImage: "cpu", image: (ModelBrand.brand(for: model)?.icon ?? provider.icon).map { .rendered($0, id: model) },
-                imageMaxSize: 29, reserveImageSize: true,
+                model, title: model, detail: window.map { String(localized: "\($0.formatted()) tokens") }, style: .value1,
                 detailColor: .secondaryLabel, textLines: 0, detailLines: 1,
                 accessory: .disclosureIndicator,
                 onSelect: { [weak self] in self?.open(model) },
@@ -88,27 +87,11 @@ final class ModelParametersController: FormTableController {
         )])
     }
 
-    private static func detail(for limits: AgentModelLimits) -> String {
-        if let window = limits.contextWindow {
-            return String(localized: "\(window.formatted()) tokens")
-        }
-        let hasTokenLimits = limits.maxOutputTokens != nil
-        switch (hasTokenLimits, limits.reasoning, limits.images) {
-        case (false, nil, nil): return String(localized: "Automatic")
-        case (true, nil, nil): return String(localized: "Custom token limits")
-        case (false, true, nil): return String(localized: "Thinking levels on")
-        case (false, false, nil): return String(localized: "Thinking levels off")
-        case (false, nil, true): return String(localized: "Image input on")
-        case (false, nil, false): return String(localized: "Image input off")
-        default: return String(localized: "Custom model settings")
-        }
-    }
-
     private func open(_ model: String) {
         let catalogSupportsReasoning = !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
             || !(liveEfforts[model] ?? []).isEmpty
         let page = ModelLimitsController(
-            provider: account.provider,
+            account: account,
             model: model,
             automatic: automaticLimits[model],
             catalogSupportsReasoning: catalogSupportsReasoning,

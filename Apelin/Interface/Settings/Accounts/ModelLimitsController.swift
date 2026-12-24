@@ -1,32 +1,35 @@
 import ApelinProtocol
 import UIKit
 
-/// Per-model context window, max output, thinking level, and image overrides (#68, #91, #121).
 final class ModelLimitsController: FormTableController {
     @objc dynamic var onSave: (() -> Void)?
-
     private let provider: AgentProvider
     private let model: String
     private let automatic: AgentModelLimits?
     private let catalogSupportsReasoning: Bool
-    @objc private dynamic var reasoningEnabled: Bool
+    private let efforts: [AgentReasoningEffort]
+    private let tiers: [AgentServiceTier]
+    private var options: ModelLimitsStore.Options
+    private var reasoningEnabled: Bool
     private var images: Bool?
-    private lazy var windowField = makeNumberField(title: String(localized: "Context Window"), value: savedLimits?.contextWindow, automatic: automatic?.contextWindow)
-    private lazy var outputField = makeNumberField(title: String(localized: "Maximum Output"), value: savedLimits?.maxOutputTokens, automatic: automatic?.maxOutputTokens)
-    private lazy var windowCell = UITableViewCell.formField(windowField, systemImage: "rectangle.on.rectangle")
-    private lazy var outputCell = UITableViewCell.formField(outputField, systemImage: "text.alignleft")
-    private var savedLimits: AgentModelLimits? {
-        ModelLimitsStore.limits(for: provider, model: model)
-    }
+    private let windowField = UITextField()
+    private let outputField = UITextField()
+    private let glyph = "slider.horizontal.3"
 
-    init(provider: AgentProvider, model: String, automatic: AgentModelLimits?, catalogSupportsReasoning: Bool) {
-        self.provider = provider
+    init(account: AgentAccount, model: String, automatic: AgentModelLimits?, catalogSupportsReasoning: Bool) {
+        provider = account.provider
         self.model = model
         self.automatic = automatic
         self.catalogSupportsReasoning = catalogSupportsReasoning
-        reasoningEnabled = ModelLimitsStore.limits(for: provider, model: model)?.reasoning ?? catalogSupportsReasoning
-        images = ModelLimitsStore.limits(for: provider, model: model)?.images
+        efforts = ComposerModelSelection.catalogEfforts(for: model, in: account)
+        tiers = account.serviceTiers?[model] ?? []
+        options = ModelLimitsStore.options(for: account.provider, model: model)
+        let saved = ModelLimitsStore.limits(for: account.provider, model: model)
+        reasoningEnabled = saved?.reasoning ?? catalogSupportsReasoning
+        images = saved?.images
         super.init()
+        windowField.text = saved?.contextWindow.map(String.init)
+        outputField.text = saved?.maxOutputTokens.map(String.init)
     }
 
     override func viewDidLoad() {
@@ -37,70 +40,121 @@ final class ModelLimitsController: FormTableController {
         tableView.keyboardDismissMode = .interactive
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 52
-        windowField.addAction(UIAction { [weak self] _ in self?.updateOutputPlaceholder() }, for: .editingChanged)
-        updateOutputPlaceholder()
-        updateSections(animatingDifferences: false)
-    }
-
-    @objc private dynamic func updateSections(animatingDifferences: Bool = true) {
-        let share = AgentContextBudget.automaticCompaction.formatted(.percent)
-        var sections = [
-            FormSection(
-                "window", header: String(localized: "Context Window"),
-                footer: String(localized: "The total tokens a model can process at once. Apelin compacts the chat when the context reaches \(share) of this window."),
-                rows: [.view("window", cell: windowCell) { [weak self] in self?.windowField.becomeFirstResponder() }],
-            ),
-            FormSection(
-                "output", header: String(localized: "Maximum Output"),
-                footer: String(localized: "The maximum tokens one reply can use, including the model’s thinking. Leave a field empty to use the automatic value. A custom value cannot exceed what the server allows."),
-                rows: [.view("output", cell: outputCell) { [weak self] in self?.outputField.becomeFirstResponder() }],
-            ),
-            FormSection(
-                "thinking",
-                footer: String(localized: "Shows the thinking level selector for this model in chat. Turn this on only for models that support reasoning effort."),
-                rows: [.toggle("thinking", title: String(localized: "Thinking Levels"), systemImage: "brain", isOn: reasoningEnabled) { [weak self] on in
-                    self?.reasoningEnabled = on
-                    self?.updateSections()
-                }],
-            ),
-        ]
-        // Trae's gate takes no images, so there is nothing to turn on.
-        if ![.trae, .traeIntl].contains(provider) {
-            sections.append(FormSection(
-                "images",
-                footer: String(localized: "Sends images to this model. When this is off, the model is told that an image was left out."),
-                rows: [.toggle("images", title: String(localized: "Image Input"), systemImage: "photo", isOn: images ?? automatic?.images ?? true) { [weak self] on in
-                    guard let self else { return }
-                    images = on == automatic?.images ? nil : on
-                    updateSections()
-                }],
-            ))
+        for field in [windowField, outputField] {
+            field.font = .monospacedDigitSystemFont(ofSize: UIFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+            field.adjustsFontForContentSizeCategory = true
+            field.keyboardType = .numberPad
+            field.textAlignment = .right
+            field.frame = CGRect(x: 0, y: 0, width: 120, height: 30)
+            field.addAction(UIAction { [weak self] _ in self?.refreshFigures() }, for: .editingChanged)
         }
-        if savedLimits != nil {
-            sections.append(FormSection("reset", rows: [
-                .action("reset", title: String(localized: "Reset to Automatic"), systemImage: "arrow.counterclockwise", destructive: true) { [weak self] in
-                    self?.resetToAutomatic()
-                },
-            ]))
-        }
-        apply(sections, animatingDifferences: animatingDifferences)
+        refreshFigures()
     }
 
-    private func makeNumberField(title: String, value: Int?, automatic: Int?) -> UITextField {
-        .formField(placeholder: Self.placeholder(automatic), accessibilityLabel: title, text: value.map(String.init), keyboard: .numberPad)
+    private var followsCatalog: Bool {
+        [windowField, outputField].allSatisfy { ($0.text ?? "").isEmpty }
     }
 
-    private static func placeholder(_ automatic: Int?) -> String {
-        automatic.map { String(localized: "Automatic (\($0.formatted()))") } ?? String(localized: "Automatic")
+    private var catalogLine: String {
+        guard let automatic else { return String(localized: "Not in Any Catalog") }
+        let figures = [automatic.contextWindow, automatic.maxOutputTokens].compactMap { $0 }.map { String(localized: "\($0.formatted()) tokens") }
+        let name = "\(provider.displayName): \(model)"
+        return figures.isEmpty ? name : name + "\n" + figures.joined(separator: " / ")
     }
 
-    @objc private dynamic func updateOutputPlaceholder() {
+    private func refreshFigures() {
         let typed: Int? = if case let .success(window) = Self.number(in: windowField) {
             window.flatMap { AgentModelLimits.contextWindowRange.contains($0) ? $0 : nil }
+        } else { nil }
+        windowField.placeholder = String(localized: "Model's Own")
+        let output = AgentModelLimits.automaticOutput(automatic?.maxOutputTokens, window: typed)
+        if let output, typed != nil {
+            outputField.placeholder = String(localized: "Automatic (\(output.formatted()))")
         } else {
-            nil
+            outputField.placeholder = String(localized: "Model's Own")
         }
-        outputField.placeholder = Self.placeholder(AgentModelLimits.automaticOutput(automatic?.maxOutputTokens, window: typed))
+        updateSections()
+    }
+
+    private func figureRow(_ id: String, title: String, field: UITextField) -> FormRow {
+        field.accessibilityLabel = title
+        return .value(id, title: title, style: .plain, systemImage: glyph, textLines: 0, accessoryView: { field }, onSelect: { field.becomeFirstResponder() })
+    }
+
+    private func updateSections() {
+        var catalog: [FormRow] = [
+            .value("entry", title: String(localized: "Catalog Entry"), detail: catalogLine, systemImage: "book",
+                   detailColor: automatic == nil ? .secondaryLabel : .label, textLines: 0, detailLines: 0),
+        ]
+        let hasFigures = automatic?.contextWindow != nil || automatic?.maxOutputTokens != nil
+        catalog.append(.value("follow", title: String(localized: "Apply Catalog Figures"), systemImage: glyph, textLines: 0,
+                              toggle: followsCatalog, onToggle: { [weak self] on in
+            guard let self else { return }
+            if on {
+                windowField.text = nil
+                outputField.text = nil
+            } else {
+                windowField.text = automatic?.contextWindow.map(String.init)
+                outputField.text = automatic?.maxOutputTokens.map(String.init)
+                windowField.becomeFirstResponder()
+                windowField.selectAll(nil)
+            }
+            refreshFigures()
+        }, enabled: hasFigures || !followsCatalog))
+        var capabilities: [FormRow] = []
+        if ![.trae, .traeIntl].contains(provider.kind) {
+            capabilities.append(.toggle("images", title: String(localized: "Takes Images"), systemImage: glyph, isOn: images ?? automatic?.images ?? true) { [weak self] on in
+                guard let self else { return }
+                images = on == automatic?.images ? nil : on
+                updateSections()
+            })
+        }
+        capabilities.append(.toggle("reasoning", title: String(localized: "Reasons Before Answering"), systemImage: glyph, isOn: reasoningEnabled) { [weak self] on in
+            self?.reasoningEnabled = on
+            self?.updateSections()
+        })
+        var routing = [choiceRow(tiers: false)]
+        if provider.kind == .githubCopilot || provider.kind == .openAICompatible {
+            routing.append(.value("wire", title: String(localized: "Wire Protocol"), detail: String(localized: "Account"), systemImage: glyph, detailColor: .secondaryLabel, detailLines: 0))
+        }
+        if provider.kind == .openAICodex { routing.append(choiceRow(tiers: true)) }
+        apply([
+            FormSection("catalog", footer: String(localized: "Use the catalog values or enter your own token limits."), rows: catalog),
+            FormSection("window", footer: String(localized: "Tokens a conversation may take before your agent compacts it. Leave it empty to use the catalog's figure, or the model's own."), rows: [
+                figureRow("window", title: String(localized: "Context Window"), field: windowField),
+            ]),
+            FormSection("output", footer: String(localized: "The most a reply may be. Leave it empty to use the catalog's figure, or the model's own."), rows: [
+                figureRow("output", title: String(localized: "Max Output Tokens"), field: outputField),
+            ]),
+            FormSection("model", footer: String(localized: "A switch here overrides the catalog. A model read as text only is sent no images: theirs are dropped before the message goes."), rows: capabilities),
+            FormSection("routing", footer: String(localized: "Leave these options on Automatic unless a newly released model is missing thinking levels, service tiers, or uses a different wire protocol."), rows: routing),
+        ], animatingDifferences: false)
+    }
+
+    private func choiceRow(tiers isTier: Bool) -> FormRow {
+        let title = isTier ? String(localized: "Service Tiers") : String(localized: "Reasoning Efforts")
+        let selected = isTier ? options.tiers.map(\.rawValue) : options.efforts.map(\.rawValue)
+        let known = (isTier ? tiers.map(\.rawValue) : efforts.map(\.rawValue)).joined(separator: ", ")
+        let fallback = known.isEmpty ? String(localized: "Automatic") : String(localized: "Automatic (\(known))")
+        return .value(isTier ? "tiers" : "efforts", title: title, detail: selected.isEmpty ? fallback : selected.joined(separator: ", "),
+                      systemImage: glyph, detailColor: .secondaryLabel, textLines: 0, detailLines: 0, accessory: .disclosureIndicator, onSelect: { [weak self] in
+            guard let self else { return }
+            let picker = ParameterOptionsController()
+            picker.title = title
+            picker.isTier = isTier
+            picker.selected = Set(selected)
+            picker.changed = { [weak self] picks in
+                guard let self else { return }
+                if isTier {
+                    options.tiers = AgentServiceTier.allCases.filter { picks.contains($0.rawValue) }
+                } else {
+                    options.efforts = AgentReasoningEffort.allCases.filter { picks.contains($0.rawValue) }
+                    if !picks.isEmpty { reasoningEnabled = true }
+                }
+                updateSections()
+            }
+            navigationController?.pushViewController(picker, animated: true)
+        })
     }
 
     private static func number(in field: UITextField) -> Result<Int?, Error> {
@@ -132,17 +186,10 @@ final class ModelLimitsController: FormTableController {
         }
         confirm(limits.warnings(automaticWindow: automaticWindow)[...]) { [weak self] in
             guard let self else { return }
-            ModelLimitsStore.save(limits, for: provider, model: model)
+            ModelLimitsStore.save(limits, for: provider, model: model, options: options)
             onSave?()
             navigationController?.popViewController(animated: true)
         }
-    }
-
-    @objc private dynamic func resetToAutomatic() {
-        view.endEditing(true)
-        ModelLimitsStore.save(nil, for: provider, model: model)
-        onSave?()
-        navigationController?.popViewController(animated: true)
     }
 
     private func confirm(_ warnings: ArraySlice<AgentModelLimits.Warning>, then save: @escaping () -> Void) {
@@ -172,5 +219,39 @@ final class ModelLimitsController: FormTableController {
         case .smallMaxOutput:
             "A maximum output under \(AgentModelLimits.smallMaxOutput.formatted()) tokens may cut off longer replies and the model’s thinking."
         }
+    }
+}
+
+private final class ParameterOptionsController: FormTableController {
+    var selected = Set<String>()
+    var isTier = false
+    var changed: ((Set<String>) -> Void)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        refresh()
+    }
+
+    private func refresh() {
+        let values = isTier ? AgentServiceTier.allCases.map(\.rawValue) : AgentReasoningEffort.allCases.map(\.rawValue)
+        let rows: [FormRow] = values.map { value in
+            .checkmark(value, title: isTier ? value.capitalized : value, selected: selected.contains(value)) { [weak self] in
+                guard let self else { return }
+                if !selected.insert(value).inserted { selected.remove(value) }
+                changed?(selected)
+                refresh()
+            }
+        }
+        apply([
+            FormSection("automatic", rows: [
+                .checkmark("automatic", title: String(localized: "Automatic"), selected: selected.isEmpty) { [weak self] in
+                    self?.selected.removeAll()
+                    self?.changed?([])
+                    self?.refresh()
+                },
+            ]),
+            FormSection("choices", rows: rows),
+        ])
     }
 }

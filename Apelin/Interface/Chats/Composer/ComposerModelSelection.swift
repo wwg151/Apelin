@@ -37,6 +37,8 @@ struct ComposerModelSelection: Codable, Equatable {
         if limits?.reasoning == false {
             return []
         }
+        let custom = ModelLimitsStore.options(for: account.provider, model: model, in: defaults).efforts
+        if !custom.isEmpty { return custom }
         let catalog = catalogEfforts(for: model, in: account, in: defaults)
         if !catalog.isEmpty {
             return catalog
@@ -46,11 +48,12 @@ struct ComposerModelSelection: Codable, Equatable {
 
     static func selection(of model: String, in account: AgentAccount, in defaults: UserDefaults = .standard) -> Self {
         let limits = ModelLimitsStore.limits(for: account.provider, model: model, in: defaults)
+        let tiers = ModelLimitsStore.options(for: account.provider, model: model, in: defaults).tiers
         return Self(
             provider: account.provider,
             model: model,
             supportedEfforts: supportedEfforts(for: model, in: account, limits: limits, in: defaults),
-            supportedTiers: account.serviceTiers?[model] ?? [],
+            supportedTiers: tiers.isEmpty ? (account.serviceTiers?[model] ?? []) : tiers,
         )
     }
 
