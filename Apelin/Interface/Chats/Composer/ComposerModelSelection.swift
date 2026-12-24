@@ -24,7 +24,9 @@ struct ComposerModelSelection: Codable, Equatable {
         ModelLimitsStore.limits(for: provider, model: model)
     }
 
-    static let customReasoningEfforts: [AgentReasoningEffort] = [.off, .low, .medium, .high]
+    /// Levels offered when a model is set to reason but its catalog lists none:
+    /// every level except Minimal, which many servers refuse.
+    static let customReasoningEfforts: [AgentReasoningEffort] = [.off, .low, .medium, .high, .xhigh, .max]
 
     /// The levels the provider lists for `model`, empty when it lists none to choose. Minimal is left out: kwwk
     /// lists it for every model whose provider says nothing of it, and many servers refuse it.

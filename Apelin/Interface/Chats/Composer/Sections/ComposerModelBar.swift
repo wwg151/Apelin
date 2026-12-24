@@ -20,11 +20,17 @@ final class ComposerModelBar: ComposerSectionView {
             .withRenderingMode(.alwaysOriginal)
     }
 
+    /// The mark beside the workflow icon: one character so the row keeps its
+    /// room, while VoiceOver reads the full mode name.
+    private var workflowTitle = ""
+
     func setWorkflowMode(_ collaborative: Bool) {
-        let title = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
+        let title = collaborative ? String(localized: "Multi") : String(localized: "Single")
+        let spoken = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
+        workflowTitle = title
         workflowButton.setImage(Self.workflowIcon(collaborative), for: .normal)
         workflowButton.setTitle(title, for: .normal)
-        workflowButton.accessibilityLabel = title
+        workflowButton.accessibilityLabel = spoken
         workflowButton.tintColor = collaborative ? .tintColor : .secondaryLabel
         workflowButton.setTitleColor(workflowButton.tintColor, for: .normal)
         workflowButton.backgroundColor = collaborative ? UIColor.tintColor.withAlphaComponent(0.12) : .clear
@@ -62,8 +68,6 @@ final class ComposerModelBar: ComposerSectionView {
     private var efforts: [AgentReasoningEffort] = []
     private var tiers: [AgentServiceTier] = []
     private var branchName: String?
-    private var usage: ChatContextUsage?
-    private var compacting = false
 
     override func initializeViews() {
         super.initializeViews()
@@ -169,19 +173,18 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    func setContextUsage(_ usage: ChatContextUsage?, compacting: Bool) {
-        let changed = self.usage != usage || self.compacting != compacting
-        self.usage = usage
-        self.compacting = compacting
-        guard changed else { return }
+    func setContextUsage(_ usage: ChatContextUsage?, compactable: Bool) {
+        usageButton.isAvailable = compactable
+        guard usageButton.usage != usage else { return }
         updateControls { [self] in
-            usageButton.set(usage: usage, compacting: compacting)
+            usageButton.set(usage)
         }
     }
 
-    /// Automatic compaction was switched on or off, or its threshold changed.
-    @objc dynamic func refreshUsage() {
-        usageButton.set(usage: usage, compacting: compacting)
+    /// The panel under the row is open: the ring says so, and says a tap folds
+    /// it again.
+    @objc dynamic func setContextExpanded(_ expanded: Bool) {
+        usageButton.setExpanded(expanded)
     }
 
     @objc dynamic func setOutputCancellation(_ cancel: (() -> Void)?) {
@@ -275,17 +278,11 @@ final class ComposerModelBar: ComposerSectionView {
         let addFrame = CGRect(x: sendFrame.minX - spacing - addSize, y: sendFrame.minY, width: addSize, height: addSize)
         addButton.frame = directionalFrame(addFrame)
         addButton.iconInset = (addSize - ComposerMetrics.Send.iconSize) / 2
-        // Reserve the mode switch before laying out optional controls.
+        // Reserve the workflow button before laying out optional controls.
         let end = addFrame.minX - spacing
-        let slots = 1 + (efforts.isEmpty ? 0 : 1) + (tiers.isEmpty ? 0 : 1) + (branchName == nil ? 0 : 1)
-        let occupied = modePill.intrinsicContentSize.width + ComposerMetrics.Spacing.sm
-            + CGFloat(slots) * (32 + spacing) + ComposerUsageButton.size + spacing
-        let title = workflowButton.accessibilityLabel ?? ""
+        let title = workflowTitle
         let expanded = ceil((title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium)]).width) + 38
-        let fits = end >= occupied + expanded
-        let width: CGFloat = fits ? expanded : 32
-        let shownTitle: String? = fits ? title : nil
-        if workflowButton.currentTitle != shownTitle { workflowButton.setTitle(shownTitle, for: .normal) }
+        let width = expanded
         workflowButton.frame = directionalFrame(CGRect(x: end - width, y: (bounds.height - 32) / 2, width: width, height: 32))
         let maxRight = end - width - spacing
 

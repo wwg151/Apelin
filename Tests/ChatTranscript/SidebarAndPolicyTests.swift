@@ -306,11 +306,11 @@ func checkAppPolicies() throws {
         provider: .openAI, method: .apiKey, signedIn: true, models: ["gpt-5.4", "o-custom"], usesAPIKey: true,
         reasoningEfforts: ["gpt-5.4": [.off, .low, .medium, .high, .xhigh]],
     )
-    check(ComposerModelSelection.selection(of: "my-reasoner", in: compatAccount, in: limitsDefaults).supportedEfforts == [.off, .low, .medium, .high])
+    check(ComposerModelSelection.selection(of: "my-reasoner", in: compatAccount, in: limitsDefaults).supportedEfforts == [.off, .low, .medium, .high, .xhigh, .max])
     check(ComposerModelSelection.selection(of: "plain-model", in: compatAccount, in: limitsDefaults).supportedEfforts == [])
     check(ComposerModelSelection.selection(of: "gpt-5.4", in: openAIAccount, in: limitsDefaults).supportedEfforts == [])
     check(ComposerModelSelection.supportedEfforts(for: "gpt-5.4", in: openAIAccount, limits: nil) == [.off, .low, .medium, .high, .xhigh])
-    check(ComposerModelSelection.supportedEfforts(for: "o-custom", in: openAIAccount, limits: AgentModelLimits(reasoning: true)) == [.off, .low, .medium, .high])
+    check(ComposerModelSelection.supportedEfforts(for: "o-custom", in: openAIAccount, limits: AgentModelLimits(reasoning: true)) == [.off, .low, .medium, .high, .xhigh, .max])
 
     // Models whose levels miss low, high and max still get a picker (#121).
     let levelsAccount = AgentAccount(

@@ -89,13 +89,14 @@ func checkToolCallDetail() {
     let written = ToolCallDetail(detail: args + "\n\nCreated Sources/main.c (68 bytes, +4 -0)", title: "Write Sources/main.c")
     check(!args.contains("\n") && written.sections.map(\.name) == ["reason", "path", "content", String(localized: "Result")])
     check(written.sections[2].value == source && written.sections[3].value == "Created Sources/main.c (68 bytes, +4 -0)")
+    check(!written.sections[0].isResult && written.sections[3].isResult && written.result == "Created Sources/main.c (68 bytes, +4 -0)")
     check(written.text == "reason\nWrite the program\n\npath\nSources/main.c\n\ncontent\n\(source)\n\n\(String(localized: "Result"))\nCreated Sources/main.c (68 bytes, +4 -0)")
     check(ToolCallDetail(detail: jsonString(["reason": .string("Build it"), "configuration": .string("debug")]), title: "Build it").sections.map(\.name) == ["configuration"])
     check(ToolCallDetail(detail: args, title: "Write").sections.count == 3)
     check(ToolCallDetail(detail: jsonString(["lines": .array([.number(1), .number(20)]), "recursive": .bool(true), "limit": .number(5), "filter": .object(["kind": .string("file")]), "missing": .null]), title: "List files").sections.map(\.value) == [#"{"kind":"file"}"#, "5", "[1,20]", "null", "true"])
     let notObject = "[\"make\",\"-j2\"]\n\nBuilt", garbled = "{\"path\": \"Sour\n\nUnable to read the arguments"
     check(ToolCallDetail(detail: notObject, title: "Run").sections == [.init(name: nil, value: notObject)] && ToolCallDetail(detail: garbled, title: "Read").text == garbled)
-    check(ToolCallDetail(detail: "\n\nDone", title: "Respring").sections == [.init(name: String(localized: "Result"), value: "Done")])
+    check(ToolCallDetail(detail: "\n\nDone", title: "Respring").sections == [.init(name: String(localized: "Result"), value: "Done", isResult: true)])
     check(ToolCallDetail(detail: "", title: "Respring").sections.isEmpty && ToolCallDetail(detail: "{}\n\n", title: "Respring").sections.isEmpty)
     print("ok: tool call detail formatting")
 }

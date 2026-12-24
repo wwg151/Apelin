@@ -1,43 +1,68 @@
 import UIKit
 
-/// Automatic compaction in the composer's row: a ring with how full the
-/// context is, in the colour of the level, tapped to change automatic
-/// compaction or compact the conversation now.
+/// How full the conversation's context is, at the end of the composer's
+/// model row: a ring with the share inside it, tapped to open what the context
+/// holds. Hidden until the agent has recorded a figure.
+///
+/// Ported from Luros: the ring stays drawn with its progress once there is a
+/// figure, and an expanded panel turns the figure into a chevron that says a
+/// tap folds it again.
 final class ComposerUsageButton: UIControl {
-    static let size: CGFloat = 26
+    static let size: CGFloat = 24
 
     private let ring = ProgressRing()
-    private let glyph = UIImageView()
     private let label = UILabel()
-    private var fraction: Double = 0
-    private var hasUsage = false
-    private var isCompacting = false
+    private(set) var usage: ChatContextUsage?
 
+    /// The panel under the row is open: the arc thickens and a chevron takes
+    /// the figure's place, so the ring itself answers whether a tap will fold
+    /// what it shows.
+    private var isExpanded = false
+    private let chevron = UIImageView()
+
+    /// Asked for when it is tapped, whatever the ring shows.
     var tapAction: () -> Void = {}
+
+    /// Whether the chat can compact right now, which the panel's button reads.
+    /// It has nothing to do with opening the panel: the ring is the way in to
+    /// what the context holds, and a running chat has just as much to say.
+    @objc dynamic var isAvailable = true {
+        didSet {
+            guard isAvailable != oldValue else { return }
+            accessibilityTraits = isAvailable ? .button : [.button, .notEnabled]
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        isAccessibilityElement = true
-        accessibilityTraits = .button
-        accessibilityLabel = String(localized: "Automatic Compaction")
 
         ring.isUserInteractionEnabled = false
         addSubview(ring)
 
-        label.font = .monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+        label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         label.textAlignment = .center
         label.adjustsFontSizeToFitWidth = true
         label.minimumScaleFactor = 0.6
         label.isUserInteractionEnabled = false
         addSubview(label)
 
-        glyph.contentMode = .scaleAspectFit
-        glyph.isUserInteractionEnabled = false
-        addSubview(glyph)
+        chevron.image = UIImage(systemName: "chevron.up")?
+            .withRenderingMode(.alwaysTemplate)
+        chevron.contentMode = .scaleAspectFit
+        chevron.isHidden = true
+        chevron.isUserInteractionEnabled = false
+        addSubview(chevron)
 
         addTarget(self, action: #selector(tapped), for: .primaryActionTriggered)
+        // `primaryActionTriggered` reaches a plain `UIControl` only when the
+        // system decides it is a button, and on the versions this app ships to
+        // it does not: the touch itself is the event that always arrives.
         addTarget(self, action: #selector(tapped), for: .touchUpInside)
-        refresh()
+
+        isAccessibilityElement = true
+        accessibilityTraits = .button
+        accessibilityLabel = String(localized: "Context")
+        isHidden = true
     }
 
     @available(*, unavailable)
@@ -53,68 +78,79 @@ final class ComposerUsageButton: UIControl {
         super.layoutSubviews()
         ring.frame = bounds
         label.frame = bounds.insetBy(dx: 3, dy: 3)
-        let side = bounds.width * 0.58
-        glyph.frame = CGRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+        let chevronSize = bounds.width * 0.5
+        chevron.frame = CGRect(
+            x: (bounds.width - chevronSize) / 2,
+            y: (bounds.height - chevronSize) / 2,
+            width: chevronSize,
+            height: chevronSize,
+        )
     }
 
-    func set(usage: ChatContextUsage?, compacting: Bool) {
-        hasUsage = usage != nil
-        fraction = usage?.fraction ?? 0
-        isCompacting = compacting
-        refresh()
+    /// The panel under the row opens or folds: what the ring shows follows.
+    @objc dynamic func setExpanded(_ expanded: Bool) {
+        guard isExpanded != expanded else { return }
+        isExpanded = expanded
+        chevron.isHidden = !expanded
+        chevron.image = UIImage(systemName: expanded ? "chevron.down" : "chevron.up")?
+            .withRenderingMode(.alwaysTemplate)
+        label.isHidden = expanded
+        chevron.tintColor = tintColor
+        accessibilityValue = expanded
+            ? String(localized: "Expanded")
+            : usage?.spoken
+        accessibilityHint = expanded
+            ? String(localized: "Folds the context details.")
+            : String(localized: "Opens the context details.")
     }
 
-    private func refresh() {
-        let on = Preferences.automaticCompression
-        let threshold = Preferences.percentText(Preferences.compressionThreshold)
-        var parts: [String] = [on ? String(localized: "On") : String(localized: "Off")]
-        if on { parts.append(threshold) }
-        if hasUsage { parts.append("\(Int((fraction * 100).rounded()))%") }
-        if isCompacting { parts.append(String(localized: "Compressing context")) }
-        accessibilityValue = parts.joined(separator: ", ")
-
-        let level = ComposerPalette.contextLevel(fraction)
-        tintColor = hasUsage ? level : (on ? .tintColor : .secondaryLabel)
-        if isCompacting {
-            ring.set(.working(fraction), animated: true)
-            ring.isHidden = false
-            label.isHidden = true
-            glyph.isHidden = true
-            ring.tintColor = tintColor
-            return
-        }
-        ring.isHidden = hasUsage
-        if hasUsage {
-            ring.tintColor = tintColor
-            ring.set(.progress(fraction), animated: true)
-            label.text = "\(Int((fraction * 100).rounded()))%"
-            label.textColor = tintColor
-            label.isHidden = false
-            glyph.isHidden = true
-        } else {
-            label.isHidden = true
-            glyph.isHidden = false
-            glyph.image = UIImage(
-                systemName: on ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-            )?.withRenderingMode(.alwaysTemplate)
-            glyph.tintColor = tintColor
+    /// The tint the arc and the figure share: quiet until the room runs
+    /// short, then the colour of a warning.
+    private var levelColor: UIColor {
+        switch usage?.fraction ?? 0 {
+        case 0.9...: .systemRed
+        case 0.75...: .systemOrange
+        default: .secondaryLabel
         }
     }
 
-    private var isTrackingTap = false
+    func set(_ usage: ChatContextUsage?) {
+        let hadFigure = self.usage != nil
+        self.usage = usage
+        isHidden = usage == nil
+        guard let usage else { return }
+        tintColor = levelColor
+        label.textColor = levelColor
+        chevron.tintColor = levelColor
+        label.text = usage.percentText
+        accessibilityValue = isExpanded ? String(localized: "Expanded") : usage.spoken
+        ring.set(.progress(usage.fraction), animated: hadFigure)
+    }
 
-    @objc private func tapped() {
+    @objc private dynamic func tapped() {
+        guard !isHidden else { return }
+        // Two events are registered, and a tap can deliver both: take the
+        // first only, or the panel would open and shut in one touch.
         guard !isTrackingTap else { return }
         isTrackingTap = true
         DispatchQueue.main.async { [weak self] in self?.isTrackingTap = false }
         tapAction()
     }
 
+    private var isTrackingTap = false
+
     override var isHighlighted: Bool {
-        didSet { alpha = isHighlighted ? 0.4 : 1 }
+        didSet { updateAlpha() }
     }
 
+    private func updateAlpha() {
+        alpha = isHighlighted ? 0.4 : (isAvailable ? 1 : 0.5)
+    }
+
+    /// VoiceOver's double tap arrives here through the button trait, and
+    /// `primaryActionTriggered` is not sent for it.
     override func accessibilityActivate() -> Bool {
+        guard !isHidden else { return false }
         tapAction()
         return true
     }

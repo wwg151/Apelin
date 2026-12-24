@@ -501,4 +501,14 @@ struct ChatContextUsage: Equatable {
         guard window > 0 else { return 0 }
         return min(1, max(0, Double(tokens) / Double(window)))
     }
+
+    /// The figure the ring writes, in the user's locale: "12%".
+    var percentText: String {
+        fraction.formatted(.percent.precision(.fractionLength(0)))
+    }
+
+    /// What VoiceOver reads for the ring: the share and the room.
+    var spoken: String {
+        String(localized: "\(percentText) of \(window.formatted()) tokens used")
+    }
 }

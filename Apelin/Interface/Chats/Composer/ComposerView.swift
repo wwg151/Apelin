@@ -112,6 +112,7 @@ class ComposerView: ComposerSectionView {
         revealedForCompaction = false
         contextPanel.setWidth(max(0, bounds.width - spacing * 2))
         contextPanel.setExpanded(!contextPanel.isExpanded)
+        modelBar.setContextExpanded(contextPanel.isExpanded)
         setNeedsLayout()
     }
 
@@ -128,9 +129,11 @@ class ComposerView: ComposerSectionView {
             revealedForCompaction = true
             contextPanel.setWidth(max(0, bounds.width - spacing * 2))
             contextPanel.setExpanded(true)
+            modelBar.setContextExpanded(contextPanel.isExpanded)
         } else if !compacting, revealedForCompaction {
             revealedForCompaction = false
             contextPanel.setExpanded(false)
+            modelBar.setContextExpanded(contextPanel.isExpanded)
         }
         setNeedsLayout()
     }
@@ -229,6 +232,7 @@ class ComposerView: ComposerSectionView {
             inputEditor.endEditing(true)
             controlPanel.close()
             contextPanel.setExpanded(false)
+            modelBar.setContextExpanded(contextPanel.isExpanded)
         }
         approvalSection.show(message)
         todoPanel.holdFolded(message != nil)
