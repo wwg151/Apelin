@@ -869,44 +869,107 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 UserDefaults.standard.removeObject(forKey: projectKey)
             })
         }
-        guard active.enabled else { return items }
-        let stages = active.stages.compactMap { $0 }
-        guard stages.count == 3 else { return items }
-        let valid = stages.allSatisfy { stage in choices.contains { $0.provider == stage.provider && $0.model == stage.model } }
-        let actions: [(WorkflowAction, String, Bool)] = [
-            (.start, String(localized: "Start Workflow"), true), (.approve, String(localized: "Approve Design"), false),
-            (.revise, String(localized: "Revise Design"), true), (.repair, String(localized: "Fix Selected Issues"), true),
-            (.accept, String(localized: "Accept and Finish"), false), (.retry, String(localized: "Retry"), false),
-            (.cancel, String(localized: "Cancel Workflow"), false),
-        ]
-        let summary = labels.indices.map { labels[$0] + ": " + describe(stages[$0]) }.joined(separator: "\n")
-        let warning = String(localized: "Send chat and project context to these providers?")
-        for (action, title, needsText) in actions {
-            let request = WorkflowRequest(action: action, design: stages[0], implementation: stages[1], review: stages[2])
-            items.append(UIAction(title: title, attributes: valid || action == .cancel ? [] : .disabled) { [weak self] _ in
+        let status = runtime.workflowStatus(id)
+        let configured = active.stages.compactMap { $0 }
+        let valid = configured.count == 3 && configured.allSatisfy { choices.contains($0) }
+        let frozen = status.map { [$0.choices.design, $0.choices.implementation, $0.choices.review] }
+        let placeholder = WorkflowModel(provider: .openAI, model: "")
+        let models = frozen ?? (valid ? configured : Array(repeating: placeholder, count: 3))
+        func summary(_ stages: [WorkflowModel]) -> String {
+            labels.indices.map { labels[$0] + ": " + describe(stages[$0]) }.joined(separator: "\n")
+        }
+        if let status {
+            let phases = ["design": labels[0], "implementation": labels[1], "review": labels[2],
+                          "approval": String(localized: "Waiting for Approval"), "decision": String(localized: "Awaiting Decision"),
+                          "ended": String(localized: "Ended")]
+            let phase = phases[status.phase] ?? status.phase
+            let details = ([summary(models)] + [status.checkpoint].compactMap { $0 } + status.issues).joined(separator: "\n\n")
+            items.insert(UIAction(title: String(localized: "Status"), subtitle: phase) { [weak self] _ in
                 guard let self, self.chat?.id == id else { return }
-                let draft = self.composer.draft
+                let alert = UIAlertController(title: phase, message: details, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: String(localized: "Close"), style: .default))
+                self.present(alert, animated: true)
+            }, at: 0)
+        }
+        let refresh = String(localized: "Refresh Workflow Status")
+        items.append(UIAction(title: refresh, image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in
+            guard let self, self.chat?.id == id else { return }
+            let request = WorkflowRequest(action: .status, design: models[0], implementation: models[1], review: models[2])
+            self.submitMessage(ComposerDraft(text: refresh), workflow: request) {}
+        })
+
+        let issues = status?.phase == "decision" ? status?.issues ?? [] : []
+        var selected = Set<Int>()
+        let replace = String(localized: "Replace Workflow Models")
+        func command(_ action: WorkflowAction, _ title: String, change: Bool = false) -> UIAction {
+            let stages = change || action == .start ? configured : models
+            var request = WorkflowRequest(action: action, design: stages[0], implementation: stages[1], review: stages[2])
+            request.revision = status?.revision
+            if change { request.changeModels = true }
+            var parts = [summary(stages)]
+            if action != .cancel && action != .accept {
+                parts.insert(String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges."), at: 0)
+                if change { parts.insert(replace, at: 0) }
+                if action != .start, let checkpoint = status?.checkpoint {
+                    parts.append(String(localized: "Continue from this partially modified version?") + "\n" + checkpoint)
+                }
+            }
+            let body = parts.joined(separator: "\n\n")
+            return UIAction(title: title, attributes: action == .cancel ? .destructive : []) { [weak self, request] _ in
+                guard let self, self.chat?.id == id else { return }
+                let picked = action == .repair ? selected.sorted().map { issues[$0] }.joined(separator: "\n") : ""
+                let useDraft = action == .start || action == .revise || (action == .repair && picked.isEmpty)
+                let draft = useDraft ? self.composer.draft : ComposerDraft(text: picked.isEmpty ? title : picked)
                 guard draft.attachments.isEmpty else {
                     self.presentNotice(title: "Remove Attachment", message: title)
                     return
                 }
                 let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !needsText || !text.isEmpty else {
+                guard !text.isEmpty else {
                     self.presentNotice(title: "Enter text in the chat first", message: title)
                     return
                 }
-                let body = action == .cancel ? summary : warning + "\n\n" + summary
-                let alert = UIAlertController(title: title, message: body + (needsText ? "\n\n" + text : ""), preferredStyle: .alert)
+                let message = body + (useDraft || !picked.isEmpty ? "\n\n" + text : "")
+                let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
-                alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
-                    guard let self, self.chat?.id == id, self.composer.draft.id == draft.id,
-                          self.composer.draft.text == draft.text, self.composer.draft.attachments.isEmpty else { return }
-                    self.submitMessage(needsText ? draft : ComposerDraft(text: title), workflow: request) {}
-                    if needsText { self.restoreDraft(for: id) }
+                alert.addAction(UIAlertAction(title: change ? replace : title, style: .default) { [weak self] _ in
+                    guard let self, self.chat?.id == id else { return }
+                    if useDraft {
+                        guard self.composer.draft.id == draft.id, self.composer.draft.text == draft.text,
+                              self.composer.draft.attachments.isEmpty else { return }
+                    }
+                    self.submitMessage(draft, workflow: request) {}
+                    if useDraft { self.restoreDraft(for: id) }
                 })
                 self.present(alert, animated: true)
-            })
+            }
         }
+        guard let status, status.phase != "ended" else {
+            if active.enabled && valid { items.append(command(.start, String(localized: "Start Workflow"))) }
+            return items
+        }
+        var operations: [(WorkflowAction, String)] = []
+        switch status.phase {
+        case "approval":
+            operations = [(.approve, String(localized: "Approve Design")), (.revise, String(localized: "Revise Design"))]
+        case "decision":
+            for index in issues.indices {
+                items.append(UIAction(title: issues[index], attributes: .keepsMenuPresented) { row in
+                    if !selected.insert(index).inserted { selected.remove(index) }
+                    row.state = selected.contains(index) ? .on : .off
+                })
+            }
+            operations = [(.repair, String(localized: "Fix Selected Issues"))]
+            items.append(command(.accept, String(localized: "Accept and Finish")))
+        case "design", "implementation", "review":
+            operations = [(.retry, String(localized: "Retry"))]
+        default: break
+        }
+        items += operations.map { command($0.0, $0.1) }
+        if valid, configured != models, !operations.isEmpty {
+            items.append(UIMenu(title: replace, children: operations.map { command($0.0, $0.1, change: true) }))
+        }
+        items.append(command(.cancel, String(localized: "Cancel Workflow")))
         return items
     }
 

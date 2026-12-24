@@ -495,6 +495,7 @@ actor AgentSession {
     /// Starts a run or queues a steering message if a run is already active; records the event before slower work.
     func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil, source: String? = nil, runMode: AgentRunMode? = nil) async throws {
         try requireOrdinaryChat()
+        try requireResolvedModel()
         sending += 1
         defer { sending -= 1 }
         if let runMode {
@@ -573,7 +574,24 @@ actor AgentSession {
         aborted = false
         defer { if runTask == nil { workflowBusy = false } }
         let old = try await log.readWorkflow()
-        if submitted.contains(id) || old?.decisions[id] != nil { return }
+        if submitted.contains(id) || old?.decisions[id] != nil { await publishWorkflow(old); return }
+        if request.action == .status {
+            var refreshed = old
+            if var saved = old {
+                if saved.phase == .implementation, let current = try? WorkflowSnapshot.capture(root: URL(fileURLWithPath: workspace.path)) {
+                    saved.checkpoint = current.version == saved.startingVersion ? nil : current.version
+                }
+                saved.revision = UUID()
+                try await log.saveWorkflow(saved)
+                refreshed = saved
+            }
+            submitted.insert(id)
+            await record(.userMessage(id: id, text: text, attachments: [], source: nil))
+            await publishWorkflow(refreshed)
+            await card("协作进度 / Workflow: \(refreshed?.phase.rawValue ?? "idle")")
+            await record(.finished(reason: .completed))
+            return
+        }
         let state = try WorkflowState.decide(old, request: request, text: text, id: id)
         if let defaults = prompt.modelDefaults { setModelDefaults(defaults) }
         await applyRunMode(prompt.runMode ?? .build, approvalMode: prompt.approvalMode)
@@ -592,7 +610,18 @@ actor AgentSession {
         workflowOpen = state.phase != .ended
         submitted.insert(id)
         await record(.userMessage(id: id, text: text, attachments: [], source: nil))
+        await publishWorkflow(state)
         runTask = Task { await self.runWorkflow(state, credentials: credentials) }
+    }
+
+    private func publishWorkflow(_ state: WorkflowState?) async {
+        guard let state, let revision = state.revision else {
+            await record(.workflowStatus("null")); return
+        }
+        let value = WorkflowStatus(phase: state.phase.rawValue, revision: revision, choices: state.choices, checkpoint: state.checkpoint, issues: state.phase == .decision ? Array(state.issues.prefix(100)) : [])
+        if let data = try? JSONEncoder().encode(value) {
+            await record(.workflowStatus(String(decoding: data, as: UTF8.self)))
+        }
     }
 
     private func card(_ text: String) async {
@@ -604,6 +633,8 @@ actor AgentSession {
         var state = initial
         let root = URL(fileURLWithPath: workspace.path)
         var end: FinishReason = .completed
+        var chunks: [String] = []
+        var startedImplementation = false
         do {
             while let choice = state.model {
                 guard !aborted else { throw CancellationError() }
@@ -613,14 +644,27 @@ actor AgentSession {
                     try await log.saveWorkflow(state)
                 }
                 if phase == .implementation {
-                    guard try WorkflowSnapshot.capture(root: root).version == state.startingVersion else {
-                        throw ApelinError(.badRequest, "Partial edits detected; cancel and restart after checking them / 检测到已有修改，请核对后取消并重新开始")
+                    guard try WorkflowSnapshot.capture(root: root).version == (state.checkpoint ?? state.startingVersion) else {
+                        throw ApelinError(.badRequest, "Source changed; inspect before continuing / 源码有变化，请核对再续做")
                     }
+                    startedImplementation = true
                 }
-                if phase == .review { await card(state.verification) }
+                var batch: String?
+                if phase == .review {
+                    if chunks.isEmpty {
+                        guard let baseline = state.baseline, let frozen = state.submitted else { throw ApelinError(.badRequest, "Missing snapshot / 缺少快照") }
+                        await card(state.verification)
+                        chunks = try frozen.reviewBatches(since: baseline)
+                    }
+                    let index = state.batches?.count ?? 0
+                    guard chunks.indices.contains(index) else { throw ApelinError(.badRequest, "Invalid review checkpoint / 审查断点无效") }
+                    let progress = "审查批次 / Batch \(index + 1)/\(chunks.count)"
+                    await card(progress)
+                    batch = progress + "\n" + chunks[index]
+                }
                 let label = phase == .design ? "A · 设计 / Design" : phase == .implementation ? "B · 实现 / Implementation" : "C · 模型审查 / Model review"
                 await card("**\(label)** · \(choice.provider.rawValue) / \(choice.model)")
-                let answer = try await workflowReply(state, choice: choice, credentials: credentials)
+                let answer = try await workflowReply(state, batch: batch, choice: choice, credentials: credentials)
                 guard !aborted else { throw CancellationError() }
                 switch phase {
                 case .design:
@@ -629,14 +673,17 @@ actor AgentSession {
                 case .implementation:
                     state.delivery = answer
                     state.submitted = try WorkflowSnapshot.capture(root: root)
-                    state.build = await runner.workflowBuildStatus()
+                    state.mergeEvidence(await runner.workflowBuildStatus())
+                    state.checkpoint = nil
                     state.phase = .review
                 case .review:
-                    state.report = answer
-                    state.phase = .decision
+                    state.appendReview(answer)
+                    if state.batches?.count == chunks.count { state.phase = .decision }
                 default: break
                 }
+                state.revision = UUID()
                 try await log.saveWorkflow(state)
+                await publishWorkflow(state)
             }
             switch state.phase {
             case .approval: await card("等待确认或修改设计 / Approve or revise design")
@@ -645,23 +692,35 @@ actor AgentSession {
             }
         } catch {
             end = aborted ? .aborted : .failed
+            if state.phase == .implementation, startedImplementation {
+                state.mergeEvidence(await runner.workflowBuildStatus())
+                if let current = try? WorkflowSnapshot.capture(root: root) {
+                    state.checkpoint = current.version == state.startingVersion ? nil : current.version
+                }
+                state.revision = UUID()
+                do { try await log.saveWorkflow(state) }
+                catch { await record(.error(message: "无法保存断点 / Could not save checkpoint")) }
+            }
             let detail = (error as? ApelinError)?.description ?? String(describing: type(of: error))
             await record(.error(message: "协作暂停 / Workflow paused: \(state.phase.rawValue) · \(detail). 重试、换模型或取消 / Retry, change model or cancel."))
         }
         await runner.turnEnded()
         await runner.setWorkflowStage(nil)
+        if end != .completed || state.phase == .ended {
+            await publishWorkflow(try? await log.readWorkflow())
+        }
         await record(.finished(reason: end))
         workflowBusy = false
         runTask = nil
     }
 
-    private func workflowReply(_ state: WorkflowState, choice: WorkflowModel, credentials: any CredentialSource) async throws -> String {
+    private func workflowReply(_ state: WorkflowState, batch: String?, choice: WorkflowModel, credentials: any CredentialSource) async throws -> String {
         let provider = try AgentWorker.provider(AgentOpenRequest(provider: choice.provider, model: choice.model))
         let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
         guard !choice.model.isEmpty, resolved.model.id == choice.model else {
             throw ApelinError(.badRequest, "Model unavailable or changed / 模型不可用或已变化")
         }
-        let input = try state.input()
+        let input = try state.input(batch: batch)
         await runner.setWorkflowStage(state.phase.rawValue)
         var tools = runner.agentTools()
         if state.phase == .review { tools = [] }
@@ -734,7 +793,14 @@ actor AgentSession {
 
     // MARK: - Compaction
 
+    private func requireResolvedModel() throws {
+        guard resolvedModel.api != "workflow-local" else {
+            throw ApelinError(.badRequest, "Select a chat model first / 请先选择对话模型")
+        }
+    }
+
     func compact() throws {
+        try requireResolvedModel()
         guard runTask == nil, compaction == nil, !workflowBusy else {
             throw ApelinError(.conflict, "Wait for the current reply to finish, then compact the chat.")
         }

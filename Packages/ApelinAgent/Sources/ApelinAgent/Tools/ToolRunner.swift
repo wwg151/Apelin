@@ -48,16 +48,29 @@ actor ToolRunner {
     private var planMode = false
     private var workflowStage: String?
     private var workflowEpoch: UInt64 = 0
-    private var workflowBuild: String?
+    private var workflowRecords: [String] = []
+    private var buildSources: [String: String] = [:]
+    private var packageSources: [String: (digest: String, version: String)] = [:]
 
     func setWorkflowStage(_ stage: String?) {
         workflowEpoch &+= 1
         workflowStage = stage
-        workflowBuild = nil
+        workflowRecords.removeAll()
+        buildSources.removeAll()
+        packageSources.removeAll()
     }
 
     func workflowBuildStatus() -> String? {
-        workflowBuild
+        workflowRecords.isEmpty ? nil : workflowRecords.joined(separator: "\n")
+    }
+
+    private static func evidenceField(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-._"))) ?? "unknown"
+    }
+
+    private func recordEvidence(_ line: String, source: String?, epoch: UInt64) {
+        guard workflowStage == "implementation", workflowEpoch == epoch else { return }
+        workflowRecords.append("\(line) source=\(source ?? "unbound")")
     }
 
     private func checkWorkflow(_ tool: InvocationFacts.Tool, arguments: JSONValue) throws {
@@ -348,12 +361,35 @@ actor ToolRunner {
             let epoch = workflowEpoch
             let source = URL(fileURLWithPath: root.path)
             let before = workflowStage == "implementation" ? try? WorkflowSnapshot.capture(root: source).version : nil
-            var built = try await host.build(configuration: configuration, bootstrap: Self.bootstrap(arguments))
+            let target = Self.evidenceField(arguments.argString("bootstrap") ?? "device")
+            let options = "bootstrap=\(target) configuration=\(configuration.rawValue)"
+            var built: BuildResponse
+            do {
+                built = try await host.build(configuration: configuration, bootstrap: Self.bootstrap(arguments))
+            } catch {
+                if workflowStage == "implementation", workflowEpoch == epoch {
+                    let after = try? WorkflowSnapshot.capture(root: source).version
+                    let reason = Self.evidenceField(String(describing: type(of: error)))
+                    recordEvidence("build_id=unknown result=error \(options) arch=unknown error=\(reason)", source: before == after ? before : nil, epoch: epoch)
+                }
+                throw error
+            }
             if workflowStage == "implementation", workflowEpoch == epoch {
                 let result = built.succeeded ? "succeeded" : "failed"
                 let after = try? WorkflowSnapshot.capture(root: source).version
                 let version = before == after ? before : nil
-                workflowBuild = "build_id=\(built.buildID) result=\(result) source=\(version ?? "unbound")"
+                let packages = built.artifacts.filter { $0.kind == .package }
+                let architectures = packages.compactMap { package -> String? in
+                    guard package.name.hasSuffix(".deb"), let suffix = package.name.dropLast(4).split(separator: "_").last,
+                          ["iphoneos-arm64e", "iphoneos-arm64", "iphoneos-arm", "all"].contains(String(suffix)) else { return nil }
+                    return String(suffix)
+                }
+                let arch = architectures.isEmpty ? "unknown" : architectures.joined(separator: ",")
+                recordEvidence("build_id=\(Self.evidenceField(built.buildID)) result=\(result) \(options) arch=\(arch)", source: version, epoch: epoch)
+                if built.succeeded, let version {
+                    buildSources[built.buildID] = version
+                    for package in packages { packageSources[package.id] = (package.digest, version) }
+                }
             }
             if built.succeeded, configuration == .debug, !isExternal {
                 built.identifierHint = await firstInstallIdentifierHint()
@@ -361,7 +397,20 @@ actor ToolRunner {
             return json(built)
         case .packageInstall:
             guard facts.description != nil else { throw ToolDeniedError(message: "the packaging description could not be checked") }
-            var installed = try await host.install(artifactID: arguments.requireString("artifact_id"), artifactDigest: arguments.requireString("artifact_digest"))
+            let epoch = workflowEpoch
+            let artifactID = try arguments.requireString("artifact_id")
+            let digest = try arguments.requireString("artifact_digest")
+            let package = packageSources[artifactID]
+            let version = package?.digest == digest ? package?.version : nil
+            let install = "install artifact_id=\(Self.evidenceField(artifactID))"
+            var installed: InstallResponse
+            do {
+                installed = try await host.install(artifactID: artifactID, artifactDigest: digest)
+            } catch {
+                recordEvidence("\(install) result=error", source: version, epoch: epoch)
+                throw error
+            }
+            recordEvidence("\(install) result=\(installed.succeeded ? "succeeded" : "failed") transaction_id=\(Self.evidenceField(installed.transactionID))", source: version, epoch: epoch)
             if installed.succeeded {
                 installed.relaunchHint = AppRelaunch.hint(in: root)
             }
@@ -384,11 +433,23 @@ actor ToolRunner {
             return try await json(host.installations(packageID: arguments.argNonEmptyString("package_id"), projectID: projectID))
         case .deviceRespring: return try await json(host.respring())
         case .packageConfirmLoaded:
-            return try await json(host.confirmLoaded(
-                buildID: arguments.requireString("build_id"), target: arguments.requireString("target"),
-                respring: arguments.argBool("respring") ?? false,
-                waitSeconds: arguments.argInt("wait_seconds").map { min(HostClient.maximumConfirmWaitSeconds, max(1, $0)) },
-            ))
+            let epoch = workflowEpoch
+            let buildID = try arguments.requireString("build_id")
+            let target = try arguments.requireString("target")
+            let version = buildSources[buildID]
+            let check = "load_check build_id=\(Self.evidenceField(buildID)) target=\(Self.evidenceField(target))"
+            do {
+                let response = try await host.confirmLoaded(
+                    buildID: buildID, target: target,
+                    respring: arguments.argBool("respring") ?? false,
+                    waitSeconds: arguments.argInt("wait_seconds").map { min(HostClient.maximumConfirmWaitSeconds, max(1, $0)) },
+                )
+                recordEvidence("\(check) loaded=\(response.loaded) marker=\(response.markerLogged)", source: version, epoch: epoch)
+                return json(response)
+            } catch {
+                recordEvidence("\(check) result=error", source: version, epoch: epoch)
+                throw error
+            }
         case .logRead:
             return try await json(host.readLogs(
                 process: arguments.argString("process"), subsystem: arguments.argString("subsystem"),

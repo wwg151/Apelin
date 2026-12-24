@@ -925,79 +925,387 @@
         }
       }
     },
-    "Send chat and project context to these providers?": {
+    "Awaiting Decision": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将聊天和项目上下文发送给以下服务商？"
+            "value": "等待裁定"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "將聊天和專案內容傳送給以下服務商？"
+            "value": "等待裁定"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "チャットとプロジェクトの情報をこれらの提供元に送信しますか？"
+            "value": "判断待ち"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "채팅과 프로젝트 정보를 이 제공업체에 보낼까요?"
+            "value": "결정 대기 중"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chat- und Projektkontext an diese Anbieter senden?"
+            "value": "Entscheidung ausstehend"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Enviar el contexto del chat y del proyecto a estos proveedores?"
+            "value": "Esperando decisión"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Envoyer le contexte du chat et du projet à ces fournisseurs ?"
+            "value": "En attente de décision"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inviare il contesto della chat e del progetto a questi fornitori?"
+            "value": "In attesa di decisione"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enviar contexto da conversa e do projeto a estes provedores?"
+            "value": "Aguardando decisão"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отправить контекст чата и проекта этим поставщикам?"
+            "value": "Ожидание решения"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gửi ngữ cảnh trò chuyện và dự án cho các nhà cung cấp này?"
+            "value": "Đang chờ quyết định"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إرسال سياق المحادثة والمشروع إلى هؤلاء المزودين؟"
+            "value": "بانتظار القرار"
+          }
+        }
+      }
+    },
+    "Refresh Workflow Status": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新工作流状态"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理工作流程狀態"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークフローの状態を更新"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크플로 상태 새로 고침"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow-Status aktualisieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar estado del flujo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiser l’état du flux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna stato del flusso"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar estado do fluxo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить состояние процесса"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mới trạng thái quy trình"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحديث حالة سير العمل"
+          }
+        }
+      }
+    },
+    "Replace Workflow Models": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替换工作流模型"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "替換工作流程模型"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ワークフローのモデルを置換"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워크플로 모델 교체"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workflow-Modelle ersetzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reemplazar modelos del flujo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacer les modèles du flux"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sostituisci modelli del flusso"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Substituir modelos do fluxo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить модели процесса"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thay thế mô hình quy trình"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استبدال نماذج سير العمل"
+          }
+        }
+      }
+    },
+    "Continue from this partially modified version?": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认从这个已部分修改的版本继续？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定從此已部分修改的版本繼續？"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部変更済みのこのバージョンから続行しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "일부 수정된 이 버전에서 계속할까요?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit dieser teilweise geänderten Version fortfahren?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Continuar desde esta versión parcialmente modificada?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer à partir de cette version partiellement modifiée ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuare da questa versione parzialmente modificata?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar a partir desta versão parcialmente modificada?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить с этой частично изменённой версии?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục từ phiên bản đã sửa một phần này?"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد المتابعة من هذه النسخة المعدّلة جزئيًا؟"
+          }
+        }
+      }
+    },
+    "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务商可能会收到聊天内容、项目上下文和长期记忆。自动分批处理可能产生额外费用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服務商可能會收到聊天內容、專案上下文和長期記憶。自動分批處理可能產生額外費用。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提供元にチャット、プロジェクトの情報、長期記憶が送られる場合があります。自動分割処理には追加料金がかかることがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제공업체에 채팅, 프로젝트 맥락 및 장기 기억이 전송될 수 있습니다. 자동 분할 처리 시 추가 비용이 발생할 수 있습니다."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anbieter können Chat, Projektkontext und Langzeitgedächtnis erhalten. Automatische Aufteilung kann Mehrkosten verursachen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los proveedores pueden recibir el chat, el contexto del proyecto y la memoria a largo plazo. Los lotes automáticos pueden generar costes adicionales."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fournisseurs peuvent recevoir la discussion, le contexte du projet et la mémoire à long terme. Le traitement automatique par lots peut entraîner des frais supplémentaires."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I fornitori possono ricevere chat, contesto del progetto e memoria a lungo termine. La suddivisione automatica in lotti può comportare costi aggiuntivi."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os provedores podem receber a conversa, o contexto do projeto e a memória de longo prazo. Lotes automáticos podem gerar custos adicionais."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поставщики могут получить чат, контекст проекта и долговременную память. Автоматическое разбиение на пакеты может увеличить расходы."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhà cung cấp có thể nhận nội dung trò chuyện, ngữ cảnh dự án và bộ nhớ dài hạn. Tự động chia lô có thể phát sinh thêm phí."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قد يتلقى المزوّدون المحادثة وسياق المشروع والذاكرة طويلة الأمد. قد تترتب رسوم إضافية على التقسيم التلقائي إلى دفعات."
           }
         }
       }

@@ -182,6 +182,10 @@ public enum AgentWorker {
     }
 
     static func provider(_ open: AgentOpenRequest) throws -> ProviderConfiguration {
+        // Workflow stages resolve their own frozen selection. Opening the log must not require sign-in.
+        if open.workflowOnly == true, open.prompt == nil {
+            return .registered(Model(id: "workflow-local", api: "workflow-local", provider: "workflow-local", baseURL: ""))
+        }
         let model = open.model.flatMap { $0.isEmpty ? nil : $0 }, provider = open.provider ?? .githubCopilot
         func requireModel() throws -> String {
             guard let model else { throw ApelinError(.badRequest, "name the model for \(provider.rawValue)") }
@@ -396,6 +400,7 @@ actor EventRelay {
         case let .promptSubmitted(text, from): return [("prompt", object(("text", .string(text)), ("from", from.map(ApelinCore.JSONValue.string))))]
         case let .titleUpdated(text): return [("title", .object(["text": .string(text)]))]
         case let .projectNameSuggested(name): return [("projectNameSuggested", .object(["name": .string(name)]))]
+        case let .workflowStatus(value): return [("workflowStatus", .object(["value": .string(value)]))]
         case let .steered(text): return [("steer", .object(["text": .string(text)]))]
         case .messageStarted: return [("messageStarted", nil)]
         case .messageDiscarded: return [("messageDiscarded", nil)]

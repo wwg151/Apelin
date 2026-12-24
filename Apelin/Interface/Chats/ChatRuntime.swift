@@ -486,7 +486,17 @@ final class ChatRuntime {
             throw ApelinError(.unavailable, String(localized: "Unable to Load Chats"))
         }
         guard records[id] != nil else { return }
-        let opened = try await open(id)
+        let stage: WorkflowModel? = switch workflow?.action {
+        case .start, .revise: workflow?.design
+        case .approve, .repair: workflow?.implementation
+        case .retry: switch workflowStatus(id)?.phase {
+            case "implementation": workflow?.implementation
+            case "review": workflow?.review
+            default: workflow?.design
+            }
+        default: nil
+        }
+        let opened = try await open(id, stage: stage, workflowOnly: workflow != nil)
         guard records[id] != nil else { return }
         guard !pending.isWithdrawn else { throw CancellationError() }
         var descriptors: [OwnedDescriptor] = []
@@ -583,7 +593,12 @@ final class ChatRuntime {
         (try? event.payload?.decode(AgentCompactionResult.self)) ?? AgentCompactionResult(outcome: .failed)
     }
 
-    private func open(_ id: UUID) async throws -> AgentOpenResponse {
+    func workflowStatus(_ id: UUID) -> WorkflowStatus? {
+        guard let json = records[id]?.events.last(where: { $0.kind == "workflowStatus" })?.payload?["value"]?.stringValue else { return nil }
+        return try? JSONDecoder().decode(WorkflowStatus.self, from: Data(json.utf8))
+    }
+
+    private func open(_ id: UUID, stage: WorkflowModel? = nil, workflowOnly: Bool = false) async throws -> AgentOpenResponse {
         guard await ensureLoaded(id) else {
             throw ApelinError(.unavailable, String(localized: "Unable to Load Chats"))
         }
@@ -595,11 +610,12 @@ final class ChatRuntime {
             return AgentOpenResponse(sessionID: sessionID, task: task)
         }
         let s = ComposerModelSelection.current
-        let request = AgentOpenRequest(
+        var request = AgentOpenRequest(
             projectName: record.summary.projectName, temporaryID: record.summary.projectName == nil ? id.uuidString : nil,
-            sessionID: record.sessionID, provider: s?.provider, model: s?.model, modelDefaults: Preferences.wire, approvalMode: AgentPermissions.mode,
-            asksBeforeScreen: AgentPermissions.asksBeforeScreen, reasoningEffort: s?.effort, serviceTier: s?.tier, modelLimits: s?.limits,
+            sessionID: record.sessionID, provider: stage?.provider ?? s?.provider, model: stage?.model ?? s?.model, modelDefaults: Preferences.wire, approvalMode: AgentPermissions.mode,
+            asksBeforeScreen: AgentPermissions.asksBeforeScreen, reasoningEffort: stage == nil ? s?.effort : nil, serviceTier: stage == nil ? s?.tier : nil, modelLimits: stage == nil ? s?.limits : nil,
         )
+        request.workflowOnly = workflowOnly ? true : nil
         if request.temporaryID != nil {
             try DataFolder.app.makeLevels(to: DataFolder.app.temporaryFolder(of: id))
         }

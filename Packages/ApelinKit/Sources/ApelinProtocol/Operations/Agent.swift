@@ -186,6 +186,8 @@ public enum AgentServiceTier: String, Codable, Sendable, CaseIterable { case pri
 public struct AgentOpenRequest: OperationRequest {
     public typealias Response = AgentOpenResponse
     public static let operation = AppOperation.agentOpen
+    /// Resolve credentials only when invoking an actual workflow stage.
+    public var workflowOnly: Bool?
     public var projectID: String?
     public var projectName: String?
     public var temporaryID: String?
@@ -279,7 +281,20 @@ public struct AgentAttachment: Codable, Sendable, Hashable {
 }
 
 public enum WorkflowAction: String, Codable, Sendable, CaseIterable {
-    case start, approve, revise, repair, accept, retry, cancel
+    case start, approve, revise, repair, accept, retry, cancel, status
+}
+
+public struct WorkflowStatus: Codable, Sendable {
+    public let phase: String
+    public let revision: UUID
+    public let choices: WorkflowRequest
+    public let checkpoint: String?
+    public let issues: [String]
+
+    public init(phase: String, revision: UUID, choices: WorkflowRequest, checkpoint: String?, issues: [String]) {
+        self.phase = phase; self.revision = revision; self.choices = choices
+        self.checkpoint = checkpoint; self.issues = issues
+    }
 }
 
 public struct WorkflowModel: Codable, Sendable, Hashable {
@@ -292,6 +307,8 @@ public struct WorkflowModel: Codable, Sendable, Hashable {
 
 public struct WorkflowRequest: Codable, Sendable, Equatable {
     public var action: WorkflowAction
+    public var revision: UUID?
+    public var changeModels: Bool?
     public var design, implementation, review: WorkflowModel
     public init(action: WorkflowAction, design: WorkflowModel, implementation: WorkflowModel, review: WorkflowModel) {
         self.action = action; self.design = design; self.implementation = implementation; self.review = review

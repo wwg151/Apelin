@@ -6,7 +6,8 @@ import Testing
 struct WorkflowStateTests {
     private func step(_ old: WorkflowState?, _ action: WorkflowAction, text: String = "target") throws -> WorkflowState {
         let m = WorkflowModel(provider: .openAI, model: "mock")
-        let request = WorkflowRequest(action: action, design: m, implementation: m, review: m)
+        var request = WorkflowRequest(action: action, design: m, implementation: m, review: m)
+        request.revision = old?.revision
         return try WorkflowState.decide(old, request: request, text: text, id: UUID())
     }
 
@@ -22,6 +23,32 @@ struct WorkflowStateTests {
         }
         await harness.runner.setWorkflowStage(nil)
         _ = try await harness.run(.fileList)
+    }
+
+    @Test func revisionAndFrozenModels() throws {
+        var state = try step(nil, .start)
+        state.phase = .approval
+        var request = state.choices
+        request.action = .approve
+        #expect(throws: ApelinError.self) { try WorkflowState.decide(state, request: request, text: "approve", id: UUID()) }
+        request.revision = state.revision
+        request.review.model = "changed"
+        #expect(throws: ApelinError.self) { try WorkflowState.decide(state, request: request, text: "approve", id: UUID()) }
+        request.changeModels = true
+        let changed = try WorkflowState.decide(state, request: request, text: "approve", id: UUID())
+        #expect(changed.revision != state.revision && changed.choices.review.model == "changed")
+    }
+
+    @Test func resumeAndSelectIssues() throws {
+        var state = try step(nil, .start)
+        state.phase = .review
+        state.appendReview("RISK: path:1")
+        state = try step(JSONDecoder().decode(WorkflowState.self, from: JSONEncoder().encode(state)), .retry)
+        state.appendReview("NOTE: path:2")
+        #expect(state.issues == ["[R1-B1-1] RISK: path:1", "[R1-B2-1] NOTE: path:2"])
+        state.phase = .decision
+        let repair = try step(state, .repair, text: state.issues[1])
+        #expect(repair.batches == nil && repair.history?.first?.instruction == state.issues[1])
     }
 
     @Test func gatesAndRecovery() throws {

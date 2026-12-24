@@ -11,6 +11,7 @@ enum AgentSessionEvent: Sendable, Hashable, Codable {
     case queuedMessagesDropped(ids: [UUID])
     case titleUpdated(String)
     case projectNameSuggested(String)
+    case workflowStatus(String)
     case steered(text: String)
     case messageStarted
     case messageDiscarded
