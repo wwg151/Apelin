@@ -2,6 +2,17 @@ import SnapKit
 import Then
 import UIKit
 
+private extension UIConfigurationTextAttributesTransformer {
+    // Keep the title font when UIKit reapplies the button configuration.
+    static func git(_ font: UIFont) -> Self {
+        UIConfigurationTextAttributesTransformer { incoming in
+            var outgoing = incoming
+            outgoing.font = font
+            return outgoing
+        }
+    }
+}
+
 // The reference app's presentation pieces: a centred dialog, a bottom sheet,
 // the outlined field and its switch, and the status badge. They are written
 // once here so the status, branches and commits pages show the same thing.
@@ -523,8 +534,8 @@ enum GitButtons {
         configuration.background.cornerRadius = 12
         configuration.cornerStyle = .fixed
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+        configuration.titleTextAttributesTransformer = .git(GitTheme.labelMedium)
         let button = UIButton(configuration: configuration)
-        button.titleLabel?.font = GitTheme.labelMedium
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.8
         button.snp.makeConstraints { make in make.height.equalTo(40) }
@@ -542,8 +553,8 @@ enum GitButtons {
         configuration.background.cornerRadius = 12
         configuration.cornerStyle = .fixed
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
+        configuration.titleTextAttributesTransformer = .git(GitTheme.labelLarge)
         let button = UIButton(configuration: configuration)
-        button.titleLabel?.font = GitTheme.labelLarge
         button.snp.makeConstraints { make in make.height.equalTo(height) }
         return button
     }
