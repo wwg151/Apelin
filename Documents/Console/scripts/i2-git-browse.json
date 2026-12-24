@@ -1,6 +1,7 @@
 {
   "name": "i2-git-browse",
   "steps": [
+    {"op": "gitAuthorSet", "request": {"authorName": "Apelin Console", "authorEmail": "console@apelin.invalid"}},
     {"op": "gitBranches", "request": {"projectID": "I2GitCheck"}, "label": "branches"},
     {"op": "expect", "request": {"step": "branches", "path": "response.current", "equals": "first-merge"}},
     {"op": "gitLog", "request": {"projectID": "I2GitCheck", "limit": 10, "skip": 0}, "label": "log"},
