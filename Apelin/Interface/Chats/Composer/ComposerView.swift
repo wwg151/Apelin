@@ -19,6 +19,8 @@ class ComposerView: ComposerSectionView {
     /// What the context panel's button asks for.
     var onCompactContext: (() -> Void)?
     private var isLayingOut = false
+    private var wasCompacting = false
+    private var revealedForCompaction = false
     weak var delegate: Delegate?
 
     private let inputEditor = ComposerInputView()
@@ -107,6 +109,7 @@ class ComposerView: ComposerSectionView {
     /// Opens or folds the context banner, telling the composer to lay out the
     /// height it takes.
     @objc dynamic func toggleContextPanel() {
+        revealedForCompaction = false
         contextPanel.setWidth(max(0, bounds.width - spacing * 2))
         contextPanel.setExpanded(!contextPanel.isExpanded)
         setNeedsLayout()
@@ -119,6 +122,17 @@ class ComposerView: ComposerSectionView {
             compactable: compactable,
             compacting: compacting,
         )
+        guard wasCompacting != compacting else { return }
+        wasCompacting = compacting
+        if compacting, !contextPanel.isExpanded {
+            revealedForCompaction = true
+            contextPanel.setWidth(max(0, bounds.width - spacing * 2))
+            contextPanel.setExpanded(true)
+        } else if !compacting, revealedForCompaction {
+            revealedForCompaction = false
+            contextPanel.setExpanded(false)
+        }
+        setNeedsLayout()
     }
 
     /// During a layout pass a changed subview height only asks for another

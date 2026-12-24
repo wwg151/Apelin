@@ -20,8 +20,8 @@ final class GitSettingsController: FormTableController {
         keyboard: .emailAddress, contentType: .emailAddress, returnKey: .done,
         onChange: { [weak self] in self?.updateControls() }, onReturn: { [weak self] in self?.saveAuthor() },
     )
-    @objc private dynamic lazy var nameCell = UITableViewCell.formField(nameField)
-    @objc private dynamic lazy var emailCell = UITableViewCell.formField(emailField)
+    @objc private dynamic lazy var nameCell = UITableViewCell.formField(nameField, systemImage: "person")
+    @objc private dynamic lazy var emailCell = UITableViewCell.formField(emailField, systemImage: "envelope")
     private lazy var flow = DistributionRepositoryFlow(presenter: self) { [weak self] in self?.reloadSettings() }
     @objc private dynamic lazy var saveItem = UIBarButtonItem.text(String(localized: "Save")) { [weak self] in self?.saveAuthor() }
 
@@ -90,11 +90,11 @@ final class GitSettingsController: FormTableController {
             return
         }
         let gitHubRow: FormRow = if let account = gitHubAccount {
-            .value("gitHub.account", title: String(localized: "Signed In"), detail: account.username, textLines: 1, detailLines: 1, swipe: { [weak self] in
+            .value("gitHub.account", title: String(localized: "Signed In"), detail: account.username, systemImage: "person.crop.circle", textLines: 1, detailLines: 1, swipe: { [weak self] in
                 .destructive(String(localized: "Sign Out"), symbol: nil) { done in done(false); self?.confirmSignOut() }
             })
         } else {
-            .action("gitHub.signIn", title: String(localized: "Sign In…")) { [weak self] in
+            .action("gitHub.signIn", title: String(localized: "Sign In…"), systemImage: "person.badge.plus") { [weak self] in
                 self?.navigationController?.pushViewController(GitHubLoginController(), animated: true)
             }
         }
@@ -104,7 +104,7 @@ final class GitSettingsController: FormTableController {
                 "published", header: String(localized: "Publishing"), footer: String(localized: "Add this address in Irisin. Tap to copy it."),
                 rows: [
                     .value(
-                        "repo.\(linked.fullName)", title: linked.fullName, detail: linked.sourceURL, style: .stacked, detailColor: .secondaryLabel,
+                        "repo.\(linked.fullName)", title: linked.fullName, detail: linked.sourceURL, style: .stacked, systemImage: "shippingbox", detailColor: .secondaryLabel,
                         a11y: FormAccessibility(hint: String(localized: "Copies the source address."), customActions: [
                             FormA11yAction(name: String(localized: "Open on GitHub")) { [weak self] in self?.open(linked); return true },
                             FormA11yAction(name: String(localized: "Unlink")) { [weak self] in self?.flow.confirmUnlink(linked); return true },
@@ -115,8 +115,8 @@ final class GitSettingsController: FormTableController {
                         UIPasteboard.general.string = linked.sourceURL
                         SPIndicator.present(title: String(localized: "Copied"), preset: .done, haptic: .success)
                     },
-                    .action("repo.card", title: String(localized: "Repository Card…")) { [weak self] in self?.showCard(of: linked) },
-                    .action("repo.update", title: String(localized: "Update Repository…")) { [weak self] in self?.flow.confirmUpdate(linked) },
+                    .action("repo.card", title: String(localized: "Repository Card…"), systemImage: "qrcode") { [weak self] in self?.showCard(of: linked) },
+                    .action("repo.update", title: String(localized: "Update Repository…"), systemImage: "arrow.triangle.2.circlepath") { [weak self] in self?.flow.confirmUpdate(linked) },
                 ],
             ))
         } else if gitHubAccount != nil {
@@ -125,7 +125,7 @@ final class GitSettingsController: FormTableController {
                 footer: String(localized: "A package repository is an APT source on GitHub Pages: “Distribute…” publishes a project’s release builds to it."),
                 rows: [
                     .value(
-                        "repo.create", title: String(localized: "Create Repository…"), style: .plain, textColor: .tintColor,
+                        "repo.create", title: String(localized: "Create Repository…"), style: .plain, systemImage: "plus.circle", textColor: .tintColor,
                         spinner: isPreparingCreation, enabled: !isPreparingCreation,
                         a11y: FormAccessibility(
                             value: isPreparingCreation ? String(localized: "Loading…") : nil,
@@ -138,7 +138,7 @@ final class GitSettingsController: FormTableController {
                             }
                         },
                     ),
-                    .action("repo.link", title: String(localized: "Link Repository…")) { [weak self] in self?.flow.pick() },
+                    .action("repo.link", title: String(localized: "Link Repository…"), systemImage: "link") { [weak self] in self?.flow.pick() },
                 ],
             ))
         }
@@ -147,7 +147,7 @@ final class GitSettingsController: FormTableController {
             sections.append(FormSection(
                 "credentials", header: String(localized: "Other Hosts"), footer: String(localized: "Credentials an agent saved for other hosts."),
                 rows: others.map { credential in
-                    .value("cred.\(credential.host)", title: credential.host, detail: credential.username, textLines: 1, detailLines: 1, swipe: { [weak self] in
+                    .value("cred.\(credential.host)", title: credential.host, detail: credential.username, systemImage: "key", textLines: 1, detailLines: 1, swipe: { [weak self] in
                         .destructive(String(localized: "Remove")) { done in done(false); self?.confirmRemoval(credential) }
                     })
                 },

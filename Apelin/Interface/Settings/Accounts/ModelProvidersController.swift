@@ -104,15 +104,15 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
                     title: account.signedIn ? AccountNames.title(for: account) : account.provider.displayName,
                     detail: account.signedIn ? Self.signedInLine(account) : nil,
                     style: account.signedIn ? .stacked : .plain,
-                    image: account.provider.icon.map { .rendered($0, id: account.provider.rawValue) }, imageMaxSize: 29, reserveImageSize: true,
+                    systemImage: "cpu", image: account.provider.icon.map { .rendered($0, id: account.provider.rawValue) }, imageMaxSize: 29, reserveImageSize: true,
                     detailColor: .secondaryLabel, textLines: 1, detailLines: account.signedIn ? 2 : 1,
                     accessory: account.signedIn ? .none : .disclosureIndicator,
                     accessoryView: account.signedIn ? { [weak self] in
                         UIButton(type: .system).then {
-                            $0.setImage(UIImage(systemName: "ellipsis"), for: .normal)
+                            $0.setImage(UIImage(systemName: "ellipsis.circle"), for: .normal)
                             $0.showsMenuAsPrimaryAction = true
                             $0.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] in $0(self?.accountActions(account) ?? []) }])
-                            $0.frame = CGRect(x: 0, y: 0, width: 32, height: 44)
+                            $0.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
                             $0.accessibilityLabel = String(localized: "\(AccountNames.title(for: account)) Options")
                         }
                     } : nil,

@@ -32,7 +32,7 @@ final class DevicePasscodeController: FormTableController {
         secure: true, returnKey: .go,
         onChange: { [weak self] in self?.updateRows() }, onReturn: { [weak self] in self?.confirmTest() },
     )
-    @objc private dynamic lazy var fieldCell = UITableViewCell.formField(passcodeField)
+    @objc private dynamic lazy var fieldCell = UITableViewCell.formField(passcodeField, systemImage: "lock")
 
     deinit {
         loader?.cancel()
@@ -120,19 +120,19 @@ final class DevicePasscodeController: FormTableController {
         default:
             String(localized: "With a saved passcode, the agent can wake the screen, unlock this device and go to the Home Screen during testing. The passcode stays in this device’s keychain, and the agent never sees it.")
         }
-        var sections = [FormSection("status", footer: statusFooter, rows: [.value("status", title: String(localized: "Status"), detail: current.title)])]
+        var sections = [FormSection("status", footer: statusFooter, rows: [.value("status", title: String(localized: "Status"), detail: current.title, systemImage: "lock.shield")])]
         switch current {
         case .saved:
             sections.append(FormSection(
                 "saved", footer: String(localized: "If you change this device’s passcode, remove the saved passcode here and save the new one."),
-                rows: [.action("remove", title: String(localized: "Remove Passcode"), destructive: true, enabled: !isTesting) { [weak self] in self?.confirmRemoval() }],
+                rows: [.action("remove", title: String(localized: "Remove Passcode"), systemImage: "trash", destructive: true, enabled: !isTesting) { [weak self] in self?.confirmRemoval() }],
             ))
         case .notSaved, .testing:
             sections.append(FormSection(
                 "entry", footer: String(localized: "To test the passcode before saving, Apelin locks the screen and tries this passcode only once to unlock it. A wrong passcode counts as one failed passcode attempt on this device."),
                 rows: [
                     .view("field", cell: fieldCell) { [weak self] in self?.passcodeField.becomeFirstResponder() },
-                    .action("test", title: String(localized: "Test and Save"), enabled: canTest) { [weak self] in self?.confirmTest() },
+                    .action("test", title: String(localized: "Test and Save"), systemImage: "checkmark.shield", enabled: canTest) { [weak self] in self?.confirmTest() },
                 ],
             ))
         case .checking, .notNeeded, .unavailable: break

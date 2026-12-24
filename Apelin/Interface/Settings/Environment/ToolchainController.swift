@@ -60,7 +60,7 @@ final class ToolchainController: EnvironmentListController {
         var sections: [FormSection] = []
         if !status.activeTasks.isEmpty {
             sections.append(FormSection("tasks", header: String(localized: "In Progress"), rows: status.activeTasks.map { handle in
-                .value("task:" + handle.taskID.rawValue, title: Self.taskTitle(handle), style: .plain, accessory: .disclosureIndicator, onSelect: { [weak self] in
+                .value("task:" + handle.taskID.rawValue, title: Self.taskTitle(handle), style: .plain, systemImage: "clock", accessory: .disclosureIndicator, onSelect: { [weak self] in
                     guard let self else { return }
                     navigationController?.pushViewController(taskPage(handle), animated: true)
                 })
@@ -74,7 +74,7 @@ final class ToolchainController: EnvironmentListController {
                 return .value(
                     "toolchain:" + record.id, title: ToolchainDetailController.name(of: record),
                     detail: lines.isEmpty ? nil : lines.joined(separator: "\n"),
-                    style: lines.isEmpty ? .plain : .stacked, detailColor: .secondaryLabel, accessory: .disclosureIndicator,
+                    style: lines.isEmpty ? .plain : .stacked, systemImage: "hammer", detailColor: .secondaryLabel, accessory: .disclosureIndicator,
                     onSelect: { [weak self] in
                         let page = ToolchainDetailController(record: record, isDefault: isDefault)
                         page.onChange = { [weak self] in self?.reloadItems() }

@@ -53,7 +53,7 @@ final class ProviderKeyFormController: FormTableController {
                 onChange: { [weak self] in self?.updateSubmit() }, onReturn: { [weak self] in self?.advance(from: index) },
             )
             fields[key.field] = field
-            fieldCells[key.field] = .formField(field)
+            fieldCells[key.field] = .formField(field, systemImage: key.field == .baseURL ? "link" : (key.secure ? "key" : "textformat"))
         }
         updateSubmit()
         updateRows(animatingDifferences: false)
@@ -76,7 +76,7 @@ final class ProviderKeyFormController: FormTableController {
         if let apiFormatField {
             sections.append(FormSection("field.\(apiFormatField.field.rawValue)", header: apiFormatField.field.title, rows: AgentOpenAICompatibleAPI.allCases.map { format in
                 let isSelected = format == selectedAPIFormat
-                var row = FormRow.checkmark("apiFormat.\(format.rawValue)", title: format.title, selected: isSelected) { [weak self] in
+                var row = FormRow.checkmark("apiFormat.\(format.rawValue)", title: format.title, systemImage: "arrow.left.arrow.right", selected: isSelected) { [weak self] in
                     guard let self, !isSubmitting, selectedAPIFormat != format else { return }
                     selectedAPIFormat = format
                     updateRows()
@@ -91,7 +91,7 @@ final class ProviderKeyFormController: FormTableController {
         }
         if !alternatives.isEmpty {
             sections.append(FormSection("methods", rows: alternatives.map { method in
-                .action("method.\(method.rawValue)", title: method.switchTitle, enabled: !isSubmitting) { [weak self] in
+                .action("method.\(method.rawValue)", title: method.switchTitle, systemImage: "arrow.triangle.2.circlepath", enabled: !isSubmitting) { [weak self] in
                     if let self, !isSubmitting {
                         onSwitchMethod?(method)
                     }

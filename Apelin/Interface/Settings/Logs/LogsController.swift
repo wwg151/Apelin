@@ -71,7 +71,7 @@ final class LogsController: FormTableController {
         }
         return .value(
             file.url.path, title: pageTitle, detail: conversation == nil ? nil : Self.title(of: file),
-            textLines: 1, accessory: .disclosureIndicator, swipe: swipe,
+            systemImage: "doc.text", textLines: 1, accessory: .disclosureIndicator, swipe: swipe,
             onSelect: { [weak self] in self?.navigationController?.pushViewController(LogViewerController(file: file, isCurrent: isCurrent, title: pageTitle), animated: true) },
         )
     }

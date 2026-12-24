@@ -24,8 +24,8 @@ final class SettingsViewController: FormTableController {
     }
 
     @objc private dynamic func updateRows() {
-        func link(_ id: String, _ title: String, detail: String? = nil, showsSettingsBackTitle: Bool = false, _ make: @escaping () -> UIViewController) -> FormRow {
-            .value(id, title: title, detail: detail, accessory: .disclosureIndicator, onSelect: { [weak self] in
+        func link(_ id: String, _ icon: String, _ title: String, detail: String? = nil, showsSettingsBackTitle: Bool = false, _ make: @escaping () -> UIViewController) -> FormRow {
+            .value(id, title: title, detail: detail, systemImage: icon, tint: .tintColor, imageMaxSize: 23, reserveImageSize: true, accessory: .disclosureIndicator, onSelect: { [weak self] in
                 guard let self else { return }
                 navigationItem.backButtonDisplayMode = showsSettingsBackTitle ? .default : .minimal
                 navigationController?.pushViewController(make(), animated: true)
@@ -33,31 +33,31 @@ final class SettingsViewController: FormTableController {
         }
         apply([
             FormSection("chat", rows: [
-                link("preferences", String(localized: "Preferences")) { PreferencesController() },
+                link("preferences", "slider.horizontal.3", String(localized: "Preferences")) { PreferencesController() },
             ]),
             FormSection("agent", header: String(localized: "Agent"), rows: [
-                link("modelProviders", String(localized: "Model Providers")) { ModelProvidersController() },
-                link("modelGroups", String(localized: "Model Groups")) { ModelGroupsController() },
-                link("permissionMode", String(localized: "Permission Mode"), detail: AgentPermissions.title(for: AgentPermissions.mode)) { PermissionModeController() },
-                link("devicePasscode", String(localized: "Device Passcode")) { DevicePasscodeController() },
-                link("instructions", String(localized: "Custom Instructions")) { InstructionsEditorController(scope: .allChats) },
-                link("memories", String(localized: "Memories"), detail: memorySummary) { MemoriesController() },
-                link("skills", String(localized: "Skills")) { SkillsController() },
+                link("modelProviders", "cpu", String(localized: "Model Providers")) { ModelProvidersController() },
+                link("modelGroups", "square.stack.3d.up", String(localized: "Model Groups")) { ModelGroupsController() },
+                link("permissionMode", "lock.shield", String(localized: "Permission Mode"), detail: AgentPermissions.title(for: AgentPermissions.mode)) { PermissionModeController() },
+                link("devicePasscode", "lock.rectangle", String(localized: "Device Passcode")) { DevicePasscodeController() },
+                link("instructions", "doc.text", String(localized: "Custom Instructions")) { InstructionsEditorController(scope: .allChats) },
+                link("memories", "brain", String(localized: "Memories"), detail: memorySummary) { MemoriesController() },
+                link("skills", "wand.and.stars", String(localized: "Skills")) { SkillsController() },
             ]),
             FormSection("environment", header: String(localized: "Environment"), rows: [
-                link("toolchain", String(localized: "Toolchains")) { ToolchainController() },
-                link("sdks", String(localized: "SDKs")) { SDKListController() },
-                link("templates", String(localized: "Templates")) { TemplatesController() },
+                link("toolchain", "hammer", String(localized: "Toolchains")) { ToolchainController() },
+                link("sdks", "shippingbox", String(localized: "SDKs")) { SDKListController() },
+                link("templates", "rectangle.3.group", String(localized: "Templates")) { TemplatesController() },
             ]),
             FormSection("other", header: String(localized: "Other"), rows: [
-                link("storage", String(localized: "Storage")) { StorageController() },
-                link("git", String(localized: "Git")) { GitSettingsController() },
-                link("clawBot", String(localized: "ClawBot"), showsSettingsBackTitle: true) { ChannelController() },
+                link("storage", "internaldrive", String(localized: "Storage")) { StorageController() },
+                link("git", "arrow.triangle.branch", String(localized: "Git")) { GitSettingsController() },
+                link("clawBot", "bubble.left.and.bubble.right", String(localized: "ClawBot"), showsSettingsBackTitle: true) { ChannelController() },
             ]),
             FormSection("about", header: String(localized: "About"), rows: [
-                .value("version", title: String(localized: "Version"), detail: Bundle.main.apelinVersion),
-                link("licenses", String(localized: "Open Source Licenses")) { LicensesViewController() },
-                link("logs", String(localized: "Logs")) { LogsController() },
+                .value("version", title: String(localized: "Version"), detail: Bundle.main.apelinVersion, systemImage: "info.circle"),
+                link("licenses", "doc.plaintext", String(localized: "Open Source Licenses")) { LicensesViewController() },
+                link("logs", "list.bullet.rectangle", String(localized: "Logs")) { LogsController() },
             ]),
         ])
     }

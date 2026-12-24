@@ -35,6 +35,7 @@ final class PreferencesController: FormTableController {
                         "language",
                         title: String(localized: "Language"),
                         detail: Preferences.Language.summary,
+                        systemImage: "globe",
                         accessory: .disclosureIndicator,
                         onSelect: { [weak self] in self?.chooseLanguage() },
                     ),
@@ -48,6 +49,7 @@ final class PreferencesController: FormTableController {
                         "launch",
                         title: String(localized: "On Launch"),
                         detail: Preferences.launch.title,
+                        systemImage: "power",
                         accessory: .disclosureIndicator,
                         onSelect: { [weak self] in self?.chooseLaunch() },
                     ),
@@ -55,6 +57,7 @@ final class PreferencesController: FormTableController {
                         "returnKey",
                         title: String(localized: "Return Key"),
                         detail: ComposerBehavior.useConfirmationOnSend ? String(localized: "New Line") : String(localized: "Send"),
+                        systemImage: "return",
                         accessory: .disclosureIndicator,
                         onSelect: { [weak self] in self?.chooseReturnKey() },
                     ),
@@ -65,7 +68,7 @@ final class PreferencesController: FormTableController {
                 header: String(localized: "Context Management"),
                 footer: String(localized: "Context compaction starts when usage reaches this percentage, adjustable from 0 to 100%."),
                 rows: [
-                    .value("compression.automatic", title: String(localized: "Automatic Compaction"), toggle: enabled, onToggle: { [weak self] isOn in
+                    .value("compression.automatic", title: String(localized: "Automatic Compaction"), systemImage: "arrow.down.right.and.arrow.up.left", toggle: enabled, onToggle: { [weak self] isOn in
                         Preferences.automaticCompression = isOn
                         self?.updateRows()
                     }),
@@ -73,6 +76,7 @@ final class PreferencesController: FormTableController {
                         Self.thresholdRow,
                         title: String(localized: "Compression Trigger Threshold"),
                         detail: Preferences.percentText(Preferences.compressionThreshold),
+                        systemImage: "gauge",
                     ),
                     .custom(
                         Self.thresholdSliderRow, reuseID: Self.sliderReuseID, tag: enabled,
@@ -98,6 +102,7 @@ final class PreferencesController: FormTableController {
                         Self.retentionRow,
                         title: String(localized: "Compression Retention Ratio"),
                         detail: Preferences.percentText(Preferences.compressionRetention),
+                        systemImage: "chart.pie",
                     ),
                     .custom(
                         Self.retentionSliderRow, reuseID: Self.sliderReuseID, tag: true,

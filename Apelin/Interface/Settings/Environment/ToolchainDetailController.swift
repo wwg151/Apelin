@@ -78,20 +78,20 @@ final class ToolchainDetailController: FormTableController {
     @objc private dynamic func updateRows() {
         let defaultText = isDefault ? String(localized: "Yes") : String(localized: "No")
         var overview: [FormRow] = [
-            .value("version", title: String(localized: "Version"), detail: record.version, copyText: record.version),
-            .value("default", title: String(localized: "Default"), detail: defaultText, copyText: defaultText),
+            .value("version", title: String(localized: "Version"), detail: record.version, systemImage: "info.circle", copyText: record.version),
+            .value("default", title: String(localized: "Default"), detail: defaultText, systemImage: "star", copyText: defaultText),
         ]
         if let swift = record.swiftRequirements, record.components.contains(where: { $0.kind == .swift }) {
             overview += [
-                .value("swift", title: String(localized: "Swift Version"), detail: swift.version, copyText: swift.version),
-                .value("minOS", title: String(localized: "Minimum iOS Version"), detail: swift.minimumHost, copyText: swift.minimumHost),
+                .value("swift", title: String(localized: "Swift Version"), detail: swift.version, systemImage: "swift", copyText: swift.version),
+                .value("minOS", title: String(localized: "Minimum iOS Version"), detail: swift.minimumHost, systemImage: "iphone", copyText: swift.minimumHost),
             ]
         }
         var sections = [FormSection("overview", footer: Self.earlierSetupExplanation(of: record), rows: overview)]
         if let tests = record.selfTests, !tests.isEmpty {
             let passed = tests.filter(\.passed).count
             sections.append(FormSection("selfTests", rows: [
-                .value("selfTests", title: String(localized: "Self-Tests"), detail: String(localized: "\(passed) of \(tests.count) Passed"), accessory: .disclosureIndicator, onSelect: { [weak self] in
+                .value("selfTests", title: String(localized: "Self-Tests"), detail: String(localized: "\(passed) of \(tests.count) Passed"), systemImage: "checkmark.seal", accessory: .disclosureIndicator, onSelect: { [weak self] in
                     guard let self else { return }
                     navigationController?.pushViewController(SelfTestsController(record: record, tests: tests), animated: true)
                 }),
@@ -99,15 +99,15 @@ final class ToolchainDetailController: FormTableController {
         }
         let languages = Self.languageNames(of: record.components)
         if !languages.isEmpty {
-            sections.append(FormSection("languages", header: String(localized: "Languages"), rows: languages.map { .value("lang.\($0)", title: $0, style: .plain, copyText: $0) }))
+            sections.append(FormSection("languages", header: String(localized: "Languages"), rows: languages.map { .value("lang.\($0)", title: $0, style: .plain, systemImage: "chevron.left.forwardslash.chevron.right", copyText: $0) }))
         }
         let architectures = Array(Set((record.selfTests ?? []).map(\.architecture))).sorted()
         if !architectures.isEmpty {
-            sections.append(FormSection("architectures", header: String(localized: "Architectures"), rows: architectures.map { .value("arch.\($0)", title: $0, style: .plain, copyText: $0) }))
+            sections.append(FormSection("architectures", header: String(localized: "Architectures"), rows: architectures.map { .value("arch.\($0)", title: $0, style: .plain, systemImage: "cpu", copyText: $0) }))
         }
         let metadata: [FormRow] = [
-            record.fileCount.map { let s = $0.formatted(); return .value("files", title: String(localized: "Files"), detail: s, copyText: s) },
-            Self.product(of: record).map { .value("product", title: String(localized: "Apple Product ID"), detail: $0, copyText: $0) },
+            record.fileCount.map { let s = $0.formatted(); return .value("files", title: String(localized: "Files"), detail: s, systemImage: "folder", copyText: s) },
+            Self.product(of: record).map { .value("product", title: String(localized: "Apple Product ID"), detail: $0, systemImage: "barcode", copyText: $0) },
         ].compactMap(\.self)
         if !metadata.isEmpty {
             sections.append(FormSection("metadata", rows: metadata))

@@ -49,7 +49,7 @@ final class MemoriesController: FormTableController {
         memories = value
         func makeRow(_ record: MemoryRecord) -> FormRow {
             .value(
-                record.id, title: record.title, detail: record.body, style: .stacked, detailLines: 2, accessory: .disclosureIndicator,
+                record.id, title: record.title, detail: record.body, style: .stacked, systemImage: "brain", detailLines: 2, accessory: .disclosureIndicator,
                 swipe: { [weak self] in self?.deleteAction(for: record.id) },
                 onSelect: { [weak self] in self?.open(record) },
             )

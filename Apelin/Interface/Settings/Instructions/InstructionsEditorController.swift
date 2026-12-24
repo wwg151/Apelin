@@ -65,7 +65,7 @@ final class InstructionsEditorController: FormTableController, UITextViewDelegat
         var sections = [FormSection("editor", footer: footer, rows: [.view("text", cell: editorCell)])]
         if clearable {
             sections.append(FormSection("clear", rows: [
-                .action("clear", title: String(localized: "Clear Instructions"), destructive: true) { [weak self] in
+                .action("clear", title: String(localized: "Clear Instructions"), systemImage: "trash", destructive: true) { [weak self] in
                     guard let self, let loaded, !saving else { return }
                     confirmClearingInstructions(project: isProject) { [weak self] in self?.write("", replacing: loaded) }
                 },

@@ -126,7 +126,7 @@ final class EnvironmentTaskController: FormTableController {
 
         var sections: [FormSection] = []
         if showsStatusSummary {
-            sections.append(FormSection("summary", rows: [.value("status", title: String(localized: "Status"), detail: statusTitle)]))
+            sections.append(FormSection("summary", rows: [.value("status", title: String(localized: "Status"), detail: statusTitle, systemImage: "clock")]))
         }
         if showsDownload {
             let amount: String = progress.downloadedBytes.map { bytes in
@@ -137,8 +137,8 @@ final class EnvironmentTaskController: FormTableController {
                 String(localized: "\(ByteCountFormatter.string(fromByteCount: Int64(max(0, $0)), countStyle: .file))/s")
             } ?? "—"
             sections.append(FormSection("transfer", header: showsStatusSummary ? String(localized: "Download") : nil, rows: [
-                .value("downloaded", title: String(localized: "Downloaded"), detail: amount),
-                .value("speed", title: String(localized: "Speed"), detail: speed),
+                .value("downloaded", title: String(localized: "Downloaded"), detail: amount, systemImage: "arrow.down.circle"),
+                .value("speed", title: String(localized: "Speed"), detail: speed, systemImage: "speedometer"),
             ]))
         }
         sections.append(FormSection("stages", header: String(localized: "Steps"), rows: stageCells.map { .view("stage:" + $0.stage, cell: $0) }))

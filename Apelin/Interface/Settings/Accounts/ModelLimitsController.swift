@@ -13,8 +13,8 @@ final class ModelLimitsController: FormTableController {
     private var images: Bool?
     private lazy var windowField = makeNumberField(title: String(localized: "Context Window"), value: savedLimits?.contextWindow, automatic: automatic?.contextWindow)
     private lazy var outputField = makeNumberField(title: String(localized: "Maximum Output"), value: savedLimits?.maxOutputTokens, automatic: automatic?.maxOutputTokens)
-    private lazy var windowCell = UITableViewCell.formField(windowField)
-    private lazy var outputCell = UITableViewCell.formField(outputField)
+    private lazy var windowCell = UITableViewCell.formField(windowField, systemImage: "rectangle.on.rectangle")
+    private lazy var outputCell = UITableViewCell.formField(outputField, systemImage: "text.alignleft")
     private var savedLimits: AgentModelLimits? {
         ModelLimitsStore.limits(for: provider, model: model)
     }
@@ -58,7 +58,7 @@ final class ModelLimitsController: FormTableController {
             FormSection(
                 "thinking",
                 footer: String(localized: "Shows the thinking level selector for this model in chat. Turn this on only for models that support reasoning effort."),
-                rows: [.toggle("thinking", title: String(localized: "Thinking Levels"), isOn: reasoningEnabled) { [weak self] on in
+                rows: [.toggle("thinking", title: String(localized: "Thinking Levels"), systemImage: "brain", isOn: reasoningEnabled) { [weak self] on in
                     self?.reasoningEnabled = on
                     self?.updateSections()
                 }],
@@ -69,7 +69,7 @@ final class ModelLimitsController: FormTableController {
             sections.append(FormSection(
                 "images",
                 footer: String(localized: "Sends images to this model. When this is off, the model is told that an image was left out."),
-                rows: [.toggle("images", title: String(localized: "Image Input"), isOn: images ?? automatic?.images ?? true) { [weak self] on in
+                rows: [.toggle("images", title: String(localized: "Image Input"), systemImage: "photo", isOn: images ?? automatic?.images ?? true) { [weak self] on in
                     guard let self else { return }
                     images = on == automatic?.images ? nil : on
                     updateSections()
@@ -78,7 +78,7 @@ final class ModelLimitsController: FormTableController {
         }
         if savedLimits != nil {
             sections.append(FormSection("reset", rows: [
-                .action("reset", title: String(localized: "Reset to Automatic"), destructive: true) { [weak self] in
+                .action("reset", title: String(localized: "Reset to Automatic"), systemImage: "arrow.counterclockwise", destructive: true) { [weak self] in
                     self?.resetToAutomatic()
                 },
             ]))

@@ -13,14 +13,14 @@ final class PermissionModeController: FormTableController {
     @objc private dynamic func updateRows() {
         apply([
             FormSection("modes", footer: AgentPermissions.explanation, rows: modes.map { mode in
-                .checkmark("mode.\(mode.rawValue)", title: AgentPermissions.title(for: mode), selected: mode == AgentPermissions.mode) { [weak self] in
+                .checkmark("mode.\(mode.rawValue)", title: AgentPermissions.title(for: mode), systemImage: mode == .confirm ? "lock.shield" : (mode == .relaxed ? "lock.open" : "exclamationmark.shield"), selected: mode == AgentPermissions.mode) { [weak self] in
                     self?.choose(mode)
                 }
             }),
             FormSection(
                 "screen",
                 footer: String(localized: "While this is on, the agent asks you before it opens an app or a link, reads what is on the screen, acts on it, or takes a screenshot, through Apelin’s screen tools or icli, in every permission mode. Turning it off applies to open chats immediately."),
-                rows: [.toggle("screen", title: String(localized: "Ask Before Using the Screen"), isOn: AgentPermissions.asksBeforeScreen) { [weak self] on in
+                rows: [.toggle("screen", title: String(localized: "Ask Before Using the Screen"), systemImage: "iphone", isOn: AgentPermissions.asksBeforeScreen) { [weak self] on in
                     AgentPermissions.asksBeforeScreen = on
                     self?.updateRows()
                 }],

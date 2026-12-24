@@ -42,8 +42,8 @@ final class SDKDetailController: FormTableController {
         navigationItem.rightBarButtonItem = moreItem
 
         let about: [FormRow] = [
-            .value("version", title: String(localized: "Version"), detail: record.version, copyText: record.version),
-            Self.swiftVersion(of: record).map { .value("swift", title: String(localized: "Swift Interfaces"), detail: $0, copyText: $0) },
+            .value("version", title: String(localized: "Version"), detail: record.version, systemImage: "info.circle", copyText: record.version),
+            Self.swiftVersion(of: record).map { .value("swift", title: String(localized: "Swift Interfaces"), detail: $0, systemImage: "swift", copyText: $0) },
         ].compactMap(\.self)
         var sections = [FormSection("about", rows: about)]
         let architectures = Self.architectures(of: record).reduce(into: [String]()) {
@@ -52,9 +52,9 @@ final class SDKDetailController: FormTableController {
             }
         }
         if !architectures.isEmpty {
-            sections.append(FormSection("architectures", header: String(localized: "Architectures"), rows: architectures.map { .value("arch.\($0)", title: $0, style: .plain, copyText: $0) }))
+            sections.append(FormSection("architectures", header: String(localized: "Architectures"), rows: architectures.map { .value("arch.\($0)", title: $0, style: .plain, systemImage: "cpu", copyText: $0) }))
         }
-        sections.append(FormSection("name", rows: [.value("name", title: String(localized: "Name"), detail: record.canonicalName, copyText: record.canonicalName)]))
+        sections.append(FormSection("name", rows: [.value("name", title: String(localized: "Name"), detail: record.canonicalName, systemImage: "tag", copyText: record.canonicalName)]))
         apply(sections)
     }
 

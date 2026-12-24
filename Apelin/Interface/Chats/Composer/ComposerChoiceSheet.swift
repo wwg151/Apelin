@@ -3,7 +3,7 @@ import UIKit
 
 /// A picker's choices in a sheet of the system's own, ported from Luros: on a
 /// phone a card of the sheet's own height with a grabber, on a window wide
-/// enough for one a form sheet. Every picker opens at one height and the
+/// enough for one a form sheet. The model picker opens at half height and the
 /// choices scroll inside it, so a provider listing twenty models opens the
 /// card a provider listing two does, and the row above the keyboard does not
 /// jump from one picker to the next.
@@ -16,14 +16,16 @@ final class ComposerChoiceSheet: UIViewController {
     struct Choice {
         var title: String
         var subtitle: String?
+        var icon: UIImage?
         /// The one the row is set to, marked with a filled circle and spoken
         /// as selected.
         var isSelected: Bool
         var handler: () -> Void
 
-        init(title: String, subtitle: String? = nil, isSelected: Bool, handler: @escaping () -> Void) {
+        init(title: String, subtitle: String? = nil, icon: UIImage? = nil, isSelected: Bool, handler: @escaping () -> Void) {
             self.title = title
             self.subtitle = subtitle
+            self.icon = icon
             self.isSelected = isSelected
             self.handler = handler
         }
@@ -175,7 +177,7 @@ final class ComposerChoiceSheet: UIViewController {
                 stack.setCustomSpacing(4, after: label)
             }
             for choice in group.choices {
-                let row = ChoiceRow(title: choice.title, detail: choice.subtitle, chosen: choice.isSelected)
+                let row = ChoiceRow(title: choice.title, detail: choice.subtitle, icon: choice.icon, chosen: choice.isSelected)
                 row.isEnabled = !loading && failure == nil
                 if !row.isEnabled {
                     row.alpha = 0.55
@@ -216,15 +218,19 @@ final class ComposerChoiceSheet: UIViewController {
 
     /// Presents `sheet` from `presenter`: a card of the sheet's own height on a
     /// phone, a form sheet of it on a window wide enough for one.
-    static func present(_ sheet: ComposerChoiceSheet, from presenter: UIViewController) {
+    static func present(_ sheet: ComposerChoiceSheet, from presenter: UIViewController, halfHeight: Bool = false) {
         // The card needs the bottom of the screen, which the keyboard is on.
         presenter.view.endEditing(true)
         if presenter.viewIfLoaded?.window?.traitCollection.horizontalSizeClass == .compact {
             sheet.modalPresentationStyle = .pageSheet
             if let controller = sheet.sheetPresentationController {
-                controller.detents = [.custom(identifier: .init("choices")) { context in
+                controller.detents = halfHeight ? [.medium(), .large()] : [.custom(identifier: .init("choices")) { context in
                     min(context.maximumDetentValue, height)
                 }]
+                if halfHeight {
+                    controller.selectedDetentIdentifier = .medium
+                    controller.prefersScrollingExpandsWhenScrolledToEdge = false
+                }
                 controller.prefersGrabberVisible = true
                 controller.prefersEdgeAttachedInCompactHeight = true
             }
@@ -243,10 +249,12 @@ private final class ChoiceRow: UIControl {
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
     private let check = UIImageView()
+    private let brand = UIImageView()
+    private var brandSpace: CGFloat { brand.image == nil ? 0 : 36 }
     private static let inset = UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
     private static let checkSize: CGFloat = 22
 
-    init(title: String, detail: String?, chosen: Bool) {
+    init(title: String, detail: String?, icon: UIImage?, chosen: Bool) {
         super.init(frame: .zero)
         backgroundColor = .tertiarySystemFill
         layer.cornerRadius = 10
@@ -267,7 +275,9 @@ private final class ChoiceRow: UIControl {
         check.image = UIImage(systemName: chosen ? "checkmark.circle.fill" : "circle")
         check.tintColor = chosen ? .label : .tertiaryLabel
         check.contentMode = .scaleAspectFit
-        for view in [check, titleLabel, detailLabel] {
+        brand.image = icon
+        brand.contentMode = .scaleAspectFit
+        for view in [brand, check, titleLabel, detailLabel] {
             view.isUserInteractionEnabled = false
             addSubview(view)
         }
@@ -287,7 +297,7 @@ private final class ChoiceRow: UIControl {
     }
 
     private func textWidth(for width: CGFloat) -> CGFloat {
-        max(1, width - Self.inset.left - Self.inset.right - Self.checkSize - 10)
+        max(1, width - Self.inset.left - Self.inset.right - Self.checkSize - 10 - brandSpace)
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
@@ -304,9 +314,10 @@ private final class ChoiceRow: UIControl {
         let width = textWidth(for: bounds.width)
         var y = Self.inset.top
         let titleHeight = ceil(titleLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        titleLabel.frame = CGRect(x: Self.inset.left + Self.checkSize + 10, y: y, width: width, height: titleHeight)
+        titleLabel.frame = CGRect(x: Self.inset.left + (brand.image == nil ? Self.checkSize + 10 : brandSpace), y: y, width: width, height: titleHeight)
+        brand.frame = CGRect(x: Self.inset.left, y: (bounds.height - 26) / 2, width: 26, height: 26)
         check.frame = CGRect(
-            x: Self.inset.left,
+            x: brand.image == nil ? Self.inset.left : bounds.width - Self.inset.right - Self.checkSize,
             y: y + (titleHeight - Self.checkSize) / 2,
             width: Self.checkSize,
             height: Self.checkSize,
@@ -318,7 +329,7 @@ private final class ChoiceRow: UIControl {
             detailLabel.frame = CGRect(x: titleLabel.frame.minX, y: y, width: width, height: detailHeight)
         }
         if effectiveUserInterfaceLayoutDirection == .rightToLeft {
-            for view in [check, titleLabel, detailLabel] {
+            for view in [brand, check, titleLabel, detailLabel] {
                 view.frame.origin.x = bounds.width - view.frame.maxX
             }
         }

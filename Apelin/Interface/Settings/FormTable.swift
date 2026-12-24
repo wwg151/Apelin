@@ -129,24 +129,27 @@ struct FormRow: Equatable {
         )
     }
 
-    static func action(_ id: String, title: String, destructive: Bool = false, enabled: Bool = true, onSelect: @escaping () -> Void) -> Self {
+    static func action(_ id: String, title: String, systemImage: String? = nil, destructive: Bool = false, enabled: Bool = true, onSelect: @escaping () -> Void) -> Self {
         let color: UIColor = enabled ? (destructive ? .systemRed : .tintColor) : .tertiaryLabel
         return Self(
-            id: id, kind: .value(ValueContent(title: title, style: .plain, textColor: color)),
+            id: id, kind: .value(ValueContent(title: title, style: .plain, image: systemImage.map(FormImage.system), imageTint: color, textColor: color)),
             isEnabled: enabled, isSelectable: enabled,
             a11y: FormAccessibility(traits: enabled ? [.button] : [.button, .notEnabled]), onSelect: onSelect,
         )
     }
 
-    static func checkmark(_ id: String, title: String, selected: Bool, onSelect: @escaping () -> Void) -> Self {
+    static func checkmark(_ id: String, title: String, systemImage: String? = nil, selected: Bool, onSelect: @escaping () -> Void) -> Self {
         Self(
-            id: id, kind: .value(ValueContent(title: title, style: .plain, accessory: selected ? .checkmark : .none)),
+            id: id, kind: .value(ValueContent(title: title, style: .plain, image: systemImage.map(FormImage.system), accessory: selected ? .checkmark : .none)),
             isSelectable: true, a11y: FormAccessibility(traits: selected ? [.button, .selected] : [.button]), onSelect: onSelect,
         )
     }
 
-    static func toggle(_ id: String, title: String, isOn: Bool, onChange: @escaping (Bool) -> Void) -> Self {
-        Self(id: id, kind: .toggle(title: title, isOn: isOn), onToggle: onChange)
+    static func toggle(_ id: String, title: String, systemImage: String? = nil, isOn: Bool, onChange: @escaping (Bool) -> Void) -> Self {
+        if let systemImage {
+            return .value(id, title: title, style: .value1, image: FormImage.system(systemImage), toggle: isOn, onToggle: onChange)
+        }
+        return Self(id: id, kind: .toggle(title: title, isOn: isOn), onToggle: onChange)
     }
 
     static func waiting(_ id: String = "waiting", text: String = String(localized: "Loading…")) -> Self {
@@ -456,12 +459,25 @@ extension UILabel {
 }
 
 extension UITableViewCell {
-    static func formField(_ input: UIView, minHeight: CGFloat = 52) -> UITableViewCell {
+    static func formField(_ input: UIView, systemImage: String? = nil, minHeight: CGFloat = 52) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         cell.selectionStyle = .none
         cell.isAccessibilityElement = false
-        cell.contentView.addSubview(input)
-        input.snp.makeConstraints { $0.edges.equalTo(cell.contentView.layoutMarginsGuide) }
+        let content: UIView
+        if let systemImage {
+            let icon = UIImageView(image: UIImage(systemName: systemImage))
+            icon.contentMode = .scaleAspectFit
+            icon.isAccessibilityElement = false
+            let stack = UIStackView(arrangedSubviews: [icon, input])
+            stack.spacing = 12
+            stack.alignment = .center
+            icon.snp.makeConstraints { $0.size.equalTo(23) }
+            content = stack
+        } else {
+            content = input
+        }
+        cell.contentView.addSubview(content)
+        content.snp.makeConstraints { $0.edges.equalTo(cell.contentView.layoutMarginsGuide) }
         // SnapKit would turn off contentView's autoresizing mask, and the cell could no longer hold its width:
         // one long line then stretched the field past the screen (#121).
         cell.contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: minHeight).isActive = true

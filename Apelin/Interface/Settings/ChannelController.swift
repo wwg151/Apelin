@@ -261,19 +261,19 @@ final class ChannelController: FormTableController {
         case .scan:
             return qrRow(state)
         case .code:
-            return .action("code", title: rowTitle(.code)) { [weak self] in self?.askForNumber() }
+            return .action("code", title: rowTitle(.code), systemImage: "number.square") { [weak self] in self?.askForNumber() }
         case .signIn:
             return .value(
-                "signIn", title: rowTitle(.signIn, kind: state.kind), style: .value1, accessory: .disclosureIndicator,
+                "signIn", title: rowTitle(.signIn, kind: state.kind), style: .value1, systemImage: "qrcode.viewfinder", accessory: .disclosureIndicator,
                 onSelect: { [weak self] in
                     self?.change(kind) { try await ApelinService.app.channelSignIn(kind: kind) }
                 },
             )
         case .manualSignIn:
-            return .action("manualSignIn", title: rowTitle(.manualSignIn)) { [weak self] in self?.askForQQCredentials() }
+            return .action("manualSignIn", title: rowTitle(.manualSignIn), systemImage: "key") { [weak self] in self?.askForQQCredentials() }
         case .pair:
             return .value(
-                "pair", title: rowTitle(.pair), style: .value1, textColor: .tintColor, accessory: .disclosureIndicator, onSelect: { [weak self] in
+                "pair", title: rowTitle(.pair), style: .value1, systemImage: "link", textColor: .tintColor, accessory: .disclosureIndicator, onSelect: { [weak self] in
                     if let command = self?.states[kind]?.qqPairingCommand { self?.showQQPairing(command) }
                 },
             )
@@ -287,12 +287,12 @@ final class ChannelController: FormTableController {
         case .qqUnpairedDMs:
             return .value(
                 "qqUnpairedDMs", title: rowTitle(.qqUnpairedDMs), detail: unpairedDMTitle(state.qqAllowsUnpairedDMs == true),
-                style: .value1, systemImage: "person.badge.shield.checkmark", accessory: .disclosureIndicator, onSelect: { [weak self] in
+                style: .value1, systemImage: "person.badge.plus", accessory: .disclosureIndicator, onSelect: { [weak self] in
                     self?.chooseUnpairedDMs()
                 },
             )
         case .signOut:
-            return .action("signOut", title: rowTitle(.signOut), destructive: true) { [weak self] in
+            return .action("signOut", title: rowTitle(.signOut), systemImage: "rectangle.portrait.and.arrow.right", destructive: true) { [weak self] in
                 self?.change(kind) { try await ApelinService.app.channelSignOut(kind: kind) }
             }
         case .project:

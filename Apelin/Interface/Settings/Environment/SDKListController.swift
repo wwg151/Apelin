@@ -39,7 +39,7 @@ final class SDKListController: EnvironmentListController {
             sections.append(FormSection("tasks", header: String(localized: "In Progress"), rows: list.activeTasks.map { handle in
                 .value(
                     "task:" + handle.taskID.rawValue, title: String(localized: "SDK Import"),
-                    detail: String(localized: "In progress. Tap to view."), style: .stacked, detailColor: .secondaryLabel, accessory: .disclosureIndicator,
+                    detail: String(localized: "In progress. Tap to view."), style: .stacked, systemImage: "clock", detailColor: .secondaryLabel, accessory: .disclosureIndicator,
                     onSelect: { [weak self] in
                         let page = EnvironmentTaskController(handle: handle, work: .sdkImport, title: String(localized: "Importing SDK"), doneTitle: String(localized: "SDK Imported"))
                         page.onFinish = { [weak self] in self?.reloadItems() }
@@ -54,7 +54,7 @@ final class SDKListController: EnvironmentListController {
                 .value(
                     "sdk:" + record.id, title: SDKDetailController.displayName(of: record),
                     detail: SDKDetailController.swiftVersion(of: record).map { String(localized: "Swift \($0)") },
-                    style: .stacked, detailColor: .secondaryLabel, accessory: .disclosureIndicator,
+                    style: .stacked, systemImage: "shippingbox", detailColor: .secondaryLabel, accessory: .disclosureIndicator,
                     onSelect: { [weak self] in
                         let page = SDKDetailController(record: record)
                         page.onRemove = { [weak self] in self?.reloadItems() }

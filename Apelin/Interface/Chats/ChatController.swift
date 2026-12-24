@@ -591,6 +591,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 choices: (account.models ?? []).map { model in
                     ComposerChoiceSheet.Choice(
                         title: model,
+                        icon: ModelBrand.brand(for: model)?.icon ?? account.provider.icon ?? UIImage(systemName: "cpu"),
                         isSelected: account.provider == selected?.provider && model == selected?.model,
                     ) { [weak self] in
                         ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
@@ -622,7 +623,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             guard let self, let sheet, self.chat?.id == chat.id else { return }
             self.loadModelChoices(into: sheet, for: chat.id)
         }
-        ComposerChoiceSheet.present(sheet, from: self)
+        ComposerChoiceSheet.present(sheet, from: self, halfHeight: true)
         if let cached = AccountCatalogCache.shared.cachedAccounts {
             let groups = modelGroups(from: cached)
             if !groups.isEmpty {

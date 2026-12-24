@@ -131,7 +131,7 @@ final class SkillsController: FormTableController, UISearchResultsUpdating {
 
         func builtInRow(_ skill: AgentSkill) -> FormRow {
             .value(
-                "skill:" + skill.name, title: skill.name, detail: skill.description, style: .explanatory,
+                "skill:" + skill.name, title: skill.name, detail: skill.description, style: .explanatory, systemImage: "wand.and.stars",
                 textLines: 1, detailLines: 2, accessory: .disclosureIndicator, spinner: loadingSkillName == skill.name,
                 onSelect: { [weak self] in self?.openSkillDetail(skill) },
             )
@@ -143,7 +143,7 @@ final class SkillsController: FormTableController, UISearchResultsUpdating {
                 "userSkill:" + skill.name,
                 title: skill.name,
                 detail: skill.description,
-                style: .explanatory,
+                style: .explanatory, systemImage: "person.crop.circle",
                 textColor: enabled ? nil : .secondaryLabel,
                 textLines: 1,
                 detailLines: 2,
@@ -206,7 +206,7 @@ final class SkillsController: FormTableController, UISearchResultsUpdating {
             sections.append(FormSection("problems", header: String(localized: "Problems"), rows: listing.problems.map { problem in
                 .value(
                     "problem:" + (problem.location ?? "") + "\u{1f}" + problem.message,
-                    title: problem.location ?? String(localized: "Skills Folder"), detail: problem.message, style: .stacked, detailLines: 0,
+                    title: problem.location ?? String(localized: "Skills Folder"), detail: problem.message, style: .stacked, systemImage: "exclamationmark.triangle", detailLines: 0,
                     swipe: problem.location.map { loc in { [weak self] in self?.removeSwipe(location: loc, name: loc) } },
                 )
             }))

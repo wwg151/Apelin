@@ -87,14 +87,23 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
                 updateRows()
             }
             let limits = ModelLimitsStore.limits(for: account.provider, model: model)
-            // Leading checkmark keeps names aligned; trailing button opens model settings (#68, #91, #121).
+            // Keep selection separate from the detail button and the brand.
             return .value(
                 model, title: model, detail: Self.detail(for: limits), style: .plain,
-                image: .symbol(systemName: "checkmark", .semibold), tint: isSelected ? .tintColor : .clear, detailColor: .secondaryLabel, textLines: 0,
+                systemImage: "cpu", image: (ModelBrand.brand(for: model)?.icon ?? account.provider.icon).map { .rendered($0, id: model) },
+                imageMaxSize: 29, reserveImageSize: true, detailColor: .secondaryLabel, textLines: 0,
                 accessoryView: { [weak self] in
-                    UIButton(type: .detailDisclosure, primaryAction: UIAction { [weak self] _ in self?.showLimits(of: model) }).then {
+                    let detail = UIButton(type: .detailDisclosure, primaryAction: UIAction { [weak self] _ in self?.showLimits(of: model) }).then {
                         $0.accessibilityLabel = String(localized: "Model Settings")
                     }
+                    let mark = UIImageView(image: UIImage(systemName: "checkmark"))
+                    mark.alpha = isSelected ? 1 : 0
+                    mark.isAccessibilityElement = false
+                    let stack = UIStackView(arrangedSubviews: [mark, detail])
+                    stack.alignment = .center
+                    stack.spacing = 10
+                    stack.frame.size = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+                    return stack
                 },
                 a11y: FormAccessibility(
                     traits: isSelected ? [.button, .selected] : [.button],

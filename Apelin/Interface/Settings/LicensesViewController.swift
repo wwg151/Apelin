@@ -37,7 +37,7 @@ final class LicensesViewController: FormTableController {
             entries = decoded
         }
         apply([FormSection("licenses", rows: entries.map { entry in
-            .value(entry.name + "\u{1f}" + entry.url + "\u{1f}" + entry.license, title: entry.name, detail: entry.summary, style: .stacked, accessory: .disclosureIndicator, onSelect: { [weak self] in
+            .value(entry.name + "\u{1f}" + entry.url + "\u{1f}" + entry.license, title: entry.name, detail: entry.summary, style: .stacked, systemImage: "doc.plaintext", accessory: .disclosureIndicator, onSelect: { [weak self] in
                 self?.navigationController?.pushViewController(MonospacedTextViewController(title: entry.name, attributedText: entry.attributedText), animated: true)
             })
         })])

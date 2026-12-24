@@ -80,7 +80,7 @@ final class GitHubSkillsController: FormTableController {
                 """),
                 rows: [
                     .view("field", cell: fieldCell),
-                    .action("find", title: String(localized: "Find Skills"), enabled: !link.isEmpty && !isWorking) { [weak self] in self?.findSkills() },
+                    .action("find", title: String(localized: "Find Skills"), systemImage: "magnifyingglass", enabled: !link.isEmpty && !isWorking) { [weak self] in self?.findSkills() },
                 ],
             ),
         ]

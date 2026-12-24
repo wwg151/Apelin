@@ -72,7 +72,9 @@ final class ModelParametersController: FormTableController {
             let detail = saved.map { Self.detail(for: $0) }
                 ?? (automatic?.contextWindow.map { String(localized: "\($0.formatted()) tokens") })
             return .value(
-                model, title: model, detail: detail, style: .stacked,
+                model, title: model, detail: detail, style: .value1,
+                systemImage: "cpu", image: (ModelBrand.brand(for: model)?.icon ?? provider.icon).map { .rendered($0, id: model) },
+                imageMaxSize: 29, reserveImageSize: true,
                 detailColor: .secondaryLabel, textLines: 0, detailLines: 1,
                 accessory: .disclosureIndicator,
                 onSelect: { [weak self] in self?.open(model) },

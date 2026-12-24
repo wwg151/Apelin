@@ -40,7 +40,7 @@ final class MemoryEditorController: FormTableController, UITextViewDelegate {
         ]
         if let record {
             sections.append(FormSection("delete", rows: [
-                .action("delete", title: String(localized: "Delete Memory"), destructive: true) { [weak self] in
+                .action("delete", title: String(localized: "Delete Memory"), systemImage: "trash", destructive: true) { [weak self] in
                     guard let self, !saving else { return }
                     presentConfirmation(title: "Delete Memory?", message: "This memory will no longer be used in future replies.", confirmTitle: "Delete", destructive: true) { [weak self] in
                         guard let self else { return }
