@@ -24,6 +24,10 @@ class ComposerView: ComposerSectionView {
     weak var delegate: Delegate?
 
     private let inputEditor = ComposerInputView()
+
+    @objc dynamic func setExpandedProcess(_ expanded: Bool) {
+        inputEditor.showsExpandedProcess = expanded
+    }
     private let attachmentsBar = ComposerAttachmentsBar()
     private let controlPanel = ComposerControlPanel()
     private var currentDraft = ComposerDraft()

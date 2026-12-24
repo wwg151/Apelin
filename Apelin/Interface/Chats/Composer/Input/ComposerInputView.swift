@@ -9,6 +9,16 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
     private let maxTextHeight: CGFloat = 200
     private let verticalPadding: CGFloat = 8
     private let placeholderLabel = UILabel()
+    @objc dynamic var showsExpandedProcess = false {
+        didSet {
+            guard showsExpandedProcess != oldValue else { return }
+            placeholderLabel.adjustsFontSizeToFitWidth = showsExpandedProcess
+            placeholderLabel.minimumScaleFactor = 0.75
+            placeholderLabel.text = showsExpandedProcess
+                ? String(localized: "Long-press go-to-bottom to fold the process.")
+                : String(localized: "Ask anything")
+        }
+    }
 
     var onImport: ((ComposerImportAction) -> Void)?
     var onBeginEditing: (() -> Void)?

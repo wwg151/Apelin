@@ -156,6 +156,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         latestMessageButton.isHidden = true
         latestMessageButton.alpha = 0
         latestMessageButton.addAction(UIKit.UIAction { [weak self] _ in self?.revealLatestFromButton() }, for: .touchUpInside)
+        let collapsePress = UILongPressGestureRecognizer(target: self, action: #selector(collapseLatestMessagePressed(_:)))
+        collapsePress.cancelsTouchesInView = true
+        latestMessageButton.addGestureRecognizer(collapsePress)
+        latestMessageButton.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: String(localized: "Collapse all and scroll to latest message")) { [weak self] _ in
+                guard let self, self.chat != nil else { return false }
+                self.collapseAndRevealLatestMessage()
+                return true
+            },
+        ]
         latestMessageButton.snp.makeConstraints { make in
             make.centerX.equalTo(safe)
             make.bottom.equalTo(composerBackground.snp.top).offset(-8)
@@ -186,6 +196,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 // rebuilt.
                 row.onToggle = { [weak self] in
                     guard let self else { return }
+                    refreshExpandedProcess()
                     resizeProcess(anchoredAt: message.id) {
                         messageList.invalidateLayout(forRowWith: message.id)
                     }
@@ -530,11 +541,48 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         updateLatestMessageButton()
     }
 
-    private func showTranscript(_ items: [ChatMessage]) {
+    @objc dynamic private func collapseLatestMessagePressed(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        collapseAndRevealLatestMessage()
+    }
+
+    @objc dynamic private func collapseAndRevealLatestMessage() {
+        guard chat != nil else { return }
+        var ids = Set<UUID>()
+        func collect(_ rows: [ChatMessage]) {
+            for row in rows {
+                ids.insert(row.id)
+                collect(row.trace)
+            }
+        }
+        collect(messages)
+        ChatTraceExpansion.collapse(ids: ids)
+        readingPlace = nil
+        holdsLatestMessage = false
+        needsInitialScroll = true
+        // Expansion isn't part of row equality. Drop cached heights offscreen too.
+        replaceMessageList()
+        showTranscript(messages, animated: false)
+        messageList.scrollToBottom(animated: false)
+        view.setNeedsLayout()
+        updateLatestMessageButton()
+    }
+
+    @objc dynamic private func refreshExpandedProcess() {
+        func isOpen(_ row: ChatMessage) -> Bool {
+            ChatTraceExpansion.isExpanded(thought: row.id)
+                || ChatTraceExpansion.isExpanded(call: row.id)
+                || row.trace.contains(where: isOpen)
+        }
+        composer.setExpandedProcess(messages.contains(where: isOpen))
+    }
+
+    private func showTranscript(_ items: [ChatMessage], animated: Bool = true) {
+        refreshExpandedProcess()
         if let page = tracePage, let message = items.first(where: { $0.id == page.messageID }) {
             page.show(message)
         }
-        messageList.apply(items.filter { !$0.role.isApproval }, animated: !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled)
+        messageList.apply(items.filter { !$0.role.isApproval }, animated: animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled)
         syncApproval(in: items)
     }
 
