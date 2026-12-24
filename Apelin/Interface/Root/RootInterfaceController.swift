@@ -377,7 +377,7 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
     private func openGit() {
         guard let project = chatController.chat?.projectName else {
             presentNotice(
-                title: String(localized: "No Project"),
+                title: "No Project",
                 message: String(localized: "This conversation is not in a project, so it has no repository."),
             )
             return

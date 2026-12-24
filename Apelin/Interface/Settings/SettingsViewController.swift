@@ -37,7 +37,7 @@ final class SettingsViewController: FormTableController {
             ]),
             FormSection("agent", header: String(localized: "Agent"), rows: [
                 link("modelProviders", String(localized: "Model Providers")) { ModelProvidersController() },
-                link("modelGroups", String(localized: "Model Groups")) { ModelGroupsController(style: .insetGrouped) },
+                link("modelGroups", String(localized: "Model Groups")) { ModelGroupsController() },
                 link("permissionMode", String(localized: "Permission Mode"), detail: AgentPermissions.title(for: AgentPermissions.mode)) { PermissionModeController() },
                 link("devicePasscode", String(localized: "Device Passcode")) { DevicePasscodeController() },
                 link("instructions", String(localized: "Custom Instructions")) { InstructionsEditorController(scope: .allChats) },
