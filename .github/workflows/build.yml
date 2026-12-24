@@ -119,8 +119,8 @@ jobs:
         with:
           name: apelin-${{ github.sha }}
           path: |
-            build/Packages/wiki.qaq.apelin_*_iphoneos-arm64.deb
-            build/Packages/wiki.qaq.apelin_*_iphoneos-arm64e.deb
+            build/Packages/wiki.qaq.apelin.dev_*_iphoneos-arm64.deb
+            build/Packages/wiki.qaq.apelin.dev_*_iphoneos-arm64e.deb
           if-no-files-found: error
           retention-days: 30
 
@@ -150,7 +150,7 @@ jobs:
           set -euo pipefail
           cd packages
           shopt -s nullglob
-          for id in wiki.qaq.apelin; do
+          for id in wiki.qaq.apelin.dev; do
             for architecture in iphoneos-arm64 iphoneos-arm64e; do
               matches=("${id}_"*"_${architecture}.deb")
               test "${#matches[@]}" -eq 1
@@ -165,7 +165,7 @@ jobs:
               --notes "Automatic rootless and roothide builds of Apelin. Choose the iphoneos-arm64 package for rootless or iphoneos-arm64e for roothide. Extensions are distributed by upstream. The tag identifies the first build; assets are updated by later successful builds." \
               --prerelease
           fi
-          gh release upload "$tag" wiki.qaq.apelin_*_iphoneos-arm64.deb wiki.qaq.apelin_*_iphoneos-arm64e.deb --clobber
+          gh release upload "$tag" wiki.qaq.apelin.dev_*_iphoneos-arm64.deb wiki.qaq.apelin.dev_*_iphoneos-arm64e.deb --clobber
           # Remove legacy aliases only after the original packages are uploaded.
           mapfile -t legacy_aliases < <(gh release view "$tag" --json assets --jq '.assets[].name | select(. == "Apelin-dev-rootless.deb" or . == "Apelin-dev-roothide.deb")')
           for asset in "${legacy_aliases[@]}"; do
@@ -199,7 +199,7 @@ jobs:
           set -euo pipefail
           cd packages
           shopt -s nullglob
-          for id in wiki.qaq.apelin; do
+          for id in wiki.qaq.apelin.dev; do
             for architecture in iphoneos-arm64 iphoneos-arm64e; do
               matches=("${id}_"*"_${architecture}.deb")
               test "${#matches[@]}" -eq 1
@@ -220,8 +220,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p website/debs website/depictions
-          cp packages/wiki.qaq.apelin_*_iphoneos-arm64.deb packages/wiki.qaq.apelin_*_iphoneos-arm64e.deb website/debs/
-          cp src/Documents/Site/depiction.json website/depictions/wiki.qaq.apelin.json
+          cp packages/wiki.qaq.apelin.dev_*_iphoneos-arm64.deb packages/wiki.qaq.apelin.dev_*_iphoneos-arm64e.deb website/debs/
+          cp src/Documents/Site/depiction.json website/depictions/wiki.qaq.apelin.dev.json
 
       - name: Commit and push packages
         shell: bash

@@ -16,6 +16,7 @@ CONSOLE = ROOT / 'Documents' / 'Console'
 SCRIPTS, DEMO, MANIFEST = CONSOLE / 'scripts', CONSOLE / 'demo', CONSOLE / 'device-harness.json'
 PACKAGES, RESULTS, PACKAGING = ROOT / 'build' / 'Packages', ROOT / 'build' / 'Device', ROOT / 'Packaging'
 LAUNCHPAD = Path('/Applications/vphone-launchpad.app/Contents/MacOS/vphone-launchpad-cli')
+PACKAGE_ID = 'wiki.qaq.apelin.dev'
 BUNDLE_ID, APP_GROUP, APP_PROCESS, WIDGET_APPEX = 'wiki.qaq.apelin', 'group.wiki.qaq.apelin', 'Apelin', 'ApelinWidgets.appex'
 CRASH_PREFIXES = ('Apelin', 'apelind', 'apelin-', 'panic-')
 REMOTE_PATH = 'PATH="$PATH:/var/jb/usr/bin:/var/jb/usr/sbin:/var/jb/bin:/var/jb/sbin:/usr/bin:/usr/sbin:/bin:/sbin"'
@@ -290,8 +291,8 @@ class Target:
     def gather(self):
         output = self.text(r'''data="$HOME/Documents/wiki.qaq.apelin"; sec() { printf '\n@@%s\n' "$1"; }
 sec home; printf '%s\n' "$HOME"; sec arch; dpkg --print-architecture 2>/dev/null
-sec root; d=$(dpkg -L wiki.qaq.apelin 2>/dev/null | grep '/usr/libexec/apelind$' | head -1); [ -n "$d" ] && (cd -P "${d%/usr/libexec/apelind}/" 2>/dev/null && pwd -P)
-sec app; dpkg -L wiki.qaq.apelin 2>/dev/null | grep '/Applications/Apelin.app$' | head -1
+sec root; d=$(dpkg -L wiki.qaq.apelin.dev 2>/dev/null | grep '/usr/libexec/apelind$' | head -1); [ -n "$d" ] && (cd -P "${d%/usr/libexec/apelind}/" 2>/dev/null && pwd -P)
+sec app; dpkg -L wiki.qaq.apelin.dev 2>/dev/null | grep '/Applications/Apelin.app$' | head -1
 sec packages; dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Version}\t${Provides}\n' 2>/dev/null | grep '^ii'
 sec toolchains; cat "$data/Environment/Toolchains/registry.json" 2>/dev/null
 sec toolchain-projects; grep -l '"toolchain"' "$data"/Projects/*/apelin-project.json 2>/dev/null
@@ -654,7 +655,7 @@ def _stage_and_sign_app(bundle, staging):
 @contextlib.contextmanager
 def _remote_install_dir(target):
     rdir = target.text(r'''set -eu
-daemon="$(dpkg -L wiki.qaq.apelin | grep "/usr/libexec/apelind$")" && [ -f "$daemon" ] || { echo "cannot locate the installed Apelin daemon; install Apelin before using this updater" >&2; exit 1; }
+daemon="$(dpkg -L wiki.qaq.apelin.dev | grep "/usr/libexec/apelind$")" && [ -f "$daemon" ] || { echo "cannot locate the installed Apelin daemon; install Apelin before using this updater" >&2; exit 1; }
 case "$daemon" in /*) ;; *) echo "installed Apelin daemon path is not absolute" >&2; exit 1 ;; esac
 root="$(cd -P "${daemon%/usr/libexec/apelind}" && pwd -P)"
 dir="$(mktemp -d "${root%/}/.apelin-install.XXXXXXXX")"; trap 'rmdir "$dir"' EXIT
@@ -689,7 +690,7 @@ def _install_apelin_payload(target, *, bundle=None, deb=None, launch=False):
                 target.upload_tar(tmp, 'Apelin.app', f'{rdir}/app.tar')
                 target.stop_app(force=False); say('==> installing')
                 target.run(f'directory={shlex.quote(rdir)}; ' + r'''set -eu
-app="$(dpkg -L wiki.qaq.apelin | grep "/Applications/Apelin.app$")"
+app="$(dpkg -L wiki.qaq.apelin.dev | grep "/Applications/Apelin.app$")"
 cd "$directory" && tar -xf app.tar && rm -f app.tar && chown -R 0:0 Apelin.app && chmod -R u=rwX,go=rX Apelin.app
 mv "$app" Apelin.app.previous && { mv Apelin.app "$app" || { mv Apelin.app.previous "$app"; exit 1; }; } && rm -rf Apelin.app.previous''', root=True, timeout=300)
             else:
@@ -701,12 +702,12 @@ mv "$app" Apelin.app.previous && { mv Apelin.app "$app" || { mv Apelin.app.previ
                 target.run(f'irisin-cli install --yes {shlex.quote(remote_pkg)}', root=True, timeout=600, capture=False)
             say('==> installed; removing the copy')
     say('==> registering the app')
-    app_path = target.text('set -eu; app="$(dpkg -L wiki.qaq.apelin | grep "/Applications/Apelin.app$")"; [ -n "$app" ] && uicache -p "$app" && printf "%s\n" "$app"', root=True).strip()
+    app_path = target.text('set -eu; app="$(dpkg -L wiki.qaq.apelin.dev | grep "/Applications/Apelin.app$")"; [ -n "$app" ] && uicache -p "$app" && printf "%s\n" "$app"', root=True).strip()
     info = target.remote_plist(f'{app_path}/Info.plist')
     got_ver, got_build = str(info.get('CFBundleShortVersionString', '')), str(info.get('CFBundleVersion', ''))
     if exp_ver and got_ver != exp_ver: raise HarnessError(f'installed Apelin version mismatch: expected {exp_ver}, found {got_ver}')
     if exp_build and got_build != exp_build: raise HarnessError(f'installed Apelin build mismatch: expected {exp_build}, found {got_build}')
-    if exp_dpkg and (got_dpkg := target.text(f"dpkg-query -W -f='${{Version}}' {BUNDLE_ID} 2>/dev/null || true").strip()) and got_dpkg != exp_dpkg:
+    if exp_dpkg and (got_dpkg := target.text(f"dpkg-query -W -f='${{Version}}' {PACKAGE_ID} 2>/dev/null || true").strip()) and got_dpkg != exp_dpkg:
         raise HarnessError(f'installed dpkg version mismatch: expected {exp_dpkg}, found {got_dpkg}')
     say(f'==> confirmed Apelin {got_ver or "?"} (build {got_build or "?"})')
     if launch:
@@ -733,13 +734,13 @@ def command_install(target, arguments):
     facts = target.gather() if (not chosen or arguments.extensions or arguments.agent_tools) else None
     arch = (facts['arch'] if facts else '') or 'iphoneos-arm64e'
     if not chosen:
-        if not (apps := sorted(PACKAGES.glob(f'{BUNDLE_ID}_*_{arch}.deb'), key=lambda p: p.stat().st_mtime)):
-            raise HarnessError(f'no {BUNDLE_ID}_*_{arch}.deb in build/Packages/: run `make deb-{"roothide" if arch.endswith("e") else "rootless"}` first')
+        if not (apps := sorted(PACKAGES.glob(f'{PACKAGE_ID}_*_{arch}.deb'), key=lambda p: p.stat().st_mtime)):
+            raise HarnessError(f'no {PACKAGE_ID}_*_{arch}.deb in build/Packages/: run `make deb-{"roothide" if arch.endswith("e") else "rootless"}` first')
         chosen.append(apps[-1])
     if arguments.extensions: chosen += sorted(PACKAGES.glob(f'{BUNDLE_ID}.dev.*_{arch}.deb'))
     if arguments.agent_tools: chosen += sorted(PACKAGES.glob(f'{BUNDLE_ID}.agent-tools.*_{arch}.deb'))
     if not (chosen := list(dict.fromkeys(chosen))): raise HarnessError('nothing to install')
-    app_debs = [d for d in chosen if (_deb_fields(d).get('Package') or d.name.split('_', 1)[0]) == BUNDLE_ID]
+    app_debs = [d for d in chosen if (_deb_fields(d).get('Package') or d.name.split('_', 1)[0]) == PACKAGE_ID]
     other_debs = [d for d in chosen if d not in app_debs]
     if other_debs:
         facts = facts or target.gather()
@@ -787,7 +788,7 @@ pid=$(cat "$JB/var/lib/apelin/session.pid" 2>/dev/null) && kill -0 "$pid" 2>/dev
     c = facts['console']
     for k, v in (
         ('Root', f'{root}; data {facts["data"]}'),
-        ('Apelin', f'{facts["packages"].get(BUNDLE_ID, "?")}, build {build or "?"}{same if build and local else ""}; app {"running" if facts["appRunning"] else "not running"}'),
+        ('Apelin', f'{facts["packages"].get(PACKAGE_ID, "?")}, build {build or "?"}{same if build and local else ""}; app {"running" if facts["appRunning"] else "not running"}'),
         ('Packages', ', '.join(f'{p} {v}' for p, v in interesting) or 'none beside Apelin'),
         ('Daemon', ' '.join(daemon.split()) or 'not running (it starts on demand)'),
         ('Toolchain', ', '.join(t.get('id', '?')[:12] for t in facts['toolchains']) or 'none'),

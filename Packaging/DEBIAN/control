@@ -1,4 +1,5 @@
-Package: wiki.qaq.apelin
+Package: wiki.qaq.apelin.dev
+Conflicts: wiki.qaq.apelin
 Name: Apelin
 Version: @VERSION@
 Architecture: @ARCHITECTURE@
