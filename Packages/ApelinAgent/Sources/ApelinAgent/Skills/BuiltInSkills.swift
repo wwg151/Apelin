@@ -21,10 +21,12 @@ enum BuiltInSkills {
         packageDependencies,
         crashTriage,
         deviceCLI,
+        fridaDebugging,
         gitWorkflow,
         githubActions,
         packageRepository,
         packageDepiction,
+        grillMe,
     ]
 
     /// Every built-in's name begins `apelin-` (owner, 2026-10-25), so none

@@ -4762,6 +4762,14 @@ on, asking on a card and, for one that opens, reads or acts on the screen,
 after the user's consent in the conversation (owner, 2026-10-30),
 roothide's `jbroot` prefix,
 and pointing the user to `https://apt.owngoal.dev` when it is missing.
+`apelin-frida-debugging` (ported from Luros, 2026-12-24) is on-device
+Frida debugging: checking `frida-server`, `python3` and `ldid`, staging
+and retargeting the matching frida Python wheel with its file
+`frida_ios_stage.py`, installing it into the bootstrap's `dist-packages`
+as root only with the user's consent, and attaching through
+`127.0.0.1:27042`; `apelin-grill-me` (ported from Luros, 2026-12-24) is
+grilling a plan one question at a time, each with a recommended
+answer, before any work starts.
 Every built-in's name begins `apelin-` (owner, 2026-10-25), so none takes
 the name of a user's skill of the same subject; `BuiltInSkills.legacyNames`
 lets `apelin_skill_read` find one by its old name when no skill has that
