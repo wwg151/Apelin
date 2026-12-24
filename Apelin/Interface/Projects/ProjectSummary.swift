@@ -3,73 +3,32 @@ import ApelinProtocol
 import ImageIO
 import UIKit
 
-private actor ProjectSummaryCache {
-    static let shared = ProjectSummaryCache()
-
-    private var cached: [ProjectSummary]?
-    private var inFlight: Task<[ProjectSummary], Error>?
-    private var generation: UInt64 = 0
-
-    func invalidate() {
-        generation &+= 1
-        cached = nil
-        inFlight = nil
-    }
-
-    func load(forceRefresh: Bool) async throws -> [ProjectSummary] {
-        if !forceRefresh, let cached {
-            return cached
-        }
-        if !forceRefresh, let inFlight {
-            return try await inFlight.value
-        }
-        if forceRefresh {
-            generation &+= 1
-            inFlight = nil
-        }
-        let startGeneration = generation
-        let task = Task.detached(priority: .userInitiated) {
-            try ProjectSummary.scanDisk()
-        }
-        inFlight = task
-        do {
-            let projects = try await task.value
-            if generation == startGeneration {
-                cached = projects
-            }
-            if inFlight == task {
-                inFlight = nil
-            }
-            return projects
-        } catch {
-            if inFlight == task {
-                inFlight = nil
-            }
-            throw error
-        }
-    }
-}
-
 struct ProjectSummary: Hashable, Sendable {
+    private static let cache = ProjectSummaryCache<ProjectSummary> { try ProjectSummary.scanDisk() }
+
     static func invalidateCache() {
-        Task { await ProjectSummaryCache.shared.invalidate() }
+        Task { await cache.invalidate() }
     }
 
     static func invalidateCacheAndWait() async {
-        await ProjectSummaryCache.shared.invalidate()
+        await cache.invalidate()
     }
 
     static func load(forceRefresh: Bool = false) async throws -> [ProjectSummary] {
-        try await ProjectSummaryCache.shared.load(forceRefresh: forceRefresh)
+        try await cache.load(forceRefresh: forceRefresh)
     }
 
-    fileprivate static func scanDisk() throws -> [ProjectSummary] {
+    private static func scanDisk() throws -> [ProjectSummary] {
         let folder = DataFolder.app
         try folder.makeLevels(to: folder.projects)
-        guard let projectsPath = CanonicalPath.resolve(folder.projects.path) else { throw CocoaError(.fileReadNoSuchFile) }
-        return try FileManager.default.contentsOfDirectory(atPath: folder.projects.path).sorted().compactMap { name in
+        guard let dataRoot = CanonicalPath.resolve(folder.root.path),
+              let projectsPath = CanonicalPath.resolve(folder.projects.path), projectsPath == dataRoot + "/Projects"
+        else { throw CocoaError(.fileReadNoSuchFile) }
+        return try FileManager.default.contentsOfDirectory(atPath: projectsPath).sorted().compactMap { name in
+            var info = stat()
             guard let url = folder.project(named: name), let root = CanonicalPath.resolve(url.path), root == projectsPath + "/" + name,
                   let manifest = CanonicalPath.resolve(root + "/apelin-project.json"), manifest == root + "/apelin-project.json",
+                  lstat(manifest, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
                   let data = try? Data(contentsOf: URL(fileURLWithPath: manifest)),
                   let document = try? JSONCoding.decode(JSONValue.self, from: data),
                   document["projectID"]?.stringValue != nil

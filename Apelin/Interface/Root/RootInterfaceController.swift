@@ -148,6 +148,7 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
 
     @objc private dynamic func enteredForeground() {
         chatRuntime.retryUnsaved()
+        sidebar.refreshProjects()
         StorageWarning.checkFreeSpace(from: self)
     }
 
