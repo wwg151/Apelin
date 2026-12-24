@@ -137,6 +137,10 @@ public enum AgentWorker {
         case .agentClose: await serveAcknowledged(AgentCloseRequest.self, request) { _ = try await state.session($0.sessionID); await state.close(.succeeded, message: "closed") }
         case .agentCredentialImport: await WorkerMain.serve(AgentCredentialImportRequest.self, request) { _ in await CredentialInbox(home: context.assignment.home).importAll(into: keychain) }
         case .agentAccountList: await WorkerMain.serve(AgentAccountListRequest.self, request) { _ in await accounts.list() }
+        case .agentRewritePrompt:
+            await WorkerMain.serve(AgentRewritePromptRequest.self, request) { req in
+                try await PromptRewriter.rewrite(req, home: URL(fileURLWithPath: context.assignment.home, isDirectory: true), installRoot: context.assignment.installRoot, credentials: keychain)
+            }
         case .agentSkillList:
             await WorkerMain.serve(AgentSkillListRequest.self, request) { req in
                 SkillCatalog.listing(

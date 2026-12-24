@@ -98,6 +98,9 @@ cp "$login_profile" "$installed_profile"; chmod 0644 "$installed_profile"
 # installs no extension package can still make a project of every kind: the
 # catalog reads them under <app>/Development, and an installed package of the
 # same id wins over the copy.
+installed_share="${installed_root:?}/usr/share/apelin"
+mkdir -p "$installed_share"
+install -m 0644 "${repository_root:?}/Packaging/PromptOptimization.md" "${installed_share:?}/PromptOptimization.md"
 installed_development="$installed_app/Development"
 mkdir -p "$installed_development"
 for extension in "$repository_root"/Extensions/Development/wiki.qaq.apelin.dev.*; do

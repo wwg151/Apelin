@@ -818,6 +818,10 @@ public extension ApelinService {
         _ = try await send(AgentCloseRequest(sessionID: sessionID))
     }
 
+    func agentRewritePrompt(_ request: AgentRewritePromptRequest) async throws -> AgentRewritePromptResponse {
+        try await send(request)
+    }
+
     func agentSkillList(includeBodies: Bool? = nil, name: String? = nil) async throws -> AgentSkillListResponse {
         try await send(AgentSkillListRequest(includeBodies: includeBodies, name: name))
     }

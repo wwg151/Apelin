@@ -13,7 +13,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case confirmLoaded, confirmLoadedAttach, confirmLoadedCancel, captureScreen, readUITree, uiAction
     case devicePasscodeState, devicePasscodeSave, devicePasscodeRemove
     case agentOpen, agentPrompt, agentSteer, agentAbort, agentCompact, agentConfigure, agentApprove, agentUpdatePolicy, agentAttach, agentList, agentClose
-    case agentRunCode, agentCredentialImport, agentAccountList, agentSkillList, agentAPIConfiguration
+    case agentRunCode, agentCredentialImport, agentAccountList, agentRewritePrompt, agentSkillList, agentAPIConfiguration
     case agentModelList, agentModelActivate, agentSignIn, agentSignInRespond, agentSignInCancel, agentSignOut
     case toolHostOpen, toolHostClose, toolHostCall
     case gitStatus, gitDiff, gitStage, gitUnstage, gitCommit, gitInit, gitClone, gitCloneInto, gitFetch, gitPull, gitPush
@@ -47,7 +47,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .confirmLoaded, .confirmLoadedAttach, .confirmLoadedCancel, .captureScreen, .readUITree, .uiAction,
              .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove: .diagnostics
         case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach, .agentList,
-             .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList, .agentAPIConfiguration,
+             .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentRewritePrompt, .agentSkillList, .agentAPIConfiguration,
              .agentModelList, .agentModelActivate, .agentSignIn, .agentSignInRespond, .agentSignInCancel, .agentSignOut: .agent
         case .toolHostOpen, .toolHostClose, .toolHostCall: .toolHost
         case .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitClone, .gitCloneInto, .gitFetch,
@@ -131,6 +131,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentRunCode: AgentRunCodeRequest.self
         case .agentCredentialImport: AgentCredentialImportRequest.self
         case .agentAccountList: AgentAccountListRequest.self
+        case .agentRewritePrompt: AgentRewritePromptRequest.self
         case .agentSkillList: AgentSkillListRequest.self
         case .agentAPIConfiguration: AgentAPIConfigurationRequest.self
         case .agentModelList: AgentModelListRequest.self

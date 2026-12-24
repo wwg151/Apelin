@@ -5,6 +5,10 @@ import UIKit
 /// message live on the model row under it, in the same card.
 class ComposerInputView: ComposerSectionView, UITextViewDelegate {
     let textView = TextEditorView()
+    let rewriteButton = ComposerRewriteButton()
+    var isBusy = false {
+        didSet { if oldValue != isBusy { setNeedsLayout() } }
+    }
     private let font = UIFont.preferredFont(forTextStyle: .body)
     private let maxTextHeight = ComposerMetrics.Input.maxHeight
     private let inset = ComposerMetrics.Input.inset
@@ -65,7 +69,11 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
         placeholderLabel.isAccessibilityElement = false
         textView.accessibilityLabel = placeholder
 
-        [textView, placeholderLabel].forEach(addSubview)
+        [textView, placeholderLabel, rewriteButton].forEach(addSubview)
+        rewriteButton.draftProvider = { [weak self] in
+            guard let self, textView.markedTextRange == nil else { return "" }
+            return textView.text ?? ""
+        }
         updateReturnKeyType()
         syncTextHeight(animated: false)
     }
@@ -73,7 +81,10 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         let top = inset.top
-        let textWidth = bounds.width
+        let size = ComposerMetrics.Send.diameter
+        rewriteButton.isHidden = isBusy || textView.text.isEmpty
+        rewriteButton.frame = directionalFrame(CGRect(x: bounds.width - size, y: max(0, top - 4), width: size, height: size))
+        let textWidth = max(0, bounds.width - (rewriteButton.isHidden ? 0 : size + 10))
         textView.frame = CGRect(x: 0, y: top, width: textWidth, height: textHeight)
         placeholderLabel.frame = textView.frame
         placeholderLabel.alpha = textView.text.isEmpty ? 1 : 0
@@ -135,6 +146,8 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
 
     @objc dynamic func textViewDidChange(_ textView: UITextView) {
         placeholderLabel.alpha = textView.text.isEmpty ? 1 : 0
+        setNeedsLayout()
+        if rewriteButton.isRewriting { rewriteButton.onCancel?() }
         notifyTextChange(textView.text)
     }
 

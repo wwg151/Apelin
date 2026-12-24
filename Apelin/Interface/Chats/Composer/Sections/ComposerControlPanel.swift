@@ -1,6 +1,7 @@
 import UIKit
 
 final class ComposerControlPanel: ComposerSectionView {
+    var onModelGroups: (() -> Void)?
     var onImport: ((ComposerImportAction) -> Void)?
     @objc dynamic var onOpenChanged: ((Bool) -> Void)?
 
@@ -20,6 +21,10 @@ final class ComposerControlPanel: ComposerSectionView {
         ComposerButton.tile(title: String(localized: "Photo"), icon: "ComposerPhoto") { [weak self] in self?.onImport?(.photos) },
         ComposerButton.tile(title: String(localized: "File"), icon: "ComposerFile") { [weak self] in self?.onImport?(.files) },
         ComposerButton.tile(title: String(localized: "Web"), icon: "ComposerWeb") { [weak self] in self?.onImport?(.web) },
+        ComposerButton.tile(title: String(localized: "Model Groups"), icon: "square.stack.3d.up") { [weak self] in
+            self?.close()
+            self?.onModelGroups?()
+        },
     ]
 
     @objc override dynamic func initializeViews() {

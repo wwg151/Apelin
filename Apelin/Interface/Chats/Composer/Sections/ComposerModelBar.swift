@@ -40,7 +40,6 @@ final class ComposerModelBar: ComposerSectionView {
     private let effortButton = ComposerIconButton(symbolName: "sparkles", label: String(localized: "Reasoning Effort"))
     private let tierButton = ComposerIconButton(symbolName: "hare", label: String(localized: "Speed"))
     let usageButton = ComposerUsageButton()
-    let branchButton = ComposerIconButton(symbolName: "arrow.triangle.branch", label: String(localized: "Branch"))
     let addButton = ComposerIconButton(symbolName: "plus", label: String(localized: "Add Attachment"))
     let sendButton = ComposerIconButton(symbolName: "arrow.up", label: String(localized: "Send"))
 
@@ -67,11 +66,10 @@ final class ComposerModelBar: ComposerSectionView {
     private var visible = true
     private var efforts: [AgentReasoningEffort] = []
     private var tiers: [AgentServiceTier] = []
-    private var branchName: String?
 
     override func initializeViews() {
         super.initializeViews()
-        for control in [modePill, modelButton, effortButton, tierButton, usageButton, branchButton, addButton, sendButton] {
+        for control in [modePill, modelButton, effortButton, tierButton, usageButton, addButton, sendButton] {
             addSubview(control)
         }
         addSubview(workflowButton)
@@ -98,7 +96,6 @@ final class ComposerModelBar: ComposerSectionView {
 
         setControl(effortButton, visible: false)
         setControl(tierButton, visible: false)
-        setControl(branchButton, visible: false)
         setModel(nil, model: nil)
         updateSendButton()
         setVisible(true)
@@ -162,16 +159,6 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    /// Without a branch there is no button.
-    @objc dynamic func setBranch(_ name: String?) {
-        guard name != branchName || (name != nil) != branchButton.isUserInteractionEnabled else { return }
-        branchName = name
-        updateControls { [self] in
-            branchButton.accessibilityValue = name
-            setControl(branchButton, visible: name != nil)
-        }
-    }
-
     func setContextUsage(_ usage: ChatContextUsage?) {
         guard usageButton.usage != usage else { return }
         updateControls { [self] in
@@ -185,8 +172,11 @@ final class ComposerModelBar: ComposerSectionView {
         usageButton.setExpanded(expanded)
     }
 
+    var onBusyChanged: ((Bool) -> Void)?
+
     @objc dynamic func setOutputCancellation(_ cancel: (() -> Void)?) {
         cancelOutput = cancel
+        onBusyChanged?(cancel != nil)
         updateSendButton()
     }
 
@@ -329,6 +319,5 @@ final class ComposerModelBar: ComposerSectionView {
         place(tierButton, desired: !tiers.isEmpty, width: iconSize, height: iconSize, inset: 6, y: iconY)
         limit = maxRight
         place(usageButton, desired: showsUsage, width: ringSize, height: ringSize, inset: 0, y: (bounds.height - ringSize) / 2)
-        place(branchButton, desired: branchName != nil, width: iconSize, height: iconSize, inset: 4, y: iconY)
     }
 }

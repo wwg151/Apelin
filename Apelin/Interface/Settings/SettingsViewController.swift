@@ -37,7 +37,6 @@ final class SettingsViewController: FormTableController {
             ]),
             FormSection("agent", header: String(localized: "Agent"), rows: [
                 link("modelProviders", "cpu", String(localized: "Model Providers")) { ModelProvidersController() },
-                link("modelGroups", "square.stack.3d.up", String(localized: "Model Groups")) { ModelGroupsController() },
                 link("permissionMode", "lock.shield", String(localized: "Permission Mode"), detail: AgentPermissions.title(for: AgentPermissions.mode)) { PermissionModeController() },
                 link("promptInjection", "text.quote", String(localized: "Prompt Injection")) { PromptInjectionController() },
                 link("memories", "brain", String(localized: "Memories"), detail: memorySummary) { MemoriesController() },

@@ -51,8 +51,39 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private weak var modelSheet: ComposerChoiceSheet?
     private var selectionCheck: Task<Void, Never>?
     @objc private dynamic var attachmentImport: ComposerAttachmentImport?
-    private lazy var branchPicker = ChatBranchPicker(bar: composer.modelBar, page: self) { [weak self] project in
-        self?.runtime.records.values.contains { $0.summary.projectName == project && ($0.summary.isWorking || $0.isSending) } ?? false
+    private var rewriteTask: Task<Void, Never>?
+
+    private func cancelRewrite() {
+        rewriteTask?.cancel()
+        rewriteTask = nil
+        composer.rewriteButton.isRewriting = false
+    }
+
+    private func rewrite(_ draft: String) {
+        cancelRewrite()
+        let selection = ChatModelChoice()
+        guard let provider = selection.provider else {
+            presentNotice(title: "Unable to Rewrite", message: String(localized: "Choose a model before rewriting."))
+            return
+        }
+        let request = AgentRewritePromptRequest(text: draft, provider: provider, model: selection.model)
+        composer.rewriteButton.isRewriting = true
+        rewriteTask = Task { [weak self] in
+            defer {
+                if !Task.isCancelled {
+                    self?.rewriteTask = nil
+                    self?.composer.rewriteButton.isRewriting = false
+                }
+            }
+            do {
+                let answer = try await ApelinService.app.agentRewritePrompt(request)
+                try Task.checkCancellation()
+                self?.composer.applyRewrite(original: draft, rewritten: answer.text)
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                self?.presentNotice(title: "Unable to Rewrite", message: error.readableMessage)
+            }
+        }
     }
 
     @objc private dynamic var distanceFromLatestMessage: CGFloat {
@@ -102,6 +133,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         composer.modelBar.onModeChanged = { [weak self] mode in
             ComposerModeStore.set(mode, for: self?.chat?.id)
+        }
+        composer.rewriteButton.onRewrite = { [weak self] in self?.rewrite($0) }
+        composer.rewriteButton.onCancel = { [weak self] in self?.cancelRewrite() }
+        composer.onModelGroups = { [weak self] in
+            guard let self, presentedViewController == nil else { return }
+            let groups = ModelGroupsController()
+            groups.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak groups] _ in
+                groups?.navigationController?.dismiss(animated: true)
+            })
+            present(UINavigationController(rootViewController: groups), animated: true)
         }
         composer.modelBar.onModelTapped = { [weak self] in self?.presentModelPicker() }
         composer.modelBar.onEffortTapped = { [weak self] in self?.presentEffortPicker() }
@@ -341,10 +382,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         composer.modelBar.workflowButton.menu = UIMenu(children: [workflowOptions(chat.id, project: chat.projectName, quick: true)])
         refreshWorkflowMode()
         refreshTodo(for: chat.id)
-        branchPicker.show(chat.projectName, isOpening: true)
         title = chat.displayTitle
         titleView.setTitle(chat.displayTitle, animated: previous != nil && view.window != nil)
         guard previous?.id != chat.id else { return }
+        cancelRewrite()
         (isSwitchingChat, needsInitialScroll, holdsLatestMessage, readingPlace) = (true, true, false, nil)
         pausedThought = nil
         // What a thought the other conversation was writing had drawn is
@@ -392,7 +433,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         if let chat, view.window != nil {
             ConversationNotices.shared.withdraw(session: runtime.records[chat.id]?.sessionID)
         }
-        branchPicker.refresh()
         sayUnsent()
     }
 
@@ -400,7 +440,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         guard let chat, let summary = runtime.records[chat.id]?.summary else { return }
         self.chat = summary
         refreshWorkflowMode()
-        branchPicker.show(summary.projectName)
         if title != summary.displayTitle {
             title = summary.displayTitle
         }

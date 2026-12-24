@@ -23,7 +23,7 @@ enum ComposerButton {
         var config = UIButton.Configuration.plain()
         config.cornerStyle = .fixed
         config.background.cornerRadius = 16
-        config.image = templateImage(UIImage(named: icon), side: 28)
+        config.image = templateImage(UIImage(named: icon) ?? UIImage(systemName: icon), side: 28)
         config.imagePlacement = .top
         config.title = title
         config.titleLineBreakMode = .byTruncatingTail

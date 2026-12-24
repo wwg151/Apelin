@@ -24,11 +24,34 @@ class ComposerView: ComposerSectionView {
     weak var delegate: Delegate?
 
     private let inputEditor = ComposerInputView()
+    var rewriteButton: ComposerRewriteButton { inputEditor.rewriteButton }
+    private let rewriteBar = ComposerRewriteBar()
+    private var undoDraft: (original: String, rewritten: String)? {
+        didSet { setNeedsLayout() }
+    }
+
+    func applyRewrite(original: String, rewritten: String) {
+        guard inputEditor.textView.markedTextRange == nil, draft.text == original, original != rewritten else { return }
+        inputEditor.set(text: rewritten)
+        undoDraft = (original, rewritten)
+        publishNewEditorStatus()
+    }
+
+    private func undoRewrite() {
+        guard let undoDraft, inputEditor.textView.markedTextRange == nil, draft.text == undoDraft.rewritten else { return }
+        if rewriteButton.isRewriting { rewriteButton.onCancel?() }
+        inputEditor.set(text: undoDraft.original)
+        self.undoDraft = nil
+        publishNewEditorStatus()
+    }
 
     @objc dynamic func setExpandedProcess(_ expanded: Bool) {
         inputEditor.showsExpandedProcess = expanded
     }
     private let attachmentsBar = ComposerAttachmentsBar()
+    var onModelGroups: (() -> Void)? {
+        didSet { controlPanel.onModelGroups = onModelGroups }
+    }
     private let controlPanel = ComposerControlPanel()
     private var currentDraft = ComposerDraft()
     private let dropContainer = DropView()
@@ -62,6 +85,14 @@ class ComposerView: ComposerSectionView {
         dropContainer.clipsToBounds = true
         dropContainer.addInteraction(UIDropInteraction(delegate: self))
 
+        addSubview(rewriteBar)
+        rewriteBar.isHidden = true
+        rewriteBar.onUndo = { [weak self] in self?.undoRewrite() }
+        modelBar.onBusyChanged = { [weak self] busy in
+            guard let self else { return }
+            inputEditor.isBusy = busy
+            if busy, rewriteButton.isRewriting { rewriteButton.onCancel?() }
+        }
         inputEditor.onImport = { [weak self] in self?.delegate?.onComposerImport($0) }
         controlPanel.onImport = inputEditor.onImport
         inputEditor.onBeginEditing = { [weak self] in
@@ -77,6 +108,7 @@ class ComposerView: ComposerSectionView {
         inputEditor.onRecallLastMessage = { [weak self] in self?.delegate?.onComposerRecallLastMessage() }
         inputEditor.onTextChanged = { [weak self] text in
             guard let self else { return }
+            if let undoDraft, text != undoDraft.rewritten { self.undoDraft = nil }
             dropContainer.backgroundColor = .clear
             modelBar.hasContent = !text.isEmpty || !currentDraft.attachments.isEmpty
             publishNewEditorStatus()
@@ -198,6 +230,11 @@ class ComposerView: ComposerSectionView {
             }
         }
 
+        rewriteBar.isHidden = presenting || undoDraft == nil
+        if !rewriteBar.isHidden {
+            rewriteBar.frame = CGRect(x: spacing, y: y, width: width, height: rewriteBar.barHeight)
+            y = rewriteBar.frame.maxY + spacing
+        }
         let cardTop = y
         let horizontal = ComposerMetrics.Input.inset.left
         let bottomRoom = ComposerMetrics.Input.inset.bottom
@@ -277,6 +314,8 @@ class ComposerView: ComposerSectionView {
     }
 
     private func applyDraft(_ draft: ComposerDraft) {
+        if rewriteButton.isRewriting { rewriteButton.onCancel?() }
+        undoDraft = nil
         currentDraft = draft
         attachmentsBar.show(draft.attachments)
         inputEditor.hasAttachments = !draft.attachments.isEmpty
