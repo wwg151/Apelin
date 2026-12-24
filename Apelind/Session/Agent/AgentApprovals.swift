@@ -282,6 +282,9 @@ actor AgentSessionTable {
         var project: ResolvedProject
         var mode: ApprovalMode
         var asksBeforeScreen = true
+        /// Let the Agent Unlock the Device: whether this session may press
+        /// unlock on the Lock Screen (`ScreenConsent.mayUnlock`).
+        var allowsUnlock = false
         /// The reader's standing instructions, as the session opened with
         /// them: an agent's session has its opener's.
         var promptInjection: String? = nil
@@ -332,6 +335,12 @@ actor AgentSessionTable {
 
     func setAsksBeforeScreen(_ asks: Bool, session: String) {
         entries[session]?.asksBeforeScreen = asks
+    }
+
+    /// Let the Agent Unlock the Device, as the user has it now: a
+    /// conversation an agent opens from here inherits it.
+    func setAllowsUnlock(_ allows: Bool, session: String) {
+        entries[session]?.allowsUnlock = allows
     }
 
     /// The reader's standing instructions as they are now: a conversation an

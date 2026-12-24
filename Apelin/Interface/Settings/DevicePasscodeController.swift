@@ -2,7 +2,12 @@ import ApelinProtocol
 import SPIndicator
 import UIKit
 
-/// Settings ▸ Agent ▸ Device Passcode: saved in apelin-diagnostics' keychain only after a lock/unlock test passes.
+/// Settings ▸ Permission Mode ▸ Let the Agent Unlock the Device (owner,
+/// 2026-11-21; the page moved there 2026-11-27): the passcode the agent's
+/// unlock uses (`uiAction` `press` `unlock`), saved in apelin-diagnostics'
+/// keychain only after a lock/unlock test passes. Permission Mode pushes
+/// this page to save and test the passcode the unlock switch then uses
+/// (`onSaved`).
 final class DevicePasscodeController: FormTableController {
     private enum Status: Equatable {
         case checking, testing, saved, notSaved, notNeeded, unavailable
@@ -23,6 +28,10 @@ final class DevicePasscodeController: FormTableController {
 
     private var loadState: LoadState = .loading
     @objc private dynamic var isTesting = false
+    /// Called once the passcode the unlock switch needs is saved and tested,
+    /// or the device turned out to need none: Permission Mode then turns
+    /// Let the Agent Unlock the Device on.
+    var onSaved: (() -> Void)?
     private var loader: Task<Void, Never>?
     @objc private dynamic var activation: NSObjectProtocol?
     private var pendingActive: (() -> Void)?
@@ -174,6 +183,9 @@ final class DevicePasscodeController: FormTableController {
         case let .success(response):
             loadState = .loaded(response.state)
             updateRows()
+            if response.state.saved || response.state.device == .noPasscode {
+                onSaved?()
+            }
             report(response.outcome)
         case let .failure(error):
             updateRows()
@@ -202,6 +214,9 @@ final class DevicePasscodeController: FormTableController {
             let answer = try await ApelinService.app.devicePasscodeState()
             loadState = .loaded(answer)
             updateRows()
+            if answer.saved {
+                onSaved?()
+            }
             report(answer.saved ? .saved : .failed)
         } catch {
             loadState = .failed(error)

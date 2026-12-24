@@ -159,6 +159,8 @@ enum AgentHandler {
             resolved.projectName = project.name
             let asksBeforeScreen = ScreenConsent.asks(open.asksBeforeScreen)
             resolved.asksBeforeScreen = asksBeforeScreen
+            let allowsUnlock = ScreenConsent.allowsUnlock(open.allowsUnlock)
+            resolved.allowsUnlock = allowsUnlock
             let handle = await host.registry.create(kind: .agent, owner: .agent, ownerKey: sessionID)
             await host.notices.opened(session: sessionID, task: handle.taskID, headless: open.closeWhenFinished == true)
             await host.approvals.setMode(open.approvalMode, session: sessionID)
@@ -188,7 +190,7 @@ enum AgentHandler {
             await AgentSessionTable.shared.add(
                 AgentSessionTable.Entry(
                     sessionID: sessionID, task: handle, project: project, mode: open.approvalMode,
-                    asksBeforeScreen: asksBeforeScreen, promptInjection: resolved.promptInjection, title: title ?? existing?.title, createdAt: Date(),
+                    asksBeforeScreen: asksBeforeScreen, allowsUnlock: allowsUnlock, promptInjection: resolved.promptInjection, title: title ?? existing?.title, createdAt: Date(),
                     parentSessionID: opener?.sessionID ?? existing?.parentSessionID ?? saved?.parentSessionID,
                     depth: opener.map { $0.depth + 1 } ?? existing?.depth ?? saved?.depth ?? 0,
                     origin: open.origin ?? existing?.origin,
@@ -243,6 +245,9 @@ enum AgentHandler {
             // Apply mode/screen updates before forwarding so early tool calls observe them.
             if let asks = prompt.asksBeforeScreen {
                 await AgentSessionTable.shared.setAsksBeforeScreen(asks, session: prompt.sessionID)
+            }
+            if let unlock = prompt.allowsUnlock {
+                await AgentSessionTable.shared.setAllowsUnlock(unlock, session: prompt.sessionID)
             }
             // The reader's instructions as the app has them now: a
             // conversation an agent opens from here inherits these, not the

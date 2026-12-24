@@ -44,13 +44,35 @@ struct ScreenAndRootConsentTests {
 
         await h.runner.setAsksBeforeScreen(false)
         _ = try await h.run(.screenReadTree)
+        // With the screen switch off, pressing unlock waits for Let the Agent
+        // Unlock the Device; turning that on lets it through.
+        await #expect(throws: ToolDeniedError.self) { _ = try await h.run(.screenInteract, ["action": "press_button", "button": "unlock"]) }
+        #expect(h.fake.requests(ApelinProtocol.UIActionRequest.self).isEmpty)
+        await h.runner.setAllowsUnlock(true)
         _ = try await h.run(.screenInteract, ["action": "press_button", "button": "unlock"])
         #expect(h.fake.requests(ReadUITreeRequest.self).count == 1 && h.fake.requests(ApelinProtocol.UIActionRequest.self).count == 1)
+
+        // The unlock switch in the approval policy: refused while both are
+        // off, in every mode, and allowed once the user turns it on.
+        let unlockFacts = InvocationFacts(tool: .local(.screenInteract), detail: .screenControl(.interact(targetID: nil, action: .pressButton("unlock"))))
+        let strictUnlock = ApprovalPolicy(mode: .confirm, asksBeforeScreen: false, allowsUnlock: true).evaluate(unlockFacts, root: scoped)
+        #expect(strictUnlock == .ask(reason: "This action changes this device. Review it before running.", detail: .none))
+        for mode in [ApprovalMode.confirm, .relaxed, .full] {
+            let refused = ApprovalPolicy(mode: mode, asksBeforeScreen: false, allowsUnlock: false).evaluate(unlockFacts, root: scoped)
+            guard case let .deny(reason) = refused else {
+                Issue.record("expected unlock refusal in \(mode)")
+                continue
+            }
+            #expect(reason.contains("Unlocking the screen is off in Settings ▸ Permission Mode"))
+        }
+        #expect(ApprovalPolicy(mode: .full, asksBeforeScreen: false, allowsUnlock: true).evaluate(unlockFacts, root: scoped) == .allow(.relaxed))
 
         // SystemState reflects the setting while SystemPrompt omits it
         let stateOn = SystemState.make(SystemState.facts(.device, mode: .confirm, asksBeforeScreen: true))
         let stateOff = SystemState.make(SystemState.facts(.device, mode: .confirm, asksBeforeScreen: false))
         #expect(stateOn != stateOff && stateOn.contains("Ask Before Using the Screen: on") && stateOff.contains("Ask Before Using the Screen: off"))
+        let stateUnlock = SystemState.make(SystemState.facts(.device, mode: .confirm, asksBeforeScreen: false, allowsUnlock: true))
+        #expect(stateOn.contains("- Unlocking the screen: allowed.") && stateOff.contains("- Unlocking the screen: off in Settings ▸ Permission Mode.") && stateUnlock.contains("- Unlocking the screen: allowed."))
     }
 
     @Test

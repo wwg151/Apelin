@@ -29,6 +29,7 @@ enum AgentConversationRules {
             modelLimits: open.modelLimits,
             prompt: prompt,
             title: title(open.title),
+            allowsUnlock: opener.allowsUnlock,
             promptInjection: opener.promptInjection,
         )
     }

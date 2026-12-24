@@ -1,4 +1,6 @@
 import enum ApelinProtocol.AgentToolName
+import enum ApelinProtocol.DevicePasscode
+import enum ApelinProtocol.ScreenConsent
 import CryptoKit
 import Foundation
 import KWWKAI
@@ -44,10 +46,26 @@ struct ApprovalPolicy: Sendable, Hashable {
     var mode: ApprovalMode
     var presets: ApprovalPresets = .default
     var asksBeforeScreen = true
+    /// Let the Agent Unlock the Device (`ScreenConsent`): off unless the app
+    /// says the user turned it on. With Ask Before Using the Screen off, this
+    /// is what lets the agent press unlock; off, it is refused here rather
+    /// than asked, and the host refuses it too, in every mode.
+    var allowsUnlock = false
 
     func evaluate(_ facts: InvocationFacts, root: ScopedRoot) -> GateVerdict {
         if case let .outside(path)? = facts.pathCheck {
             return .deny("\(path) is outside the project")
+        }
+        // Let the Agent Unlock the Device: with the screen switch off, that one
+        // is what lets the agent press unlock, and off it is refused here
+        // rather than asked — the host refuses it too, in every mode.
+        if !ScreenConsent.mayUnlock(asksBeforeScreen: asksBeforeScreen, allowsUnlock: allowsUnlock),
+           case let .screenControl(.interact(_, .pressButton(button))) = facts.detail,
+           button == DevicePasscode.unlockButton
+        {
+            return .deny(
+                "Unlocking the screen is off in Settings ▸ Permission Mode: ask the user to unlock the device, or to turn on Let the Agent Unlock the Device there. Never ask for, read or type the passcode, and never run icli device passcode.",
+            )
         }
         if asksBeforeScreen, Self.usesScreen(facts) {
             guard case .screenControl = facts.detail else { return .ask(reason: "What this call does on the screen could not be read. \(Self.screenNote)", detail: .none) }

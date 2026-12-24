@@ -521,6 +521,7 @@ final class ChatRuntime {
             provider: stage?.provider ?? choice.provider, model: stage?.model ?? choice.model, modelDefaults: Preferences.wire,
             reasoningEffort: workflow == nil ? s?.effort : nil, serviceTier: workflow == nil ? s?.tier : nil,
             modelLimits: workflow == nil ? s?.limits : nil, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
+            allowsUnlock: AgentPermissions.allowsUnlock,
             runMode: ComposerModeStore.mode(for: id), workflow: workflow,
             promptInjection: Preferences.PromptInjection.forPrompt,
         )
@@ -610,6 +611,7 @@ final class ChatRuntime {
             projectName: record.summary.projectName, temporaryID: record.summary.projectName == nil ? id.uuidString : nil,
             sessionID: record.sessionID, provider: stage?.provider ?? choice.provider, model: stage?.model ?? choice.model, modelDefaults: Preferences.wire, approvalMode: AgentPermissions.mode,
             asksBeforeScreen: AgentPermissions.asksBeforeScreen, reasoningEffort: stage == nil ? s?.effort : nil, serviceTier: stage == nil ? s?.tier : nil, modelLimits: stage == nil ? s?.limits : nil,
+            allowsUnlock: AgentPermissions.allowsUnlock,
             promptInjection: Preferences.PromptInjection.wire,
         )
         request.modelGroup = workflowOnly ? nil : choice.group

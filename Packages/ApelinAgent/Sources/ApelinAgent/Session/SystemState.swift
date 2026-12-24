@@ -43,13 +43,17 @@ enum SystemState {
         var mode: ApprovalMode
         var runMode: AgentRunMode = .build
         var asksBeforeScreen = true
+        /// Whether this session may press unlock on the Lock Screen
+        /// (`ScreenConsent.mayUnlock`): decided when the facts are made, from
+        /// the two app settings.
+        var canUnlock = false
         var changes: [String] = []
         var hostRestarted = false
         var installRoot: String?
     }
 
-    static func facts(_ source: SystemStateSource, mode: ApprovalMode, asksBeforeScreen: Bool = true, runMode: AgentRunMode = .build, changes: [String] = [], hostRestarted: Bool = false, installRoot: String? = nil) -> Facts {
-        Facts(languages: source.languages(), region: source.region(), date: source.now(), timeZone: source.timeZone(), mode: mode, runMode: runMode, asksBeforeScreen: asksBeforeScreen, changes: changes, hostRestarted: hostRestarted, installRoot: installRoot)
+    static func facts(_ source: SystemStateSource, mode: ApprovalMode, asksBeforeScreen: Bool = true, allowsUnlock: Bool = false, runMode: AgentRunMode = .build, changes: [String] = [], hostRestarted: Bool = false, installRoot: String? = nil) -> Facts {
+        Facts(languages: source.languages(), region: source.region(), date: source.now(), timeZone: source.timeZone(), mode: mode, runMode: runMode, asksBeforeScreen: asksBeforeScreen, canUnlock: ScreenConsent.mayUnlock(asksBeforeScreen: asksBeforeScreen, allowsUnlock: allowsUnlock), changes: changes, hostRestarted: hostRestarted, installRoot: installRoot)
     }
 
     static func make(_ facts: Facts) -> String {
@@ -74,6 +78,13 @@ enum SystemState {
             "- Approval mode: \(modeName(facts.mode)).",
             "- Ask Before Using the Screen: \(facts.asksBeforeScreen ? "on" : "off").",
         ]
+        // Let the Agent Unlock the Device, the app's other switch: said here, not
+        // in the system prompt, because it can change between messages.
+        lines.append(
+            facts.canUnlock
+                ? "- Unlocking the screen: allowed. While the device is locked, press unlock with apelin_screen_interact before asking the user to unlock it."
+                : "- Unlocking the screen: off in Settings ▸ Permission Mode. Do not press unlock: ask the user to unlock the device, or to turn on Let the Agent Unlock the Device there.",
+        )
         if let instruction = facts.runMode.instruction {
             lines.append("- Run mode: Plan. \(instruction)")
         } else if facts.runMode == .auto {

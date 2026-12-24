@@ -2859,8 +2859,9 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   agent 可以走 apelin 的接口去 unlock device（唤醒、解锁、进入主屏幕），方便自动化测试。
   密码保存到 keychain，要求调用 icli 设备解锁的 command line 测试通过才允许使用。
   注意避免多次调用错误密码导致设备被锁"; `Operations/DevicePasscode.swift`,
-  `ApelinDiagnosticsWorker/DevicePasscode/`, Settings ▸ Agent ▸ Device
-  Passcode, `Apelin/Interface/Settings/DevicePasscodeController.swift`).
+  `ApelinDiagnosticsWorker/DevicePasscode/`, Settings ▸ Permission Mode ▸
+  Let the Agent Unlock the Device, which pushes
+  `Apelin/Interface/Settings/DevicePasscodeController.swift`).
   The user saves this device's passcode in Settings so that an agent can
   unlock the device for automated testing. apelin-diagnostics alone keeps
   it, in the keychain (`KeychainDevicePasscodeStore`: service and access

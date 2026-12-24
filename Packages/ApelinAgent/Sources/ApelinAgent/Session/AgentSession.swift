@@ -348,6 +348,12 @@ actor AgentSession {
         await runner.setAsksBeforeScreen(asks)
     }
 
+    /// Let the Agent Unlock the Device, as the app has it now: from the next
+    /// call on, and in the next message's `<system-state>`.
+    func setAllowsUnlock(_ allows: Bool) async {
+        await runner.setAllowsUnlock(allows)
+    }
+
     /// The reader's standing instructions (Settings ▸ Agent ▸ Prompt
     /// Injection), as the app has them now: "" while the switch is off.
     ///
@@ -448,6 +454,7 @@ actor AgentSession {
             configuration.systemState,
             mode: runner.approvalMode,
             asksBeforeScreen: runner.asksBeforeScreen,
+            allowsUnlock: runner.allowsUnlock,
             runMode: runMode,
             changes: changes,
             hostRestarted: delta && restartUntoldBefore,
@@ -675,6 +682,7 @@ actor AgentSession {
         if let defaults = prompt.modelDefaults { setModelDefaults(defaults) }
         await applyRunMode(prompt.runMode ?? .build, approvalMode: prompt.approvalMode)
         if let asks = prompt.asksBeforeScreen { await setAsksBeforeScreen(asks) }
+        if let unlock = prompt.allowsUnlock { await setAllowsUnlock(unlock) }
         guard !aborted else { throw CancellationError() }
         if state.phase == .implementation, runMode == .plan {
             throw ApelinError(.badRequest, "Switch to Build first / 请先切换至构建模式")

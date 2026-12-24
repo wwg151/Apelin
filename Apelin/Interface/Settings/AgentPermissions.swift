@@ -24,6 +24,20 @@ enum AgentPermissions {
         }
     }
 
+    /// Let the Agent Unlock the Device (owner, 2026-11-27): off unless the
+    /// reader turned it on. It shows in Permission Mode only while Ask Before
+    /// Using the Screen is off, and while it is on the agent may press unlock
+    /// on the Lock Screen with the passcode saved and tested there (a device
+    /// with no passcode needs none).
+    static var allowsUnlock: Bool {
+        get { UserDefaults.standard.object(forKey: "agent.allowsUnlock") as? Bool ?? false }
+        set {
+            guard newValue != allowsUnlock else { return }
+            UserDefaults.standard.set(newValue, forKey: "agent.allowsUnlock")
+            NotificationCenter.default.post(name: .agentPermissionsChanged, object: nil)
+        }
+    }
+
     static func title(for mode: ApprovalMode) -> String {
         switch mode {
         case .confirm: String(localized: "Strict")

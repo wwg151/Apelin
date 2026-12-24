@@ -139,6 +139,15 @@ actor ToolRunner {
         policy.asksBeforeScreen = asks
     }
 
+    /// Let the Agent Unlock the Device (`ScreenConsent`), as the app has it.
+    func setAllowsUnlock(_ allows: Bool) {
+        policy.allowsUnlock = allows
+    }
+
+    var allowsUnlock: Bool {
+        policy.allowsUnlock
+    }
+
     func turnEnded() {
         notices.turnEnded()
     }

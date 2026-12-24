@@ -677,7 +677,41 @@ func screenConsentChecks() async {
     let pApp = AgentConversationRules.appPrompt(AgentPromptRequest(sessionID: off.sessionID, text: "go", asksBeforeScreen: false))
     check(!wtPass && appPass && !noSessPass && offTree && offTap && offIcli == .mobile(preset: nil) && !onAgain && offAgain && strictOffOK == .mobile(preset: nil) && frUnasked == nil && !frUnverified && frMob == nil && frRoot == .root && afterClose == nil && c1?.asksBeforeScreen == true && c2?.asksBeforeScreen == false && p1 != nil && p1?.asksBeforeScreen == nil && pApp.asksBeforeScreen == false, "screen consent toggles, app bypass, root icli, close cleanup and conversation inheritance")
 
-    // Issue #121: agentUpdatePolicy is app-only and descendant lookup reaches nested child chats
+    // Let the Agent Unlock the Device: with Ask Before Using the Screen
+    // off, pressing unlock is the unlock switch's to allow, in every mode,
+    // and every other action passes as before.
+    let unlock = UIActionRequest(action: .press(button: DevicePasscode.unlockButton))
+    let wake = UIActionRequest(action: .press(button: "wake"))
+    check(!ScreenConsent.allowsUnlock(nil) && !ScreenConsent.allowsUnlock(false) && ScreenConsent.allowsUnlock(true), "absent is off; only true turns unlocking on")
+    check(
+        ScreenConsent.mayUnlock(asksBeforeScreen: true, allowsUnlock: false)
+            && ScreenConsent.mayUnlock(asksBeforeScreen: false, allowsUnlock: true)
+            && !ScreenConsent.mayUnlock(asksBeforeScreen: false, allowsUnlock: false),
+        "either switch lets an unlock, and neither keeps it out"
+    )
+    for mode: ApprovalMode in [.confirm, .relaxed, .full] {
+        let entry = await env.session("scr-unlock-\(mode.rawValue)", mode: mode, asks: false)
+        let refused = await passes(unlock, from: entry)
+        let woken = await passes(wake, from: entry)
+        await env.table.setAllowsUnlock(true, session: entry.sessionID)
+        let allowed = await passes(unlock, from: entry)
+        // The screen switch, on again, asks for the unlock as for any use.
+        await env.table.setAllowsUnlock(false, session: entry.sessionID)
+        await env.table.setAsksBeforeScreen(true, session: entry.sessionID)
+        let asked = await passes(unlock, from: entry)
+        let unlockDetail = json(#"{"screenControl":{"operation":"uiAction","request":{"action":{"press":{"button":"unlock"}}}}}"#)
+        await askAndRelay(entry, "unlock", tool: .screenInteract, detail: unlockDetail)
+        let approved = await passes(unlock, from: entry)
+        check(!refused && woken && allowed && !asked && approved, "\(mode): unlock waits for the unlock switch, and the screen switch asks for it as for any use")
+    }
+    let unlockLax = await env.session("scr-unlock-opener", mode: .relaxed, asks: false)
+    await env.table.setAllowsUnlock(true, session: unlockLax.sessionID)
+    let unlockOpener = await env.table.entry(unlockLax.sessionID) ?? unlockLax
+    let c3 = try? AgentConversationRules.childOpen(AgentOpenRequest(approvalMode: .relaxed, prompt: "go", allowsUnlock: false), opener: unlockOpener, target: env.project)
+    let c4 = try? AgentConversationRules.childOpen(AgentOpenRequest(approvalMode: .relaxed, prompt: "go", allowsUnlock: true), opener: mixed, target: env.project)
+    check(c3?.allowsUnlock == true && c4?.allowsUnlock == false, "a child takes its opener's unlock switch, never the one it sent")
+
+        // Issue #121: agentUpdatePolicy is app-only and descendant lookup reaches nested child chats
     check(CallerPolicy.allows(.app, .agentUpdatePolicy) && !CallerPolicy.allows(.worker(.agent, instance: "s"), .agentUpdatePolicy), "agentUpdatePolicy is restricted to app caller")
     let rootSess = await env.session("pol-root", mode: .relaxed, asks: true)
     let childSess = await env.session("pol-child", mode: .relaxed, asks: true, parent: rootSess.sessionID, depth: 1)

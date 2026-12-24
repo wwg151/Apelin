@@ -54,6 +54,9 @@ public enum AgentWorker {
                 if let asks = prompt.asksBeforeScreen {
                     await session.setAsksBeforeScreen(asks)
                 }
+                if let unlock = prompt.allowsUnlock {
+                    await session.setAllowsUnlock(unlock)
+                }
                 // Each prompt carries the reader's injection as the app has
                 // it now, so a chat that was already open hears the switch:
                 // the worker says so in this message's `<system-state>`.
@@ -257,7 +260,7 @@ actor WorkerState {
             session = try await AgentSession(
                 configuration: AgentSessionConfiguration(
                     id: sessionID, project: identity, temporaryID: open.temporaryID, provider: AgentWorker.provider(open), modelGroup: open.workflowOnly == true ? nil : open.modelGroup,
-                    approval: ApprovalPolicy(mode: open.approvalMode, asksBeforeScreen: ScreenConsent.asks(open.asksBeforeScreen)),
+                    approval: ApprovalPolicy(mode: open.approvalMode, asksBeforeScreen: ScreenConsent.asks(open.asksBeforeScreen), allowsUnlock: ScreenConsent.allowsUnlock(open.allowsUnlock)),
                     dataRoot: dataRoot, thinking: .init(rawValue: open.reasoningEffort?.rawValue ?? "off") ?? .off,
                     serviceTier: AgentWorker.serviceTier(open.serviceTier), modelLimits: open.modelLimits,
                     modelDefaults: open.modelDefaults ?? .init(),
