@@ -851,13 +851,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             return
         }
         let editor = composer.draft
-        let stages = workflowSettings(chat.projectName).stages.compactMap { $0 }
+        let settings = workflowSettings(chat.projectName)
+        let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
+        let stages = settings.resolvedStages(single: single) ?? []
         let revision = runtime.workflowStatus(chat.id)?.revision
         let current: @MainActor (ChatController) -> Bool = { page in
             let settings = page.workflowSettings(chat.projectName)
+            let currentSingle = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
             let live = page.composer.draft
             return page.canChangeWorkflow(chat.id) && settings.matches(
-                stages, editor: editor, live: live, revision: revision, current: page.runtime.workflowStatus(chat.id)?.revision,
+                stages, single: currentSingle, editor: editor, live: live, revision: revision, current: page.runtime.workflowStatus(chat.id)?.revision,
             )
         }
         checkingWorkflow = true
@@ -866,7 +869,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             defer { self.checkingWorkflow = false }
             let choices = await self.workflowChoices()
             guard current(self), self.presentedViewController == nil else { return }
-            guard self.workflowSettings(chat.projectName).available(in: choices) else {
+            guard settings.available(in: choices, single: single) else {
                 self.presentNotice(title: "Collaborative Workflow", message: String(localized: "Use the workflow button to select an available model for each stage."))
                 return
             }
@@ -927,10 +930,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private var displayedCollaboration: Bool?
     private func refreshWorkflowMode() {
         guard let chat else { return }
-        let enabled = workflowActive(chat.id) || workflowSettings(chat.projectName).enabled
-        guard displayedCollaboration != enabled else { return }
-        displayedCollaboration = enabled
-        composer.modelBar.setWorkflowMode(enabled)
+        let multi = workflowSettings(chat.projectName).modelMode == .multi
+        guard displayedCollaboration != multi else { return }
+        displayedCollaboration = multi
+        composer.modelBar.setWorkflowMode(multi)
     }
 
     private func workflowChoices() async -> [WorkflowModel] {
@@ -969,17 +972,19 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 self.refreshWorkflowMode()
                 action.state = next.enabled ? .on : .off
             }]
-            for i in labels.indices {
-                let models = choices.map { choice in
-                    let current = settings.stages[i]
-                    let selected = current?.provider == choice.provider && current?.model == choice.model
-                    return UIKit.UIAction(title: describe(choice), state: selected ? .on : .off) { _ in
-                        var next = WorkflowSettings.load(key) ?? settings
-                        next.stages[i] = choice
-                        next.save(key)
+            if settings.modelMode == .multi {
+                for i in labels.indices {
+                    let models = choices.map { choice in
+                        let current = settings.stages[i]
+                        let selected = current?.provider == choice.provider && current?.model == choice.model
+                        return UIKit.UIAction(title: describe(choice), state: selected ? .on : .off) { _ in
+                            var next = WorkflowSettings.load(key) ?? settings
+                            next.stages[i] = choice
+                            next.save(key)
+                        }
                     }
+                    rows.append(UIMenu(title: labels[i], subtitle: settings.stages[i].map(describe), children: models))
                 }
-                rows.append(UIMenu(title: labels[i], subtitle: settings.stages[i].map(describe), children: models))
             }
             return UIMenu(title: title, children: rows)
         }
@@ -992,27 +997,28 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 self.refreshWorkflowMode()
             })
         }
+        let key = projectKey ?? globalKey
         if quick {
-            let enabled = workflowActive(id) || active.enabled
-            let key = projectKey ?? globalKey
             let modes = [false, true].map { multi in
                 UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
                          image: UIImage(systemName: multi ? "person.3" : "person"),
-                         attributes: locked ? .disabled : [], state: enabled == multi ? .on : .off) { [weak self] _ in
+                         attributes: locked ? .disabled : [], state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
                     guard let self, self.canChangeWorkflow(id) else { return }
                     var next = self.workflowSettings(project)
-                    next.enabled = multi
+                    next.modelMode = multi ? .multi : .single
                     next.save(key)
                     self.refreshWorkflowMode()
                 }
             }
             let stages = configure("", key, active).children.dropFirst()
+            let roleChoices = active.enabled && active.modelMode == .multi ? Array(stages) : []
             return [UIMenu(options: .displayInline, children: modes),
-                    UIMenu(options: .displayInline, children: Array(stages)), workflowMenu(id, project: project)]
+                    UIMenu(options: .displayInline, children: roleChoices), workflowMenu(id, project: project)]
         }
         let status = runtime.workflowStatus(id)
-        let configured = active.stages.compactMap { $0 }
-        let valid = configured.count == 3 && configured.allSatisfy { choices.contains($0) }
+        let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
+        let configured = active.resolvedStages(single: single) ?? []
+        let valid = active.available(in: choices, single: single)
         let frozen = status.map { [$0.choices.design, $0.choices.implementation, $0.choices.review] }
         let placeholder = WorkflowModel(provider: .openAI, model: "")
         let models = frozen ?? (valid ? configured : Array(repeating: placeholder, count: 3))

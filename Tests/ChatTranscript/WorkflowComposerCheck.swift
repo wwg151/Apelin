@@ -12,7 +12,7 @@ func checkWorkflowComposer() throws {
     let b = WorkflowModel(provider: .openAI, model: "b")
     let c = WorkflowModel(provider: .openAI, model: "c")
     check(settings(nil).route(active: false) == .ordinary)
-    let global = WorkflowSettings(enabled: true, stages: [a, b, c])
+    let global = WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, b, c])
     global.save("workflow.global", defaults: defaults)
     check(settings("one").route(active: false) == .workflow)
     WorkflowSettings().save("workflow.project.one", defaults: defaults)
@@ -22,17 +22,39 @@ func checkWorkflowComposer() throws {
     defaults.removeObject(forKey: "workflow.project.one")
     check(settings("one").stages == global.stages)
     check(!global.available(in: [a, b]))
-    check(!WorkflowSettings(enabled: true, stages: [a, nil, c]).available(in: [a, b, c]))
-    check(WorkflowSettings(enabled: true, stages: [a, a, a]).available(in: [a]))
+    check(!WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, nil, c]).available(in: [a, b, c]))
+    check(WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, a, a]).available(in: [a]))
+    let singleSettings = WorkflowSettings(enabled: true, modelMode: .single, stages: [b, c, a])
+    check(singleSettings.resolvedStages(single: a) == [a, a, a])
+    check(singleSettings.available(in: [a], single: a))
+    check(singleSettings.route(active: false) == .workflow)
+    check(WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, b, c]).route(active: false) == .workflow)
+    check(!singleSettings.available(in: [b, c], single: a))
+    let multiSettings = WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, b, c])
+    check(multiSettings.resolvedStages(single: a) == [a, b, c])
+    check(!WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, nil, c]).available(in: [a, b, c], single: a))
+    check(!multiSettings.matches([a, b, c], single: b, editor: ComposerDraft(text: "goal"), live: ComposerDraft(text: "goal"), revision: UUID(), current: UUID()))
+    var switched = multiSettings
+    switched.modelMode = .single
+    check(switched.enabled && switched.stages == [a, b, c])
+    let encodedLegacy = try JSONEncoder().encode(global)
+    var legacyObject = try JSONSerialization.jsonObject(with: encodedLegacy) as! [String: Any]
+    legacyObject.removeValue(forKey: "modelMode")
+    let migratedLegacy = try JSONDecoder().decode(WorkflowSettings.self, from: JSONSerialization.data(withJSONObject: legacyObject))
+    check(migratedLegacy.enabled && migratedLegacy.modelMode == .multi && migratedLegacy.stages == [a, b, c])
+    let legacyDisabled = try JSONDecoder().decode(WorkflowSettings.self, from: Data("{\"enabled\":false,\"stages\":[null,null,null]}".utf8))
+    check(!legacyDisabled.enabled && legacyDisabled.modelMode == .single)
 
     let draft = ComposerDraft(text: "goal")
     let revision = UUID()
     func current(_ live: ComposerDraft, _ config: WorkflowSettings, _ latest: UUID?) -> Bool {
         config.matches([a, b, c], editor: draft, live: live, revision: revision, current: latest)
     }
-    check(current(draft, global, revision))
+    check(multiSettings.matches([a, b, c], editor: draft, live: draft, revision: revision, current: revision))
+    check(!singleSettings.matches([a, a, a], single: nil, editor: draft, live: draft, revision: revision, current: revision))
+    check(!singleSettings.matches([a, a, a], single: b, editor: draft, live: draft, revision: revision, current: revision))
     check(!current(draft, global, UUID()))
-    check(!current(draft, WorkflowSettings(enabled: true, stages: [a, c, b]), revision))
+    check(!current(draft, WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, c, b]), revision))
     check(!current(ComposerDraft(text: draft.text), global, revision))
     var changed = draft
     changed.text += "!"

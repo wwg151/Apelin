@@ -2,8 +2,26 @@ import ApelinProtocol
 import Foundation
 
 struct WorkflowSettings: Codable {
+    enum ModelMode: String, Codable { case single, multi }
+
     var enabled = false
+    var modelMode: ModelMode = .single
     var stages: [WorkflowModel?] = [nil, nil, nil]
+
+    private enum CodingKeys: String, CodingKey { case enabled, modelMode, stages }
+
+    init(enabled: Bool = false, modelMode: ModelMode = .single, stages: [WorkflowModel?] = [nil, nil, nil]) {
+        self.enabled = enabled
+        self.modelMode = modelMode
+        self.stages = stages
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        modelMode = try values.decodeIfPresent(ModelMode.self, forKey: .modelMode) ?? (enabled ? .multi : .single)
+        stages = try values.decodeIfPresent([WorkflowModel?].self, forKey: .stages) ?? [nil, nil, nil]
+    }
 
     static func load(_ key: String, defaults: UserDefaults = .standard) -> Self? {
         guard let data = defaults.data(forKey: key),
@@ -26,12 +44,22 @@ struct WorkflowSettings: Codable {
         active ? .blocked : enabled ? .workflow : .ordinary
     }
 
-    func available(in choices: [WorkflowModel]) -> Bool {
-        stages.count == 3 && stages.allSatisfy { $0.map { choices.contains($0) } == true }
+    func resolvedStages(single: WorkflowModel?) -> [WorkflowModel]? {
+        guard enabled else { return nil }
+        if modelMode == .single {
+            guard let single else { return nil }
+            return Array(repeating: single, count: 3)
+        }
+        let configured = stages.compactMap { $0 }
+        return configured.count == 3 ? configured : nil
     }
 
-    func matches(_ models: [WorkflowModel], editor: ComposerDraft, live: ComposerDraft, revision: UUID?, current: UUID?) -> Bool {
-        enabled && stages.compactMap { $0 } == models && revision == current
+    func available(in choices: [WorkflowModel], single: WorkflowModel? = nil) -> Bool {
+        resolvedStages(single: single)?.allSatisfy(choices.contains) == true
+    }
+
+    func matches(_ models: [WorkflowModel], single: WorkflowModel? = nil, editor: ComposerDraft, live: ComposerDraft, revision: UUID?, current: UUID?) -> Bool {
+        enabled && resolvedStages(single: single) == models && revision == current
             && live.id == editor.id && live.text == editor.text && live.attachments.isEmpty
     }
 }
