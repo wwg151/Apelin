@@ -497,6 +497,9 @@ public struct GitService: Sendable {
     }
 
     static func checkBranchName(_ branch: String) throws {
+        if let problem = GitBranchName.problem(branch) {
+            throw ApelinError(.badRequest, problem)
+        }
         guard GitRepository.isValidBranchName(branch) else {
             throw ApelinError(.badRequest, "\(branch.debugDescription) is not a branch name")
         }
