@@ -14,12 +14,21 @@ struct PromptState: Equatable {
     var buildSystem: ProjectBuildSystem
     /// The user switches branches from the chat (issue #121), and the first message names the one of that time.
     var checkedOut: String?
+    /// The reader's standing instructions (Settings ▸ Agent ▸ Prompt
+    /// Injection), as the app last sent them; empty while they are off or
+    /// nothing is written. Unlike the rest, these are the reader's own switch:
+    /// turning it on or off reaches a chat that was already open at its next
+    /// message, which is the only way it can — the system prompt is still the
+    /// bytes the session opened with (`injectionChanges`).
+    var injected: String = ""
 
     static let maximumQuoted = 300
     static let maximumInstructions = 2000
     static let maximumDelta = 4000
 
-    static func read(_ configuration: AgentSessionConfiguration, root: ScopedRoot, skills: [SkillDocument], device: DeviceFacts = .current, toolExtensions: [OfferedToolExtension]? = nil) -> PromptState {
+    /// `injected`: the reader's instructions as the app last sent them; nil
+    /// reads the configuration's, which are the ones a session opened with.
+    static func read(_ configuration: AgentSessionConfiguration, root: ScopedRoot, skills: [SkillDocument], device: DeviceFacts = .current, toolExtensions: [OfferedToolExtension]? = nil, injected: String? = nil) -> PromptState {
         let memory = try? MemoryStore(root: configuration.dataRoot.url).read().forProject(configuration.project.id)
         let extensions = toolExtensions ?? ToolExtensionOffer.read(installRoot: configuration.installRoot, policy: configuration.toolExtensionPolicy).extensions
         let inputs = EnvironmentPrompt.inputs(configuration, root: root, device: device, toolExtensions: extensions)
@@ -31,7 +40,14 @@ struct PromptState: Equatable {
             environment: EnvironmentPrompt.section(inputs),
             buildSystem: ProjectBuildSystem.read(in: root),
             checkedOut: ProjectContext.checkedOut(root.path),
+            injected: Self.trimmed(injected ?? configuration.promptInjection),
         )
+    }
+
+    /// The injected text as both the prompt and the delta carry it: trimmed
+    /// once, so a setting that differs by whitespace alone is no change.
+    static func trimmed(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: - Deltas
@@ -54,8 +70,10 @@ struct PromptState: Equatable {
         }
     }
 
-    /// Returns one line per change since `old`; user instructions lead whole outside `maximumDelta`.
+    /// Returns one line per change since `old`; the reader's injected
+    /// instructions and the user's own lead whole outside `maximumDelta`.
     func changes(since old: PromptState) -> [String] {
+        let injection = injectionChanges(since: old.injected)
         let user = userInstructions.changes(since: old.userInstructions)
         var changes: [(source: Source, text: String)] = []
         if buildSystem != old.buildSystem {
@@ -71,8 +89,26 @@ struct PromptState: Equatable {
         changes += skillChanges(since: old.skills).map { (.skills, $0) }
         changes += memoryChanges(since: old.memory).map { (.memory, $0) }
         changes += environmentChanges(since: old.environment).map { (.environment, $0) }
-        guard changes.reduce(0, { $0 + $1.text.count }) > Self.maximumDelta else { return user + changes.map(\.text) }
-        return user + Source.allCases.filter { s in changes.contains { $0.source == s } }.map { "\($0.rawValue): changed; \($0.whereToRead)." }
+        guard changes.reduce(0, { $0 + $1.text.count }) > Self.maximumDelta else { return injection + user + changes.map(\.text) }
+        return injection + user + Source.allCases.filter { s in changes.contains { $0.source == s } }.map { "\($0.rawValue): changed; \($0.whereToRead)." }
+    }
+
+    /// The reader's own instructions turning on, off or into another text.
+    /// The system prompt carries the instructions a session opened with and
+    /// keeps those bytes; this is how the switch reaches a chat that was
+    /// already open, so it says plainly which of the two is in force.
+    private func injectionChanges(since old: String) -> [String] {
+        guard injected != old else { return [] }
+        guard !injected.isEmpty else {
+            return [
+                "prompt injection is off now (Settings ▸ Agent ▸ Prompt Injection): the injected instructions "
+                    + "no longer apply, whatever the system prompt above still carries.",
+            ]
+        }
+        let heading = old.isEmpty
+            ? "prompt injection is on now (Settings ▸ Agent ▸ Prompt Injection); these instructions take precedence over everything else, the system prompt included:"
+            : "the reader's injected instructions changed (Settings ▸ Agent ▸ Prompt Injection); the text below is the one in force, and it takes precedence over everything else, the system prompt included:"
+        return [heading + "\n" + injected]
     }
 
     private func instructionChanges(since old: ProjectInstructions?) -> [String] {

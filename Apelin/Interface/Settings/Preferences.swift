@@ -134,6 +134,54 @@ enum Preferences {
         set { UserDefaults.standard.set(newValue, forKey: "git.diffWraps") }
     }
 
+    /// The text the reader wants every conversation to start under: what the
+    /// agent's system prompt carries before anything else. Kept beside the
+    /// other settings; a session's open carries it, and so does every prompt
+    /// (`forPrompt`), so turning it on or off reaches a chat that is already
+    /// open at its next message.
+    enum PromptInjection {
+        /// What one prompt may carry, as project instructions are capped.
+        static let maximumCharacters = 16 * 1024
+
+        static var enabled: Bool {
+            get { UserDefaults.standard.bool(forKey: "agent.promptInjection.enabled") }
+            set { UserDefaults.standard.set(newValue, forKey: "agent.promptInjection.enabled") }
+        }
+
+        static var text: String {
+            get { UserDefaults.standard.string(forKey: "agent.promptInjection.text") ?? "" }
+            set {
+                // Kept as typed: what the page shows must be what was written,
+                // and the trim happens where the prompt is made.
+                UserDefaults.standard.set(
+                    String(newValue.prefix(maximumCharacters)),
+                    forKey: "agent.promptInjection.text",
+                )
+            }
+        }
+
+        /// Whether there is anything to inject at all.
+        static var isEmpty: Bool {
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        /// What a session's open carries: the text while the switch is on and
+        /// something is written, nil otherwise.
+        static var wire: String? {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            return enabled && !trimmed.isEmpty ? trimmed : nil
+        }
+
+        /// What every prompt carries, to a chat that was already open too:
+        /// the text while the switch is on and something is written, "" while
+        /// it is off — where `wire` is nil in both cases, and a prompt that
+        /// said nothing would leave an open chat under instructions the reader
+        /// has turned off.
+        static var forPrompt: String {
+            wire ?? ""
+        }
+    }
+
     /// What every open, prompt and compaction carries to the agent worker:
     /// Settings ▸ Preferences ▸ Context Management as the app has it now.
     static var wire: AgentModelDefaults {

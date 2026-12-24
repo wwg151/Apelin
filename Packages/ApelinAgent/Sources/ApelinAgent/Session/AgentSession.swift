@@ -59,6 +59,11 @@ actor AgentSession {
     private var told: PromptState
     /// Pending one-shot host-restart warning for the next message (`SystemState.restartNote`).
     private var restartUntold: Bool
+    /// The reader's standing instructions as the app last sent them; nil
+    /// until it says, and then the configuration's own are the ones the
+    /// system prompt carries. A change is a `PromptState` delta in the next
+    /// message, since the prompt keeps the bytes it opened with.
+    private var promptInjection: String?
     /// Set after compaction so the next run refreshes the system prompt prefix.
     private var snapshotStale = false
     private var ownCalls: [String: (tool: AgentToolName, arguments: KWWKAI.JSONValue)] = [:]
@@ -343,6 +348,21 @@ actor AgentSession {
         await runner.setAsksBeforeScreen(asks)
     }
 
+    /// The reader's standing instructions (Settings ▸ Agent ▸ Prompt
+    /// Injection), as the app has them now: "" while the switch is off.
+    ///
+    /// A chat already open keeps the system prompt it opened with, so the
+    /// change reaches the model as a `PromptState` delta in the next
+    /// message — the reader turning injection on, editing it, or turning it
+    /// off, whichever this session opened with. A compaction writes the
+    /// prompt afresh and takes the text into it (`takeSnapshot`).
+    func setPromptInjection(_ text: String) {
+        let text = PromptState.trimmed(text)
+        guard text != (promptInjection ?? configuration.promptInjection) else { return }
+        promptInjection = text
+        journal.promptInjectionChanged(to: text)
+    }
+
     func tellHostRestart() {
         restartUntold = true
     }
@@ -352,7 +372,7 @@ actor AgentSession {
     }
 
     private func currentState() -> PromptState {
-        PromptState.read(configuration, root: workspace, skills: SkillCatalog.loadMetadata(userDirectory: configuration.dataRoot.skills).skills, toolExtensions: toolExtensions.extensions)
+        PromptState.read(configuration, root: workspace, skills: SkillCatalog.loadMetadata(userDirectory: configuration.dataRoot.skills).skills, toolExtensions: toolExtensions.extensions, injected: promptInjection)
     }
 
     static func skillProblemMessages(from diagnostics: [SkillProblem], limit: Int = maximumSkillProblemEvents) -> [String] {
@@ -396,6 +416,7 @@ actor AgentSession {
             buildSystem: state.buildSystem,
             memory: MemoryTools.prompt(state.memory),
             environment: state.environment,
+            injected: state.injected,
         )
     }
 

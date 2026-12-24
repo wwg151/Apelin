@@ -282,6 +282,9 @@ actor AgentSessionTable {
         var project: ResolvedProject
         var mode: ApprovalMode
         var asksBeforeScreen = true
+        /// The reader's standing instructions, as the session opened with
+        /// them: an agent's session has its opener's.
+        var promptInjection: String? = nil
         var title: String?
         var createdAt: Date
         var approvals: [String: ApprovalDecision] = [:]
@@ -329,6 +332,12 @@ actor AgentSessionTable {
 
     func setAsksBeforeScreen(_ asks: Bool, session: String) {
         entries[session]?.asksBeforeScreen = asks
+    }
+
+    /// The reader's standing instructions as they are now: a conversation an
+    /// agent opens from here inherits these. "" turns them off, as nil does.
+    func setPromptInjection(_ text: String, session: String) {
+        entries[session]?.promptInjection = text.isEmpty ? nil : text
     }
 
     func descendantSessionIDs(of parentSessionID: String) -> [String] {

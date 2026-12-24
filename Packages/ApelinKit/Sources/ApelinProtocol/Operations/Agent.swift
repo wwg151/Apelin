@@ -236,6 +236,13 @@ public struct AgentOpenRequest: OperationRequest {
     public var reasoningEffort: AgentReasoningEffort?
     public var serviceTier: AgentServiceTier?
     public var modelLimits: AgentModelLimits?
+    /// The reader's standing instructions, from Settings ▸ Agent ▸ Prompt
+    /// Injection: the text the system prompt carries before anything else.
+    /// The app sends it; a conversation an agent opens has its opener's. An
+    /// open of a session that is already running answers with its task and
+    /// reaches no worker, so a chat opened before the setting changed hears it
+    /// through every prompt instead (`AgentPromptRequest.promptInjection`).
+    public var promptInjection: String?
     public var prompt: String?
     public var closeWhenFinished: Bool?
     public var title: String?
@@ -253,6 +260,7 @@ public struct AgentOpenRequest: OperationRequest {
         reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil,
         modelLimits: AgentModelLimits? = nil, prompt: String? = nil, closeWhenFinished: Bool? = nil,
         title: String? = nil, hostRestarted: Bool? = nil, origin: String? = nil, allowsUnlock: Bool? = nil,
+        promptInjection: String? = nil,
     ) {
         self.projectID = projectID; self.projectName = projectName; self.temporaryID = temporaryID
         self.sessionID = sessionID; self.provider = provider; self.model = model
@@ -260,7 +268,7 @@ public struct AgentOpenRequest: OperationRequest {
         self.approvalMode = approvalMode; self.asksBeforeScreen = asksBeforeScreen
         self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier; self.modelLimits = modelLimits
         self.prompt = prompt; self.closeWhenFinished = closeWhenFinished; self.title = title; self.hostRestarted = hostRestarted
-        self.origin = origin; self.allowsUnlock = allowsUnlock
+        self.origin = origin; self.allowsUnlock = allowsUnlock; self.promptInjection = promptInjection
     }
 }
 
@@ -396,6 +404,13 @@ public struct AgentPromptRequest: OperationRequest {
     /// What this run may do, as the composer's mode pill sets it. Absent in
     /// older requests, which run as build.
     public var runMode: AgentRunMode?
+    /// The reader's standing instructions (Settings ▸ Agent ▸ Prompt
+    /// Injection), as the app has them now, carried by every prompt so a
+    /// conversation that is already open hears the switch too: the text while
+    /// it is on, "" while it is off or nothing is written, which withdraws
+    /// instructions that session opened with. nil leaves the session's as it
+    /// is, as a nil `approvalMode` does; an agent's prompt carries none.
+    public var promptInjection: String?
 
     public init(
         sessionID: String, text: String, messageID: UUID? = nil, attachments: [AgentInputAttachment]? = nil,
@@ -404,6 +419,7 @@ public struct AgentPromptRequest: OperationRequest {
         serviceTier: AgentServiceTier? = nil, modelLimits: AgentModelLimits? = nil, approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil, fromSessionID: String? = nil, source: String? = nil, allowsUnlock: Bool? = nil,
         runMode: AgentRunMode? = nil, workflow: WorkflowRequest? = nil,
+        promptInjection: String? = nil,
     ) {
         self.workflow = workflow
         self.sessionID = sessionID; self.text = text; self.messageID = messageID; self.provider = provider
@@ -411,6 +427,7 @@ public struct AgentPromptRequest: OperationRequest {
         self.modelLimits = modelLimits; self.attachments = attachments; self.approvalMode = approvalMode
         self.asksBeforeScreen = asksBeforeScreen; self.fromSessionID = fromSessionID
         self.source = source; self.allowsUnlock = allowsUnlock; self.runMode = runMode
+        self.promptInjection = promptInjection
     }
 
     /// Attachments one message carries, counting a video and its frames once.

@@ -84,9 +84,9 @@ func agentConversationChecks() async throws {
         let elsewhere = await env.session("c-elsewhere", project: other)
         let elsewhere2 = await env.session("c-elsewhere-2", project: other)
         let tempTarget = await env.session("c-temp-target", project: tempProj)
-        let sent = AgentPromptRequest(sessionID: "c-target", text: "Review Tweak.x", messageID: UUID(), provider: .openAI, model: "gpt", reasoningEffort: .max, serviceTier: .ultrafast, modelLimits: AgentModelLimits(contextWindow: 20000), approvalMode: .full, fromSessionID: "c-forged")
+        let sent = AgentPromptRequest(sessionID: "c-target", text: "Review Tweak.x", messageID: UUID(), provider: .openAI, model: "gpt", reasoningEffort: .max, serviceTier: .ultrafast, modelLimits: AgentModelLimits(contextWindow: 20000), approvalMode: .full, fromSessionID: "c-forged", promptInjection: "Always answer in Chinese.")
         let rewritten = try AgentConversationRules.childPrompt(sent, sender: opener, target: target, descriptorCount: 0)
-        check(rewritten.sessionID == "c-target" && rewritten.text == "Review Tweak.x" && rewritten.fromSessionID == "c-opener" && rewritten.approvalMode == nil && rewritten.provider == nil && rewritten.model == nil && rewritten.reasoningEffort == nil && rewritten.serviceTier == nil && rewritten.attachments == nil && rewritten.messageID == nil && rewritten.modelLimits == nil, "childPrompt rewrites sender and strips privileged fields")
+        check(rewritten.sessionID == "c-target" && rewritten.text == "Review Tweak.x" && rewritten.fromSessionID == "c-opener" && rewritten.approvalMode == nil && rewritten.provider == nil && rewritten.model == nil && rewritten.reasoningEffort == nil && rewritten.serviceTier == nil && rewritten.attachments == nil && rewritten.messageID == nil && rewritten.modelLimits == nil && rewritten.promptInjection == nil, "childPrompt rewrites sender and strips privileged fields")
 
         let toElsewhere = try AgentConversationRules.childPrompt(AgentPromptRequest(sessionID: "c-elsewhere", text: "Build it"), sender: opener, target: elsewhere, descriptorCount: 0)
         let sendAsk = otherAsk("apelin_conversation_send", action: "send", projectID: other.id, sessionID: "c-elsewhere", text: "Build it")
@@ -104,7 +104,21 @@ func agentConversationChecks() async throws {
             expectError(label, code: code) { _ = try AgentConversationRules.childPrompt(req, sender: opener, target: tgt, descriptorCount: desc) }
         }
         let fromApp = AgentConversationRules.appPrompt(sent)
-        check(fromApp.fromSessionID == nil && fromApp.approvalMode == .full && fromApp.model == "gpt", "appPrompt strips only forged sender")
+        check(fromApp.fromSessionID == nil && fromApp.approvalMode == .full && fromApp.model == "gpt" && fromApp.promptInjection == "Always answer in Chinese.", "appPrompt strips only forged sender")
+
+        let injected = await env.session("c-injected")
+        check(AgentConversationRules.childOpen(AgentOpenRequest(prompt: "go"), opener: injected, target: project).promptInjection == nil, "an opener with no injected instructions passes none on")
+        await table.setPromptInjection("Always answer in Chinese.", session: injected.sessionID)
+        let updated = await table.entry(injected.sessionID)
+        if let updated = updated {
+            let child = try AgentConversationRules.childOpen(AgentOpenRequest(prompt: "go"), opener: updated, target: project)
+            check(child.promptInjection == "Always answer in Chinese.", "a child inherits its opener's injected instructions")
+        }
+        await table.setPromptInjection("", session: injected.sessionID)
+        let cleared = await table.entry(injected.sessionID)
+        if let cleared = cleared {
+            check(cleared.promptInjection == nil, "an empty text turns the session's injected instructions off")
+        }
 
         let mine = await env.session("c-mine", parent: "c-opener", depth: 1)
         check((try? AgentConversationRules.mayStop(mine, caller: opener, sessionID: "c-mine")) != nil, "opener stops child")

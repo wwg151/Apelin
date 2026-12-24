@@ -22,6 +22,13 @@ struct AgentSessionConfiguration: Sendable {
     var modelLimits: AgentModelLimits?
     /// Settings ▸ Preferences ▸ Context Management, as the app has them.
     var modelDefaults: AgentModelDefaults = .init()
+    /// The reader's standing instructions (Settings ▸ Agent ▸ Prompt
+    /// Injection), which the system prompt carries before anything else;
+    /// empty when there are none. What the session opens with: the app's next
+    /// prompt can change them for the session's life
+    /// (`AgentSession.setPromptInjection`), and the model hears that in the
+    /// message's `<system-state>` — this prompt keeps the bytes it opened with.
+    var promptInjection: String = ""
     var maxTurns: Int?
     var installRoot: String?
     var systemState: SystemStateSource = .device

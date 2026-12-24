@@ -54,6 +54,12 @@ public enum AgentWorker {
                 if let asks = prompt.asksBeforeScreen {
                     await session.setAsksBeforeScreen(asks)
                 }
+                // Each prompt carries the reader's injection as the app has
+                // it now, so a chat that was already open hears the switch:
+                // the worker says so in this message's `<system-state>`.
+                if let injection = prompt.promptInjection {
+                    await session.setPromptInjection(injection)
+                }
                 if let group = prompt.modelGroup, group.members.isEmpty {
                     throw ApelinError(.badRequest, "Empty model group / 模型组为空")
                 }
@@ -255,6 +261,7 @@ actor WorkerState {
                     dataRoot: dataRoot, thinking: .init(rawValue: open.reasoningEffort?.rawValue ?? "off") ?? .off,
                     serviceTier: AgentWorker.serviceTier(open.serviceTier), modelLimits: open.modelLimits,
                     modelDefaults: open.modelDefaults ?? .init(),
+                    promptInjection: (open.promptInjection ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
                     installRoot: context.assignment.installRoot, hostRestarted: open.hostRestarted == true,
                     origin: open.origin,
                 ),

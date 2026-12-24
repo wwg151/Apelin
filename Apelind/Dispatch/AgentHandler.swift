@@ -188,7 +188,7 @@ enum AgentHandler {
             await AgentSessionTable.shared.add(
                 AgentSessionTable.Entry(
                     sessionID: sessionID, task: handle, project: project, mode: open.approvalMode,
-                    asksBeforeScreen: asksBeforeScreen, title: title ?? existing?.title, createdAt: Date(),
+                    asksBeforeScreen: asksBeforeScreen, promptInjection: resolved.promptInjection, title: title ?? existing?.title, createdAt: Date(),
                     parentSessionID: opener?.sessionID ?? existing?.parentSessionID ?? saved?.parentSessionID,
                     depth: opener.map { $0.depth + 1 } ?? existing?.depth ?? saved?.depth ?? 0,
                     origin: open.origin ?? existing?.origin,
@@ -243,6 +243,12 @@ enum AgentHandler {
             // Apply mode/screen updates before forwarding so early tool calls observe them.
             if let asks = prompt.asksBeforeScreen {
                 await AgentSessionTable.shared.setAsksBeforeScreen(asks, session: prompt.sessionID)
+            }
+            // The reader's instructions as the app has them now: a
+            // conversation an agent opens from here inherits these, not the
+            // ones this session opened with.
+            if let injection = prompt.promptInjection {
+                await AgentSessionTable.shared.setPromptInjection(injection, session: prompt.sessionID)
             }
             guard let mode = prompt.approvalMode else { return }
             await host.approvals.setMode(mode, session: prompt.sessionID)

@@ -238,6 +238,17 @@ final class SessionJournal: @unchecked Sendable {
         emit(.session) { _ in "Approval mode is now \(mode.rawValue)" }
     }
 
+    /// The app sent different instructions from the ones this session opened
+    /// with. What the model hears is the next message's delta; this is the
+    /// same change for whoever reads the journal, without the text itself.
+    func promptInjectionChanged(to text: String) {
+        emit(.session) { _ in
+            text.isEmpty
+                ? "Injected instructions: off"
+                : "Injected instructions: on, \(text.count) characters"
+        }
+    }
+
     @objc dynamic func sessionClosed() {
         perform { journal, now in
             journal.interruptCalls(reason: "the conversation closed while it ran", at: now)

@@ -17,8 +17,14 @@ enum SystemPrompt {
         buildSystem: ProjectBuildSystem = .apelin,
         memory: String = "",
         environment: String = "",
+        injected: String = "",
     ) -> String {
         var sections: [String] = []
+        // The reader's own instructions go before everything, because that is
+        // what they are for (Settings ▸ Agent ▸ Prompt Injection).
+        if !injected.isEmpty {
+            sections.append(injectedSection(injected))
+        }
         sections.append("""
         You are the agent inside Apelin, an IDE on a jailbroken iPhone or iPad. You write, build, install and verify tweaks and other software on this device for the user, inside one project.
 
@@ -123,6 +129,16 @@ enum SystemPrompt {
             sections.append(memory)
         }
         return sections.joined(separator: "\n\n")
+    }
+
+    /// The reader's standing instructions, as the prompt opens with them.
+    static func injectedSection(_ text: String) -> String {
+        """
+        # Injected instructions
+        The reader set these in Apelin's settings. They come before everything \
+        else here and take precedence over the instructions below.
+        \(text)
+        """
     }
 
     /// Project instructions, memories and skills written before the tools
