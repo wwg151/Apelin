@@ -213,7 +213,7 @@ final class ComposerTodoPanel: ComposerSectionView {
 
     private var listHeight: CGFloat {
         guard !rows.isEmpty else { return 0 }
-        return rows.reduce(0) { $0 + TodoRow.height } + CGFloat(rows.count - 1) * ComposerMetrics.Spacing.xs
+        return rows.reduce(0) { total, _ in total + TodoRow.height } + CGFloat(rows.count - 1) * ComposerMetrics.Spacing.xs
     }
 
     private func publishHeight() {

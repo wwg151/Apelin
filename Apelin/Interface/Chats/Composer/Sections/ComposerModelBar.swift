@@ -128,7 +128,7 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    @objc dynamic func setContextUsage(_ usage: ChatContextUsage?, compacting: Bool) {
+    func setContextUsage(_ usage: ChatContextUsage?, compacting: Bool) {
         let changed = self.usage != usage || self.compacting != compacting
         self.usage = usage
         self.compacting = compacting

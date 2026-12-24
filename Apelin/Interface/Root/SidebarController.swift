@@ -66,10 +66,10 @@ final class SidebarController: UIViewController {
 
     private var selectedID: UUID?
 
-    private lazy var tabs = UISegmentedControl(items: Page.allCases.map { String(localized: $0.title) }).then {
-        $0.selectedSegmentIndex = Page.sessions.rawValue
-        $0.selectedSegmentTintColor = UIColor.label.withAlphaComponent(0.14)
-        $0.addAction(
+    private lazy var tabs = UISegmentedControl(items: Page.allCases.map { String(localized: $0.title) }).then { control in
+        control.selectedSegmentIndex = Page.sessions.rawValue
+        control.selectedSegmentTintColor = UIColor.label.withAlphaComponent(0.14)
+        control.addAction(
             UIAction { [weak self, weak control] _ in
                 guard let self, let control else { return }
                 UISelectionFeedbackGenerator().selectionChanged()

@@ -109,7 +109,7 @@ final class ComposerApprovalSection: ComposerSectionView {
         let button = UIButton(configuration: config)
         button.addAction(UIAction { [weak self] _ in
             guard let self, let request else { return }
-            let response = decision == .approve ? request.question.map { AgentQuestionRules.fitting(answer, to: $0) } : nil
+            let response = decision == .approve ? request.question.map { AgentQuestionRules.fitting(self.answer, to: $0) } : nil
             onDecision?(request, decision, false, response)
         }, for: .touchUpInside)
         return button
