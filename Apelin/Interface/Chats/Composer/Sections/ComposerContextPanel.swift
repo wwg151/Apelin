@@ -11,7 +11,7 @@ import UIKit
 /// provider reported, not a total for the conversation: a total grows without
 /// ever falling when a compaction happens, and says nothing about the room
 /// left.
-final class ComposerContextPanel: ComposerSectionView {
+final class ComposerContextPanel: ComposerGlassPanel {
     /// What the reader set in Settings ▸ Preferences: the share at which a
     /// conversation compacts itself, shown here as a percentage.
     static var compactionThresholdPercent: Int {
@@ -20,7 +20,6 @@ final class ComposerContextPanel: ComposerSectionView {
 
     private static let barHeight: CGFloat = 8
 
-    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
     private let body = UIView()
     private let track = UIView()
     private let fill = UIView()
@@ -43,14 +42,6 @@ final class ComposerContextPanel: ComposerSectionView {
 
     override func initializeViews() {
         super.initializeViews()
-        layer.cornerRadius = ComposerMetrics.Radius.lg
-        layer.cornerCurve = .continuous
-        layer.borderWidth = 1 / max(1, UIScreen.main.scale)
-        layer.borderColor = UIColor.separator.cgColor
-        clipsToBounds = true
-
-        blur.isUserInteractionEnabled = false
-        addSubview(blur)
         addSubview(body)
 
         track.layer.cornerRadius = Self.barHeight / 2
@@ -113,7 +104,6 @@ final class ComposerContextPanel: ComposerSectionView {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
         updateGradientColors()
     }
 
@@ -251,7 +241,7 @@ final class ComposerContextPanel: ComposerSectionView {
             ? String(localized: "Compressing context")
             : String(localized: "Compact Now")
         configuration.baseBackgroundColor = enabled ? .tintColor : UIColor.tertiarySystemFill
-        configuration.baseForegroundColor = enabled ? .white : .secondaryLabel
+        configuration.baseForegroundColor = enabled ? AppAccent.foreground(glass: .white) : .secondaryLabel
         compactButton.configuration = configuration
         compactButton.isUserInteractionEnabled = enabled
         compactButton.accessibilityLabel = isCompacting
@@ -297,7 +287,6 @@ final class ComposerContextPanel: ComposerSectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        blur.frame = bounds
         let insetX = ComposerMetrics.Spacing.md
         let insetY = ComposerMetrics.Spacing.sm
         body.frame = CGRect(

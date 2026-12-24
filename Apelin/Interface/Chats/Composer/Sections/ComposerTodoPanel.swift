@@ -9,7 +9,7 @@ import UIKit
 ///
 /// Read from the store the agent writes (`Todos.json`), not from the events:
 /// the banner is worth more as the whole list than as the last change to it.
-final class ComposerTodoPanel: ComposerSectionView {
+final class ComposerTodoPanel: ComposerGlassPanel {
     private let summary = TodoSummaryControl()
     private let checkMark = UIImageView()
     private let nameLabel = UILabel()
@@ -30,6 +30,7 @@ final class ComposerTodoPanel: ComposerSectionView {
     private var dismissedItems: [String: String] = [:]
     private var isHeldFolded = false
     private var expanded = false
+    private var lastListWidth: CGFloat = 0
 
     private static var summaryFont: UIFont { .preferredFont(forTextStyle: .footnote) }
 
@@ -84,12 +85,22 @@ final class ComposerTodoPanel: ComposerSectionView {
         hideButton.addAction(UIAction { [weak self] _ in self?.hideCurrent() }, for: .touchUpInside)
         addSubview(hideButton)
 
+        scroll.showsHorizontalScrollIndicator = false
         scroll.showsVerticalScrollIndicator = true
         scroll.alwaysBounceVertical = false
         addSubview(scroll)
 
         preferredHeight = 0
         isHidden = true
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        // A new text size changes every row's height and the folded line's.
+        if traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory {
+            publishHeight()
+            setNeedsLayout()
+        }
     }
 
     /// `list` as the store has it for `sessionID`: read whenever the
@@ -211,9 +222,14 @@ final class ComposerTodoPanel: ComposerSectionView {
         isHiddenList ? 0 : ComposerMetrics.Spacing.sm * 2 + summaryHeight
     }
 
+    private var listWidth: CGFloat {
+        scroll.bounds.width > 0 ? scroll.bounds.width : max(0, bounds.width - ComposerMetrics.Spacing.md * 2)
+    }
+
     private var listHeight: CGFloat {
         guard !rows.isEmpty else { return 0 }
-        return rows.reduce(0) { total, _ in total + TodoRow.height } + CGFloat(rows.count - 1) * ComposerMetrics.Spacing.xs
+        let width = listWidth
+        return rows.map { $0.height(forWidth: width) }.reduce(0, +) + CGFloat(rows.count - 1) * ComposerMetrics.Spacing.xs
     }
 
     private func publishHeight() {
@@ -278,12 +294,20 @@ final class ComposerTodoPanel: ComposerSectionView {
             height: max(0, bounds.height - bodyTop - top),
         )
         scroll.isHidden = !expanded
+        let width = scroll.bounds.width
         var y: CGFloat = 0
         for row in rows {
-            row.frame = CGRect(x: 0, y: y, width: scroll.bounds.width, height: TodoRow.height)
-            y += TodoRow.height + ComposerMetrics.Spacing.xs
+            let rowHeight = row.height(forWidth: width)
+            row.frame = CGRect(x: 0, y: y, width: width, height: rowHeight)
+            y += rowHeight + ComposerMetrics.Spacing.xs
         }
-        scroll.contentSize = CGSize(width: scroll.bounds.width, height: max(0, y - ComposerMetrics.Spacing.xs))
+        scroll.contentSize = CGSize(width: width, height: max(0, y - ComposerMetrics.Spacing.xs))
+
+        // A row that wraps at the width it really has makes the panel taller.
+        if abs(width - lastListWidth) > 0.5 {
+            lastListWidth = width
+            publishHeight()
+        }
     }
 
     private static func fingerprint(of list: TodoList) -> String {
@@ -330,13 +354,13 @@ private final class TodoSummaryControl: UIControl {
 /// a ring for one not started, a cross for one blocked; done items greyed and
 /// struck through.
 private final class TodoRow: UIView {
-    static let height: CGFloat = 28
-
     private let markView = UIImageView()
     private let dot = UIView()
     private let titleLabel = UILabel()
     private let capsule = UILabel()
+    private var status: TodoStatus = .pending
 
+    private static let markWidth: CGFloat = 16
     private static var titleFont: UIFont { .preferredFont(forTextStyle: .footnote) }
 
     override init(frame: CGRect) {
@@ -350,7 +374,7 @@ private final class TodoRow: UIView {
 
         titleLabel.font = Self.titleFont
         titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.numberOfLines = 1
+        titleLabel.numberOfLines = 2
         titleLabel.lineBreakMode = .byTruncatingTail
 
         capsule.font = .preferredFont(forTextStyle: .caption2)
@@ -370,6 +394,12 @@ private final class TodoRow: UIView {
 
         isAccessibilityElement = true
         accessibilityTraits = .staticText
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(updatePulse),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil,
+        )
     }
 
     @available(*, unavailable)
@@ -378,6 +408,7 @@ private final class TodoRow: UIView {
     }
 
     func show(_ item: TodoRecord) {
+        status = item.status
         switch item.status {
         case .completed:
             markView.image = UIImage(systemName: "checkmark")
@@ -404,6 +435,7 @@ private final class TodoRow: UIView {
         // The mark is a state drawn, never read: the label says what it means.
         accessibilityLabel = item.title
         accessibilityValue = Self.spoken(item.status)
+        updatePulse()
         setNeedsLayout()
     }
 
@@ -416,24 +448,56 @@ private final class TodoRow: UIView {
         }
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // Core Animation drops a repeating animation when the view leaves its
+        // window; it is put back here, as in Luros.
+        updatePulse()
+    }
+
+    @objc private func updatePulse() {
+        dot.layer.removeAnimation(forKey: "pulse")
+        guard status == .inProgress, window != nil, !UIAccessibility.isReduceMotionEnabled else { return }
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1
+        pulse.toValue = 0.3
+        pulse.duration = 0.65
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        dot.layer.add(pulse, forKey: "pulse")
+    }
+
     private var capsuleSize: CGSize {
         guard !capsule.isHidden else { return .zero }
         let text = capsule.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude))
         return CGSize(width: ceil(text.width) + 12, height: ceil(text.height) + 2)
     }
 
+    private func titleWidth(in width: CGFloat) -> CGFloat {
+        let capsuleRoom = capsule.isHidden ? 0 : capsuleSize.width + ComposerMetrics.Spacing.xs
+        return max(0, width - Self.markWidth - ComposerMetrics.Spacing.sm - capsuleRoom)
+    }
+
+    /// The row's height at `width`: its title on up to two lines.
+    func height(forWidth width: CGFloat) -> CGFloat {
+        let title = titleLabel.sizeThatFits(CGSize(width: titleWidth(in: width), height: .greatestFiniteMagnitude))
+        return max(ceil(title.height), ceil(Self.titleFont.lineHeight), capsuleSize.height) + 2
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
 
-        let lineMid = bounds.height / 2
-        let markWidth: CGFloat = 16
-        markView.frame = CGRect(x: 0, y: lineMid - markWidth / 2, width: markWidth, height: markWidth)
-        dot.frame = CGRect(x: (markWidth - 8) / 2, y: lineMid - 4, width: 8, height: 8)
+        let firstLine = ceil(Self.titleFont.lineHeight)
+        let lineMid = 1 + firstLine / 2
+        markView.frame = CGRect(x: 0, y: lineMid - Self.markWidth / 2, width: Self.markWidth, height: Self.markWidth)
+        dot.frame = CGRect(x: (Self.markWidth - 8) / 2, y: lineMid - 4, width: 8, height: 8)
+        let titleX = Self.markWidth + ComposerMetrics.Spacing.sm
+        let width = titleWidth(in: bounds.width)
+        let title = titleLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        titleLabel.frame = CGRect(x: titleX, y: 1, width: width, height: min(ceil(title.height), bounds.height))
         let size = capsuleSize
         capsule.frame = CGRect(x: bounds.width - size.width, y: lineMid - size.height / 2, width: size.width, height: size.height)
-        let titleX = markWidth + ComposerMetrics.Spacing.sm
-        let titleRoom = max(0, bounds.width - titleX - (capsule.isHidden ? 0 : size.width + ComposerMetrics.Spacing.xs))
-        titleLabel.frame = CGRect(x: titleX, y: 0, width: titleRoom, height: bounds.height)
         mirrorForLayoutDirection([markView, dot, titleLabel, capsule])
     }
 }

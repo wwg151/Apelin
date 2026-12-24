@@ -29,7 +29,8 @@ enum ComposerMetrics {
     }
 
     enum Panel {
-        static let maxBodyHeight: CGFloat = 160
+        static let maxBodyHeight: CGFloat = 200
+        static let maxContextBodyHeight: CGFloat = 160
     }
 }
 
