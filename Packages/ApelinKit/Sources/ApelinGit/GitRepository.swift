@@ -115,6 +115,22 @@ public final class GitRepository: @unchecked Sendable {
         return GitHead(branch: name.hasPrefix("refs/heads/") ? String(name.dropFirst("refs/heads/".count)) : name, commit: nil)
     }
 
+    /// HEAD is on no branch; `head().branch` is nil and the commit is what HEAD names.
+    public var isDetached: Bool {
+        git_repository_head_detached(pointer) == 1
+    }
+
+    /// A merge, revert or cherry-pick is in progress: the state file is there for it, and whatever conflicts
+    /// it left are in the index. The status page offers to abort or to commit one rather than to commit something else.
+    public var isMerging: Bool {
+        let state = git_repository_state(pointer)
+        return state == Int32(GIT_REPOSITORY_STATE_MERGE.rawValue)
+            || state == Int32(GIT_REPOSITORY_STATE_REVERT.rawValue)
+            || state == Int32(GIT_REPOSITORY_STATE_REVERT_SEQUENCE.rawValue)
+            || state == Int32(GIT_REPOSITORY_STATE_CHERRYPICK.rawValue)
+            || state == Int32(GIT_REPOSITORY_STATE_CHERRYPICK_SEQUENCE.rawValue)
+    }
+
     public func status() throws -> [GitStatusItem] {
         var options = git_status_options()
         git_status_options_init(&options, UInt32(GIT_STATUS_OPTIONS_VERSION))
@@ -216,10 +232,9 @@ public final class GitRepository: @unchecked Sendable {
         }
     }
 
-    /// Commits the index on HEAD's branch. Refuses an empty message and an
-    /// index that matches HEAD. With `amend`, HEAD's commit is rewritten in
-    /// place — its parents kept, the message and the index as they are now —
-    /// and an index that matches it is no refusal: only the message changed.
+    /// Commits the index on HEAD's branch. Refuses an empty message and an index that matches HEAD.
+    /// With `amend`, HEAD's commit is rewritten in place — its parents kept, the message and the index
+    /// as they are now — and an index that matches it is no refusal: only the message changed.
     @discardableResult
     public func commit(message: String, author: GitSignature, amend: Bool = false) throws -> String {
         let message = try Self.validatedMessage(message, author: author)
@@ -229,18 +244,15 @@ public final class GitRepository: @unchecked Sendable {
             return try withHeadCommit { parent in
                 if amend {
                     guard let parent else { throw GitError(.invalid, "there is no commit to amend: HEAD has no commit") }
-                    var rewritten: [OpaquePointer] = []
+                    var parents: [OpaquePointer] = []
                     for position in 0 ..< git_commit_parentcount(parent) {
                         var grandparent: OpaquePointer?
                         try GitError.check(git_commit_parent(&grandparent, parent, position), "read HEAD's parent")
-                        if let grandparent { rewritten.append(grandparent) }
+                        if let grandparent { parents.append(grandparent) }
                     }
-                    defer { rewritten.forEach { git_commit_free($0) } }
+                    defer { parents.forEach { git_commit_free($0) } }
                     return try withTree(treeID) { tree in
-                        let id = try createCommit(
-                            ref: "HEAD", tree: tree, parents: rewritten, message: message + "\n",
-                            author: author, "amend the commit",
-                        )
+                        let id = try createCommit(ref: "HEAD", tree: tree, parents: parents, message: message + "\n", author: author, "amend the commit")
                         return Self.hex(of: id)
                     }
                 }
@@ -494,22 +506,6 @@ public final class GitRepository: @unchecked Sendable {
                 oids.append(next)
             }
             return oids
-        }
-    }
-
-    public func recentCommits(from head: String) throws -> [GitLogEntry] {
-        var start = try oid(from: head, "read HEAD")
-        return try Self.withHandle({ git_revwalk_new($0, pointer) }, free: git_revwalk_free, "read history") { walk in
-            try GitError.check(git_revwalk_push(walk, &start), "start history")
-            var result: [GitLogEntry] = []
-            var next = git_oid()
-            while result.count < 50 {
-                let code = git_revwalk_next(&next, walk)
-                if code == GIT_ITEROVER.rawValue { break }
-                try GitError.check(code, "read history")
-                result.append(try summary(of: next))
-            }
-            return result
         }
     }
 

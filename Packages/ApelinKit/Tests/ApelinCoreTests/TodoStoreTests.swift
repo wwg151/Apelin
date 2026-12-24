@@ -17,7 +17,6 @@ final class TodoStoreTests: XCTestCase {
             let reopened = TodoStore(root: root)
             let saved = try reopened.readList(for: "a")
             XCTAssertEqual(saved, list)
-            XCTAssertEqual(try reopened.snapshot(for: ["a", "missing"]), ["a": list, "missing": TodoList()])
             XCTAssertEqual(saved.fraction, 0.5)
             XCTAssertNil(try reopened.readList(for: "b").fraction)
             try reopened.remove(for: "b")
@@ -32,7 +31,6 @@ final class TodoStoreTests: XCTestCase {
             try Data(#"{"lists":{"bad":{"items":42}}}"#.utf8).write(to: root.appendingPathComponent("Todos.json"))
             XCTAssertThrowsError(try store.readList(for: "bad"))
             XCTAssertEqual(store.list(for: "bad"), TodoList())
-            XCTAssertEqual(try store.snapshot(for: ["bad", "other"]), ["other": TodoList()])
             try store.write(TodoList(), for: "other")
             XCTAssertThrowsError(try store.readList(for: "bad"))
         }

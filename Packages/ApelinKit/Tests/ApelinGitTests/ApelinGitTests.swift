@@ -33,7 +33,6 @@ final class GitRepositoryTests: XCTestCase {
 
         let first = try repository.commit(message: "First", author: testAuthor)
         XCTAssertEqual(first.count, 40)
-        XCTAssertEqual(try repository.recentCommits(from: first), [GitLogEntry(commit: first, subject: "First")])
         XCTAssertEqual(repository.head(), GitHead(branch: "main", commit: first))
         XCTAssertEqual(try repository.status(), [GitStatusItem(path: "README", index: "?", worktree: "?")])
         assertGitError(.invalid) { try repository.commit(message: "Nothing", author: testAuthor) }

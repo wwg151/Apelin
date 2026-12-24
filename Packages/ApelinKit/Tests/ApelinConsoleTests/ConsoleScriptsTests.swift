@@ -5,8 +5,15 @@ import Foundation
 import XCTest
 
 final class ConsoleScriptsTests: XCTestCase {
+    // The Git page's own screens have no console script yet: the branch, history and work-tree operations are
+    // driven by the app's Git page, not by the console.
     private static let notScripted: Set<AppOperation> = [
         .agentAPIConfiguration, .gitCredentialSet, .feedbackStar, .devicePasscodeSave,
+        .gitBranches, .gitBranchCreate, .gitBranchCheckout, .gitBranchDelete, .gitBranchRename,
+        .gitMerge, .gitMergeAbort, .gitTagCreate, .gitTagDelete,
+        .gitLog, .gitCommitDetail, .gitCommitFileDiff, .gitFileVersions,
+        .gitRestore, .gitDeletePaths, .gitIgnoreAppend, .gitReset,
+        .gitStashList, .gitStashSave, .gitStashApply, .gitStashDrop, .gitStashClear,
     ]
 
     private static func consoleFolder(_ name: String) -> URL {

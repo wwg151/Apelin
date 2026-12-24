@@ -59,7 +59,7 @@ final class GitSyncTests: XCTestCase {
         XCTAssertEqual(read("README", in: work.workdir), "two\n")
         XCTAssertEqual(read("notes.txt", in: work.workdir), "scratch\n")
         XCTAssertEqual(try work.status(), [GitStatusItem(path: "notes.txt", index: "?", worktree: "?")])
-        XCTAssertEqual(try work.pull(), GitPullResult(branch: "main", from: tip, to: tip, upToDate: true, outcome: .upToDate))
+        XCTAssertEqual(try work.pull(), GitPullResult(branch: "main", from: tip, to: tip, upToDate: true))
     }
 
     func testPullOfADivergedBranchChangesNothing() throws {

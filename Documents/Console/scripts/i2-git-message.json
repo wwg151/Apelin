@@ -1,6 +1,0 @@
-{
-  "name": "i2-git-message",
-  "steps": [
-    {"op": "agentRewritePrompt", "request": {"text": "Add a note from the console", "instructions": "Reply with only a commit message."}, "label": "message", "allowError": true}
-  ]
-}

@@ -9,11 +9,15 @@ import Foundation
 public extension GitService {
     func branches(_ request: GitBranchListRequest) throws -> GitBranchListResponse {
         let repository = try open(request.projectID).repository
-        let list = try Self.mapping { try repository.branches() }
-        return GitBranchListResponse(
-            branch: list.head.branch, head: list.head.commit, branches: list.local,
-            remotes: list.remotes.map { .init(name: $0.name, branches: $0.branches) },
-        )
+        let all = try Self.mapping { try repository.branches() }
+        let head = repository.head()
+        let names = try Self.mapping { try repository.remotes() }.map(\.name)
+        let remotes = names.compactMap { name -> GitBranchListResponse.Remote? in
+            let prefix = name + "/"
+            let branches = all.remote.filter { $0.name.hasPrefix(prefix) }.map { String($0.name.dropFirst(prefix.count)) }.sorted()
+            return branches.isEmpty ? nil : .init(name: name, branches: branches)
+        }
+        return GitBranchListResponse(branch: head.branch, head: head.commit, branches: all.local.map(\.name), remotes: remotes)
     }
 
     func switchBranch(_ request: GitBranchSwitchRequest) throws -> GitBranchSwitchResponse {
@@ -25,8 +29,7 @@ public extension GitService {
         let head = try Self.mapping {
             guard request.create != true else { return try repository.startBranch(request.branch) }
             return try repository.switchBranch(to: request.branch, remote: request.remote) { plan in
-                if request.projectID.hasPrefix(GitWorkspaceScope.id(project.name) + "/") { return [:] }
-                return try [RepositoryManifest.fileName: settledManifest(plan, project: project, repository: repository)]
+                try [RepositoryManifest.fileName: settledManifest(plan, project: project, repository: repository)]
             }
         }
         return GitBranchSwitchResponse(branch: head.branch ?? request.branch, head: head.commit)
@@ -34,7 +37,7 @@ public extension GitService {
 
     /// The project keeps its ID on every branch, as it does through a clone or a reset. A description that
     /// says no more than one in git makes way for the branch's; any other edit to it is the user's to keep.
-    private func settledManifest(_ plan: GitSwitchPlan, project: ProjectLocator.Project, repository: GitRepository) throws -> GitSettlement {
+    func settledManifest(_ plan: GitSwitchPlan, project: ProjectLocator.Project, repository: GitRepository) throws -> GitSettlement {
         let name = RepositoryManifest.fileName
         let recorded = try plan.head.commit.flatMap { try repository.fileContents(name, inCommit: $0) }
         let theirs = try repository.fileContents(name, inCommit: plan.commit)
@@ -54,7 +57,7 @@ public extension GitService {
         return known ? .write(settled, over: ours) : .keep
     }
 
-    private static func sameButForID(_ ours: Data, _ recorded: Data) -> Bool {
+    static func sameButForID(_ ours: Data, _ recorded: Data) -> Bool {
         guard ours != recorded else { return true }
         guard let id = ProjectManifestIdentity.projectID(in: ours), let theirID = ProjectManifestIdentity.projectID(in: recorded) else { return false }
         return ProjectManifestIdentity.replacing(theirID, with: id, in: recorded) == ours

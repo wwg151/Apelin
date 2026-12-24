@@ -81,19 +81,6 @@
         {"mobile": "if [ -f \"$DATA/Settings/git.json.harness\" ]; then mv \"$DATA/Settings/git.json.harness\" \"$DATA/Settings/git.json\"; else rm -f \"$DATA/Settings/git.json\"; fi"}
       ]
     },
-    "i2-git-browse": {
-      "needs": ["project:I2GitCheck"],
-      "before": [
-        {"mobile": "cp \"$DATA/Settings/git.json\" \"$DATA/Settings/git.json.harness\" 2>/dev/null || true"}
-      ],
-      "after": [
-        {"mobile": "if [ -f \"$DATA/Settings/git.json.harness\" ]; then mv \"$DATA/Settings/git.json.harness\" \"$DATA/Settings/git.json\"; else rm -f \"$DATA/Settings/git.json\"; fi"}
-      ],
-      "note": "browses and edits the I2GitCheck project i2-git cloned and leaves it reset for i2-git-commit"
-    },
-    "i2-git-message": {
-      "manual": "asks a model for a commit message: needs a signed-in model account and spends a model run"
-    },
     "environment": {
       "needs": ["sdk"],
       "note": "needs the network: the setup it starts and cancels downloads from Apple; a compatible registered SDK avoids an additional SDK download"
@@ -211,7 +198,7 @@
     ],
     "tools": ["tool-host", "i6-tool-attachments"],
     "accounts": ["accounts", "a3-endpoint-beside"],
-    "git": ["i2-git", "i2-git-browse", "i2-git-commit", "i2-git-remote", "distribution"],
+    "git": ["i2-git", "i2-git-commit", "i2-git-remote", "distribution"],
     "environment": ["i2-sdk-import", "environment", "r1-resume-sdk-import"],
     "chain": ["t1-toolchain-setup", "i3-chain", "project-build-install"],
     "resume": ["resume", "r1-resume-build", "r1-resume-sdk-import"],
@@ -219,7 +206,7 @@
     "transfer": ["transfer", "transfer-project"],
     "regression": [
       "hello", "terminal", "logs", "diagnostics", "i3-image-check-refused", "i1-smoke",
-      "i5-log-continuity", "tool-host", "i6-tool-attachments", "archive-extract", "i2-git", "i2-git-browse", "i2-git-commit", "i2-git-remote",
+      "i5-log-continuity", "tool-host", "i6-tool-attachments", "archive-extract", "i2-git", "i2-git-commit", "i2-git-remote",
       "distribution", "i2-sdk-import", "environment", "transfer", "t1-toolchain-setup", "files", "i3-chain", "project-build-install",
       "transfer-project", "resume", "r1-resume-build", "r1-resume-sdk-import", "t6-toolchain-beside", "t2-toolchain-remove", "r2-resume-toolchain",
       "accounts", "a3-endpoint-beside"

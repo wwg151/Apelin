@@ -28,27 +28,6 @@ final class ComposerChoiceController: FormTableController {
         render()
     }
 
-    func showChoices(from presenter: UIViewController) {
-        presenter.view.endEditing(true)
-        let navigation = SheetNavigationController(rootViewController: self)
-        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak navigation] _ in
-            navigation?.dismiss(animated: true)
-        })
-        navigationItem.leftBarButtonItem?.accessibilityLabel = String(localized: "Close")
-        if presenter.traitCollection.horizontalSizeClass == .compact {
-            navigation.modalPresentationStyle = .pageSheet
-            navigation.sheetPresentationController?.detents = [.medium(), .large()]
-            navigation.sheetPresentationController?.selectedDetentIdentifier = .medium
-            navigation.sheetPresentationController?.prefersScrollingExpandsWhenScrolledToEdge = false
-            navigation.sheetPresentationController?.prefersGrabberVisible = true
-            navigation.sheetPresentationController?.prefersEdgeAttachedInCompactHeight = true
-        } else {
-            navigation.modalPresentationStyle = .formSheet
-            navigation.holdPreferredContentSize(CGSize(width: 480, height: 420))
-        }
-        presenter.present(navigation, animated: true)
-    }
-
     func update(sections: [FormSection]? = nil, loading: Bool = false, failure: String? = nil) {
         if let sections { self.sections = sections }
         isLoading = loading
@@ -88,12 +67,11 @@ final class ComposerChoiceController: FormTableController {
 
 extension ComposerChoiceController {
     /// A row of choices, the one in use ticked. A tap closes the page, then runs.
-    static func choose(_ id: String, title: String, subtitle: String? = nil, image: FormImage? = nil, selected: Bool, from page: UIViewController, handler: @escaping () -> Void) -> FormRow {
+    static func choose(_ id: String, title: String, subtitle: String? = nil, selected: Bool, from page: UIViewController, handler: @escaping () -> Void) -> FormRow {
         .value(
             id,
             title: title,
             detail: subtitle,
-            image: image, imageMaxSize: 24,
             detailColor: .secondaryLabel,
             detailLines: 1,
             accessory: selected ? .checkmark : .none,

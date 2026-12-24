@@ -1,13 +1,5 @@
 import Foundation
 
-public enum GitWorkspaceScope {
-    public static let prefix = "@workspace:/"
-
-    public static func id(_ folder: String, repository: String = "") -> String {
-        prefix + folder + (repository.isEmpty ? "" : "/" + repository)
-    }
-}
-
 public enum GitProjectFile: String, Codable, Sendable, Equatable {
     case repository, repositoryWithProjectID, project
 }
@@ -25,9 +17,7 @@ public struct GitStatusRequest: OperationRequest {
     public typealias Response = GitStatusResponse
     public static let operation = AppOperation.gitStatus
     public var projectID: String
-    public var includeHistory: Bool?
-    public init(projectID: String, includeHistory: Bool? = nil) {
-        self.includeHistory = includeHistory
+    public init(projectID: String) {
         self.projectID = projectID
     }
 }
@@ -36,15 +26,26 @@ public struct GitStatusResponse: Codable, Sendable, Equatable {
     public var branch: String?
     public var head: String?
     public var entries: [GitStatusEntry]
+    /// HEAD is on no branch; `branch` carries the abbreviated commit.
     public var isDetached: Bool?
+    /// The upstream the branch tracks, `origin/main`; nil when it tracks nothing.
     public var upstream: String?
+    /// Commits this branch has that its upstream lacks, and the other way round. Zero when there is no upstream.
     public var ahead: Int?
     public var behind: Int?
+    /// A commit needs an author, and the repository, the settings and the app all lack one.
     public var hasIdentity: Bool?
+    /// A merge, revert or cherry-pick is in progress and its conflicts are in the index.
     public var mergeInProgress: Bool?
-    public var history: [GitCommitSummary]?
-    public init(branch: String? = nil, head: String? = nil, entries: [GitStatusEntry] = []) {
+
+    public init(
+        branch: String? = nil, head: String? = nil, entries: [GitStatusEntry] = [],
+        isDetached: Bool? = nil, upstream: String? = nil, ahead: Int? = nil, behind: Int? = nil,
+        hasIdentity: Bool? = nil, mergeInProgress: Bool? = nil,
+    ) {
         self.branch = branch; self.head = head; self.entries = entries
+        self.isDetached = isDetached; self.upstream = upstream; self.ahead = ahead; self.behind = behind
+        self.hasIdentity = hasIdentity; self.mergeInProgress = mergeInProgress
     }
 }
 
@@ -155,20 +156,11 @@ public struct GitCommitRequest: OperationRequest {
     public var authorName: String?
     public var authorEmail: String?
     public var all: Bool?
-    /// Rewrites HEAD's commit instead of making one, keeping its parents.
-    /// Absent is false.
+    /// Rewrites HEAD's commit instead of making one, keeping its parents. Absent is false.
     public var amend: Bool?
 
-    public init(
-        projectID: String,
-        message: String,
-        authorName: String? = nil,
-        authorEmail: String? = nil,
-        all: Bool? = nil,
-        amend: Bool? = nil,
-    ) {
-        self.projectID = projectID; self.message = message; self.authorName = authorName; self.authorEmail = authorEmail
-        self.all = all; self.amend = amend
+    public init(projectID: String, message: String, authorName: String? = nil, authorEmail: String? = nil, all: Bool? = nil, amend: Bool? = nil) {
+        self.projectID = projectID; self.message = message; self.authorName = authorName; self.authorEmail = authorEmail; self.all = all; self.amend = amend
     }
 }
 
@@ -228,61 +220,14 @@ public struct GitFetchRequest: OperationRequest {
     }
 }
 
-/// Fetches, then takes the upstream's commits into the checked-out branch.
-///
-/// `strategy` says how: `fastForwardOnly`, the default, moves the branch and
-/// nothing else — one that has diverged fails with `conflict` and reason
-/// `notFastForward`, and a worktree change the pull would overwrite is
-/// `conflict` too, both changing nothing; `reconcile` also merges, so a
-/// branch an automated commit has moved is not a reason to fail. A
-/// `reconcile` pull that stops on conflicts fails with reason `mergeConflicts`,
-/// leaves the merge in progress, and names the paths in `result` {conflicts}.
-/// A task of kind `environment`; `result` {branch, from, to, upToDate,
-/// outcome, conflicts?}: `outcome` is `upToDate`, `fastForward`, `merged`
-/// or `conflict`.
 public struct GitPullRequest: OperationRequest {
     public typealias Response = TaskHandle
     public static let operation = AppOperation.gitPull
     public var projectID: String
     public var remote: String?
-    public var strategy: GitPullStrategy
-
-    public init(projectID: String, remote: String? = nil, strategy: GitPullStrategy = .fastForwardOnly) {
-        self.projectID = projectID; self.remote = remote; self.strategy = strategy
+    public init(projectID: String, remote: String? = nil) {
+        self.projectID = projectID; self.remote = remote
     }
-
-    /// `strategy` may be left out, as older callers do, and is then
-    /// `fastForwardOnly`.
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        projectID = try container.decode(String.self, forKey: .projectID)
-        remote = try container.decodeIfPresent(String.self, forKey: .remote)
-        strategy = try container.decodeIfPresent(GitPullStrategy.self, forKey: .strategy) ?? .fastForwardOnly
-    }
-}
-
-/// What a pull did with the branch it found, as its `result` event says.
-public enum GitPullOutcome: String, Codable, Sendable, Equatable, Hashable {
-    /// The branch already had everything the upstream has.
-    case upToDate
-    /// The branch moved to the upstream's commit.
-    case fastForward
-    /// The branch and its upstream had both moved, so a merge commit joined
-    /// them.
-    case merged
-    /// The two sides changed the same lines. The merge is in progress and
-    /// `result` {conflicts} names the paths.
-    case conflict
-}
-
-/// How a pull takes commits its branch does not have.
-public enum GitPullStrategy: String, Codable, Sendable, Equatable, Hashable {
-    /// Fast-forward only, as `git pull --ff-only` does: a branch that has
-    /// diverged fails with reason `notFastForward` and changes nothing.
-    case fastForwardOnly
-    /// A fast-forward when one is possible, a merge commit when the branch
-    /// has diverged, and a merge left in progress on conflicts.
-    case reconcile
 }
 
 public struct GitPushRequest: OperationRequest {
@@ -307,15 +252,6 @@ public extension ApelinError.Reason {
     static let localChanged = Self(rawValue: "localChanged")
     static let headChanged = Self(rawValue: "headChanged")
     static let uncommittedChanges = Self(rawValue: "uncommittedChanges")
-    /// `conflict`: a fast-forward-only pull found a branch that has commits
-    /// its upstream does not. Nothing was changed.
-    static let notFastForward = Self(rawValue: "notFastForward")
-    /// `conflict`: a push the remote refused because its branch has commits
-    /// this one does not, or a hook of its said no.
-    static let rejected = Self(rawValue: "rejected")
-    /// `conflict`: a reconcile pull stopped on conflicts, and the merge is
-    /// in progress. The `result` event names the paths.
-    static let mergeConflicts = Self(rawValue: "mergeConflicts")
 }
 
 public struct GitCredentialSummary: Codable, Sendable, Equatable, Hashable {
@@ -964,11 +900,11 @@ public struct GitResetToRemoteRequest: OperationRequest {
 }
 
 public extension ApelinService {
-    func gitStatus(projectID: String, includeHistory: Bool? = nil) async throws -> GitStatusResponse {
-        try await send(GitStatusRequest(projectID: projectID, includeHistory: includeHistory))
+    func gitStatus(projectID: String) async throws -> GitStatusResponse {
+        try await send(GitStatusRequest(projectID: projectID))
     }
 
-    func gitBranches(projectID: String) async throws -> GitBranchListResponse {
+    func gitBranchList(projectID: String) async throws -> GitBranchListResponse {
         try await send(GitBranchListRequest(projectID: projectID))
     }
 
@@ -1008,8 +944,8 @@ public extension ApelinService {
         try await send(GitFetchRequest(projectID: projectID, remote: remote, branch: branch))
     }
 
-    func gitPull(projectID: String, remote: String? = nil, strategy: GitPullStrategy = .fastForwardOnly) async throws -> TaskHandle {
-        try await send(GitPullRequest(projectID: projectID, remote: remote, strategy: strategy))
+    func gitPull(projectID: String, remote: String? = nil) async throws -> TaskHandle {
+        try await send(GitPullRequest(projectID: projectID, remote: remote))
     }
 
     func gitPush(_ request: GitPushRequest) async throws -> TaskHandle {

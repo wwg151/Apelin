@@ -56,50 +56,6 @@ extension UIViewController {
         }
     }
 
-    /// Asks a question with any number of actions, the last one in the accent
-    /// colour and any destructive action painted in red. For callers whose
-    /// choices are more than Cancel and Confirm.
-    func presentChoices(
-        title: String.LocalizationValue,
-        message: String.LocalizationValue,
-        actions: [(title: String.LocalizationValue, destructive: Bool, handler: () -> Void)],
-    ) {
-        let presenter = topmostPresented
-        let accent = AlertControllerConfiguration.accentColor
-        let accentForeground = AlertControllerConfiguration.accentForegroundColor
-        let destructive = actions.contains(where: \.destructive)
-        var restored = false
-        let restore = {
-            guard destructive, !restored else { return }
-            restored = true
-            AlertControllerConfiguration.accentColor = accent
-            AlertControllerConfiguration.accentForegroundColor = accentForeground
-        }
-        if destructive {
-            AlertControllerConfiguration.accentColor = .systemRed
-            AlertControllerConfiguration.accentForegroundColor = .white
-        }
-        let alert = AlertViewController(title: title, message: message) { context in
-            for (index, action) in actions.enumerated() {
-                if index == actions.count - 1 {
-                    context.addAction(title: action.title, attribute: .accent) {
-                        context.dispose { action.handler() }
-                    }
-                } else {
-                    context.addAction(title: action.title) {
-                        context.dispose { action.handler() }
-                    }
-                }
-            }
-        }
-        presenter.present(alert, animated: true) {
-            restore()
-        }
-        if alert.presentingViewController == nil {
-            restore()
-        }
-    }
-
     /// Asks about a changed file that is about to be closed: stay on the
     /// page, drop the edit, or write it first. A separate helper because the
     /// usual confirmation carries two actions, and window dismissal is not a

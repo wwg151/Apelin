@@ -41,27 +41,12 @@ final class SidebarWorkspacesController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
-        var configuration = UIButton.Configuration.plain()
-        configuration.title = String(localized: "New Project")
-        configuration.image = UIImage(systemName: "plus")
-        configuration.imagePadding = 4
-        configuration.preferredSymbolConfigurationForImage = .init(pointSize: 14, weight: .semibold)
-        configuration.contentInsets = .init(top: 4, leading: 8, bottom: 4, trailing: 8)
-        let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in self?.onCreate?() })
-        button.titleLabel?.font = .preferredFont(forTextStyle: .subheadline)
-        view.addSubview(button)
-        button.snp.makeConstraints {
-            $0.top.equalToSuperview().offset(4)
-            $0.trailing.equalToSuperview().offset(-16)
-            $0.leading.greaterThanOrEqualToSuperview().offset(16)
-            $0.height.greaterThanOrEqualTo(28)
-        }
         view.addSubview(tableView)
         tableView.delegate = self
-        tableView.snp.makeConstraints {
-            $0.top.equalTo(button.snp.bottom).offset(4)
-            $0.leading.trailing.bottom.equalToSuperview()
-        }
+        tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
+        let top = UIView()
+        top.backgroundColor = .clear
+        tableView.tableHeaderView = top
         applySnapshot()
     }
 

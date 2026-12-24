@@ -1,20 +1,6 @@
-import AlertController
 import SnapKit
 import Then
 import UIKit
-
-extension UIConfigurationTextAttributesTransformer {
-    /// The font a configuration's title keeps. A configuration lays its own
-    /// title out, so a font set on `titleLabel` is gone the next time it
-    /// does; this is the one place the font is stated instead.
-    static func git(_ font: UIFont) -> Self {
-        UIConfigurationTextAttributesTransformer { incoming in
-            var outgoing = incoming
-            outgoing.font = font
-            return outgoing
-        }
-    }
-}
 
 // The reference app's presentation pieces: a centred dialog, a bottom sheet,
 // the outlined field and its switch, and the status badge. They are written
@@ -22,72 +8,25 @@ extension UIConfigurationTextAttributesTransformer {
 
 // MARK: - Glass
 
-/// The platform's own material: Liquid Glass where the system has it, and a
-/// thick blur on iOS 16–25. The sheets and the controls in them sit on it.
-final class GitGlassBackground: UIView {
-    private var effectView: UIVisualEffectView?
-    private var observer: NSObjectProtocol?
-
+/// The platform's own material: Liquid Glass where the system has it, a
+/// thick material before that. The sheets and the controls in them sit on it.
+final class GitGlassBackground: UIVisualEffectView {
     init(cornerRadius: CGFloat? = nil) {
-        super.init(frame: .zero)
-        isUserInteractionEnabled = false
-        clipsToBounds = false
-        let effect: UIVisualEffectView
         if #available(iOS 26.0, *) {
-            effect = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+            super.init(effect: UIGlassEffect(style: .regular))
         } else {
-            effect = UIVisualEffectView(effect: UIBlurEffect(style: .systemThickMaterial))
+            super.init(effect: UIBlurEffect(style: .systemThickMaterial))
         }
-        effect.isUserInteractionEnabled = false
+        isUserInteractionEnabled = false
         if let cornerRadius {
-            effect.layer.cornerRadius = cornerRadius
-            effect.layer.cornerCurve = .continuous
-            effect.clipsToBounds = true
-        }
-        addSubview(effect)
-        effect.snp.makeConstraints { make in make.edges.equalToSuperview() }
-        effectView = effect
-        observer = NotificationCenter.default.addObserver(
-            forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-            object: nil,
-            queue: .main,
-        ) { [weak self] _ in
-            self?.applySurfaceAppearance()
-        }
-        applySurfaceAppearance()
-    }
-
-    deinit {
-        if let observer {
-            NotificationCenter.default.removeObserver(observer)
-        }
-    }
-
-    @objc private dynamic func applySurfaceAppearance() {
-        let reduceTransparency = UIAccessibility.isReduceTransparencyEnabled
-        guard let effectView else { return }
-        if reduceTransparency {
-            effectView.effect = nil
-            effectView.backgroundColor = .systemBackground
-        } else if #available(iOS 26.0, *) {
-            effectView.backgroundColor = .clear
-            effectView.effect = UIGlassEffect(style: .regular)
-        } else {
-            effectView.backgroundColor = .clear
-            effectView.effect = UIBlurEffect(style: .systemThickMaterial)
+            layer.cornerRadius = cornerRadius
+            layer.cornerCurve = .continuous
+            clipsToBounds = true
         }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-}
-
-/// A bar button whose touch area reaches a little past its glyph, so a
-/// 40 pt circle is as easy to hit as a 44 pt one.
-final class HitExpandedButton: UIButton {
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        bounds.insetBy(dx: -4, dy: -4).contains(point)
-    }
 }
 
 /// The platform's glass button, in either weight.
@@ -103,35 +42,33 @@ enum GitGlassButton {
     }
 
     /// A round glass button holding one glyph, for a bar's ends.
-    @MainActor
     static func icon(_ symbol: String, pointSize: CGFloat = 17, label: String) -> UIButton {
-        var configuration = Self.configuration(prominent: false)
+        var configuration = configuration(prominent: false)
         configuration.image = GitIcon.image(symbol, pointSize: pointSize)
         configuration.cornerStyle = .capsule
         configuration.baseForegroundColor = GitTheme.onSurface
-        let button = HitExpandedButton(configuration: configuration)
+        let button = UIButton(configuration: configuration)
         button.accessibilityLabel = label
         button.snp.makeConstraints { make in make.size.equalTo(40) }
         return button
     }
 
     /// A control with a word in it, on the sheet's glass.
-    @MainActor
     static func make(
         title: String,
         symbol: String? = nil,
         prominent: Bool = false,
         destructive: Bool = false,
     ) -> UIButton {
-        var configuration = Self.configuration(prominent: prominent)
+        var configuration = configuration(prominent: prominent)
         configuration.title = title
         configuration.image = symbol.flatMap { GitIcon.image($0, pointSize: 16) }
         configuration.imagePadding = 8
         configuration.baseForegroundColor = destructive
             ? GitTheme.error
             : prominent ? GitTheme.onPrimary : GitTheme.onSurface
-        configuration.titleTextAttributesTransformer = .git(GitTheme.labelLarge)
         let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = GitTheme.labelLarge
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.8
         return button
@@ -188,7 +125,6 @@ final class GitFormSheetController: UIViewController {
         let titleLabel = UILabel().then {
             $0.text = heading
             $0.font = GitTheme.font(22, .semibold)
-            $0.adjustsFontForContentSizeCategory = true
             $0.textColor = GitTheme.onSurface
             $0.numberOfLines = 0
             $0.accessibilityTraits = .header
@@ -201,7 +137,6 @@ final class GitFormSheetController: UIViewController {
             let label = UILabel().then {
                 $0.text = message
                 $0.font = GitTheme.bodyMedium
-                $0.adjustsFontForContentSizeCategory = true
                 $0.textColor = GitTheme.onSurfaceVariant
                 $0.numberOfLines = 0
             }
@@ -315,7 +250,6 @@ class GitBottomSheetController: UIViewController {
             let label = UILabel().then {
                 $0.text = sheetTitle
                 $0.font = GitTheme.font(20, .semibold)
-                $0.adjustsFontForContentSizeCategory = true
                 $0.textColor = GitTheme.onSurface
                 $0.numberOfLines = 2
                 $0.lineBreakMode = .byTruncatingMiddle
@@ -375,7 +309,6 @@ final class GitTextField: UIView, UITextFieldDelegate {
     let field = UITextField()
     private let label = UILabel()
     private let border = UIView()
-    private let labelBackground: UIColor
     private var floating = false
     private var restingCenter: Constraint?
     private var floatingCenter: Constraint?
@@ -388,13 +321,7 @@ final class GitTextField: UIView, UITextFieldDelegate {
         }
     }
 
-    init(
-        label title: String,
-        placeholder: String? = nil,
-        secure: Bool = false,
-        labelBackground: UIColor = GitTheme.cardSurface,
-    ) {
-        self.labelBackground = labelBackground
+    init(label title: String, placeholder: String? = nil, secure: Bool = false) {
         super.init(frame: .zero)
         border.backgroundColor = .clear
         border.layer.borderWidth = 1
@@ -405,13 +332,11 @@ final class GitTextField: UIView, UITextFieldDelegate {
 
         label.text = title
         label.font = GitTheme.labelSmall
-        label.adjustsFontForContentSizeCategory = true
         label.textColor = GitTheme.onSurfaceVariant
-        label.backgroundColor = labelBackground
+        label.backgroundColor = GitTheme.cardSurface
         label.isUserInteractionEnabled = false
 
         field.font = GitTheme.bodyMedium
-        field.adjustsFontForContentSizeCategory = true
         field.textColor = GitTheme.onSurface
         field.tintColor = GitTheme.primary
         field.placeholder = placeholder
@@ -453,7 +378,7 @@ final class GitTextField: UIView, UITextFieldDelegate {
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         border.layer.borderColor = (floating ? GitTheme.primary : GitTheme.outline).cgColor
-        label.backgroundColor = labelBackground
+        label.backgroundColor = GitTheme.cardSurface
     }
 
     @objc private func focus() {
@@ -479,7 +404,7 @@ final class GitTextField: UIView, UITextFieldDelegate {
         restingCenter?.isActive = !shouldFloat
         floatingCenter?.isActive = shouldFloat
         border.layer.borderColor = (shouldFloat ? GitTheme.primary : GitTheme.outline).cgColor
-        label.backgroundColor = labelBackground
+        label.backgroundColor = GitTheme.cardSurface
         if animated {
             UIView.animate(withDuration: 0.16) { self.layoutIfNeeded() }
         }
@@ -497,7 +422,6 @@ final class GitSwitchRow: UIView {
         let label = UILabel().then {
             $0.text = title
             $0.font = GitTheme.bodySmall
-            $0.adjustsFontForContentSizeCategory = true
             $0.textColor = GitTheme.onSurfaceVariant
             $0.numberOfLines = 0
         }
@@ -537,9 +461,9 @@ final class GitCopyButton: UIButton {
         configuration.title = title
         configuration.baseForegroundColor = GitTheme.primary
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
-        configuration.titleTextAttributesTransformer = .git(GitTheme.labelMedium)
         super.init(frame: .zero)
         self.configuration = configuration
+        titleLabel?.font = GitTheme.labelMedium
         addAction(UIAction { [weak self] _ in self?.tapped() }, for: .touchUpInside)
     }
 
@@ -582,8 +506,8 @@ enum GitButtons {
         configuration.background.cornerRadius = 12
         configuration.cornerStyle = .fixed
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
-        configuration.titleTextAttributesTransformer = .git(GitTheme.labelLarge)
         let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = GitTheme.labelLarge
         button.snp.makeConstraints { make in make.height.equalTo(46) }
         return button
     }
@@ -599,8 +523,8 @@ enum GitButtons {
         configuration.background.cornerRadius = 12
         configuration.cornerStyle = .fixed
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
-        configuration.titleTextAttributesTransformer = .git(GitTheme.labelMedium)
         let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = GitTheme.labelMedium
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.8
         button.snp.makeConstraints { make in make.height.equalTo(40) }
@@ -618,8 +542,8 @@ enum GitButtons {
         configuration.background.cornerRadius = 12
         configuration.cornerStyle = .fixed
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 10)
-        configuration.titleTextAttributesTransformer = .git(GitTheme.labelLarge)
         let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = GitTheme.labelLarge
         button.snp.makeConstraints { make in make.height.equalTo(height) }
         return button
     }
@@ -635,8 +559,8 @@ enum GitButtons {
         configuration.background.strokeColor = GitTheme.outline
         configuration.background.strokeWidth = 1
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
-        configuration.titleTextAttributesTransformer = .git(GitTheme.labelLarge)
         let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = GitTheme.labelLarge
         return button
     }
 
@@ -654,8 +578,8 @@ enum GitButtons {
         configuration.title = title
         configuration.baseForegroundColor = GitTheme.primary
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
-        configuration.titleTextAttributesTransformer = .git(GitTheme.labelMedium)
         let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = GitTheme.labelMedium
         return button
     }
 }
@@ -672,7 +596,6 @@ final class GitStatusChip: UIView {
         let label = UILabel().then {
             $0.text = String(code.prefix(2))
             $0.font = GitTheme.mono(11, .medium)
-            $0.adjustsFontForContentSizeCategory = true
             $0.textColor = colors.foreground
             $0.textAlignment = .center
         }
@@ -697,7 +620,6 @@ final class GitSectionHeaderView: UIView {
         super.init(frame: .zero)
         label.text = title
         label.font = GitTheme.font(13, .regular)
-        label.adjustsFontForContentSizeCategory = true
         label.textColor = GitTheme.subtleText
         label.numberOfLines = 1
         addSubview(label)
@@ -716,6 +638,30 @@ final class GitSectionHeaderView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
+/// A centred sentence with nothing else, the pages' empty state.
+final class GitEmptyStateView: UIView {
+    init(text: String) {
+        super.init(frame: .zero)
+        let label = UILabel().then {
+            $0.text = text
+            $0.font = GitTheme.bodyMedium
+            $0.textColor = GitTheme.onSurfaceVariant
+            $0.textAlignment = .center
+            $0.numberOfLines = 0
+        }
+        addSubview(label)
+        label.snp.makeConstraints { make in
+            make.center.equalToSuperview()
+            make.leading.trailing.equalToSuperview().inset(GitTheme.Space.lg)
+        }
+        isAccessibilityElement = true
+        accessibilityLabel = text
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
 extension UIViewController {
     /// Presents a dialog over whatever is on screen, whichever sheet it is.
     func presentGitDialog(
@@ -725,24 +671,22 @@ extension UIViewController {
         actions: [GitDialogAction],
     ) {
         guard let content else {
-            presentGitAlert(title: title, message: message, actions: actions)
+            // A question with nothing to fill in is the system's alert.
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            for action in actions where action.title != String(localized: "Cancel") {
+                alert.addAction(UIAlertAction(
+                    title: action.title,
+                    style: action.destructive ? .destructive : .default,
+                ) { _ in action.handler() })
+            }
+            if let cancel = actions.first(where: { $0.title == String(localized: "Cancel") }) {
+                alert.addAction(UIAlertAction(title: cancel.title, style: .cancel) { _ in cancel.handler() })
+            }
+            topPresenter.present(alert, animated: true)
             return
         }
         let sheet = GitFormSheetController(title: title, message: message, content: content, actions: actions)
         topPresenter.present(sheet, animated: true)
-    }
-
-    /// A question with nothing to fill in: the app's own alert, drawn like every
-    /// other question it asks. The buttons keep the page's order with the last
-    /// one filled, and a delete is painted in the delete colour.
-    private func presentGitAlert(title: String, message: String?, actions: [GitDialogAction]) {
-        presentChoices(
-            title: String.LocalizationValue(title),
-            message: String.LocalizationValue(message ?? ""),
-            actions: actions.map {
-                (title: String.LocalizationValue($0.title), destructive: $0.destructive, handler: $0.handler)
-            },
-        )
     }
 
     func presentGitSheet(

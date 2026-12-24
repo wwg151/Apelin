@@ -128,6 +128,12 @@ enum Preferences {
         value.formatted(.percent.precision(.fractionLength(0)))
     }
 
+    /// Whether the diff wraps its lines or scrolls them sideways.
+    static var diffWraps: Bool {
+        get { UserDefaults.standard.object(forKey: "git.diffWraps") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "git.diffWraps") }
+    }
+
     /// What every open, prompt and compaction carries to the agent worker:
     /// Settings ▸ Preferences ▸ Context Management as the app has it now.
     static var wire: AgentModelDefaults {

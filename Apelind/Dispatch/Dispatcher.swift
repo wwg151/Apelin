@@ -78,12 +78,12 @@ enum Dispatcher {
              .distributionRepositoryList, .distributionRepositoryUnlink, .distributionIconStatus,
              .distributionIconPublish, .distributionPackages, .feedbackRead, .feedbackStarState, .feedbackStar,
              .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove,
+             .gitBranchList, .gitBranchSwitch,
              .gitBranches, .gitBranchCreate, .gitBranchCheckout, .gitBranchDelete, .gitBranchRename,
-             .gitMerge, .gitMergeKeepOurs, .gitMergeAbort, .gitTagCreate, .gitTagDelete,
+             .gitMerge, .gitMergeAbort, .gitTagCreate, .gitTagDelete,
              .gitLog, .gitCommitDetail, .gitCommitFileDiff, .gitFileVersions,
              .gitRestore, .gitDeletePaths, .gitIgnoreAppend, .gitReset,
              .gitStashList, .gitStashSave, .gitStashApply, .gitStashDrop, .gitStashClear,
-             .gitBranchList, .gitBranchSwitch,
              .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitWorkflowList, .gitWorkflowRunList:
             return await host.forward(request, to: .environment)
         case .toolchainSetup, .toolchainRemove, .sdkImport:
@@ -192,7 +192,6 @@ enum Dispatcher {
         // Agent
         case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach,
              .agentList, .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
-             .agentRewritePrompt,
              .agentAPIConfiguration, .agentModelList, .agentModelActivate, .agentSignIn, .agentSignInRespond,
              .agentSignInCancel, .agentSignOut:
             return await AgentHandler.handle(request, host: host)
@@ -240,7 +239,12 @@ enum Dispatcher {
         struct Scoped: Decodable { var projectID: String }
         guard let sessionID, let entry = await AgentSessionTable.shared.entry(sessionID) else { return ApelinError(.denied, "no agent session for this worker") }
         guard let scoped = try? JSONCoding.decode(Scoped.self, from: request.request.payload) else { return ApelinError(.badRequest, "\(request.operation.rawValue) names no project") }
-        return scoped.projectID == entry.project.id || scoped.projectID == entry.project.name ? nil : ApelinError(.denied, "an agent's \(request.operation.rawValue) acts only on its own project")
+        // A request may name a folder inside its project — a repository the
+        // workspace keeps there — and that is still the same project.
+        let own = [entry.project.id, entry.project.name]
+        return own.contains { scoped.projectID == $0 || scoped.projectID.hasPrefix($0 + "/") }
+            ? nil
+            : ApelinError(.denied, "an agent's \(request.operation.rawValue) acts only on its own project")
     }
 
     private static func startBuild(_ request: HostRequest, host: SessionHost) async -> HostReply {

@@ -152,16 +152,10 @@ public struct GitBranchDeleteRequest: OperationRequest {
     public var name: String
     /// Deletes the branch on the remote (`origin/main` → `origin` + `main`).
     public var remote: String?
-    /// A local branch whose commits HEAD does not hold is refused unless
-    /// this is true, as `git branch --delete` refuses one that is not
-    /// merged. Nil keeps the app's own deletion, which confirms in its own
-    /// dialog: it deletes as it always did.
-    public var force: Bool?
-    public init(projectID: String, name: String, remote: String? = nil, force: Bool? = nil) {
+    public init(projectID: String, name: String, remote: String? = nil) {
         self.projectID = projectID
         self.name = name
         self.remote = remote
-        self.force = force
     }
 }
 
@@ -201,23 +195,6 @@ public struct GitMergeRequest: OperationRequest {
         self.projectID = projectID
         self.branch = branch
         self.noFastForward = noFastForward
-    }
-}
-
-/// Settles a merge that stopped on conflicts by keeping the checked-out
-/// branch's side of every conflicting path and committing the merge, as
-/// `git checkout --ours` then `git commit` do. A merge not in progress, or a
-/// path still unresolved, is `conflict`.
-public struct GitMergeKeepOursRequest: OperationRequest {
-    public typealias Response = GitMergeResponse
-    public static let operation = AppOperation.gitMergeKeepOurs
-    public var projectID: String
-    /// The merge commit's message; nil is the sentence Apelin writes.
-    public var message: String?
-
-    public init(projectID: String, message: String? = nil) {
-        self.projectID = projectID
-        self.message = message
     }
 }
 
@@ -263,15 +240,11 @@ public struct GitTagCreateRequest: OperationRequest {
     public var commit: String?
     /// Annotated when there is one.
     public var message: String?
-    /// Pushes the tag to this remote once it is made here, as
-    /// `git push <remote> <tag>` does.
-    public var remote: String?
-    public init(projectID: String, name: String, commit: String? = nil, message: String? = nil, remote: String? = nil) {
+    public init(projectID: String, name: String, commit: String? = nil, message: String? = nil) {
         self.projectID = projectID
         self.name = name
         self.commit = commit
         self.message = message
-        self.remote = remote
     }
 }
 
@@ -287,13 +260,9 @@ public struct GitTagDeleteRequest: OperationRequest {
     public static let operation = AppOperation.gitTagDelete
     public var projectID: String
     public var name: String
-    /// Deletes the tag on this remote, as `git push <remote> :<tag>` does;
-    /// the local tag stays. Nil deletes the local one.
-    public var remote: String?
-    public init(projectID: String, name: String, remote: String? = nil) {
+    public init(projectID: String, name: String) {
         self.projectID = projectID
         self.name = name
-        self.remote = remote
     }
 }
 
@@ -335,7 +304,7 @@ public enum GitBranchName {
 }
 
 public extension ApelinService {
-    func gitBranchOverview(projectID: String) async throws -> GitBranchesResponse {
+    func gitBranches(projectID: String) async throws -> GitBranchesResponse {
         try await send(GitBranchesRequest(projectID: projectID))
     }
 
@@ -363,15 +332,11 @@ public extension ApelinService {
         _ = try await send(GitMergeAbortRequest(projectID: projectID))
     }
 
-    func gitMergeKeepOurs(_ request: GitMergeKeepOursRequest) async throws -> GitMergeResponse {
-        try await send(request)
-    }
-
     func gitTagCreate(_ request: GitTagCreateRequest) async throws -> GitTagCreateResponse {
         try await send(request)
     }
 
-    func gitTagDelete(projectID: String, name: String, remote: String? = nil) async throws {
-        _ = try await send(GitTagDeleteRequest(projectID: projectID, name: name, remote: remote))
+    func gitTagDelete(projectID: String, name: String) async throws {
+        _ = try await send(GitTagDeleteRequest(projectID: projectID, name: name))
     }
 }

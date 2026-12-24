@@ -22,24 +22,3 @@ extension UIColor {
     static let logErrorBackground = UIColor.systemRed.withAlphaComponent(0.05)
     static let logCriticalBackground = UIColor.systemRed.withAlphaComponent(0.12)
 }
-
-/// How thin a rule is: one physical pixel at the scale the view draws at.
-/// Asked of the view and not the main screen, so a second window, an external
-/// display or a capture at another scale keeps the hairline it should. A view
-/// still being built has no scale yet — the current environment's, then 2,
-/// stands in until it is in a hierarchy.
-enum Hairline {
-    /// One physical pixel where there is no view to ask.
-    static var standard: CGFloat { 1 / scale(from: UITraitCollection.current.displayScale) }
-
-    /// One physical pixel in `view`'s own environment.
-    static func length(for view: UIView) -> CGFloat {
-        1 / scale(from: view.traitCollection.displayScale)
-    }
-
-    private static func scale(from candidate: CGFloat) -> CGFloat {
-        if candidate > 0 { return candidate }
-        let current = UITraitCollection.current.displayScale
-        return current > 0 ? current : 2
-    }
-}

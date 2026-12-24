@@ -11,7 +11,7 @@ final class SidebarFooterRow: UIControl {
     init(symbol: String, title: String, action: @escaping () -> Void) {
         self.action = action
         super.init(frame: .zero)
-        backgroundColor = .secondarySystemFill
+        backgroundColor = .secondarySystemBackground
         layer.cornerRadius = 14
         layer.cornerCurve = .continuous
         clipsToBounds = true

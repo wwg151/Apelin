@@ -24,9 +24,11 @@ final class SettingsViewController: FormTableController {
     }
 
     @objc private dynamic func updateRows() {
-        func link(_ id: String, _ title: String, detail: String? = nil, _ make: @escaping () -> UIViewController) -> FormRow {
+        func link(_ id: String, _ title: String, detail: String? = nil, showsSettingsBackTitle: Bool = false, _ make: @escaping () -> UIViewController) -> FormRow {
             .value(id, title: title, detail: detail, accessory: .disclosureIndicator, onSelect: { [weak self] in
-                self?.navigationController?.pushViewController(make(), animated: true)
+                guard let self else { return }
+                navigationItem.backButtonDisplayMode = showsSettingsBackTitle ? .default : .minimal
+                navigationController?.pushViewController(make(), animated: true)
             })
         }
         apply([
@@ -46,10 +48,14 @@ final class SettingsViewController: FormTableController {
                 link("sdks", String(localized: "SDKs")) { SDKListController() },
                 link("templates", String(localized: "Templates")) { TemplatesController() },
             ]),
+            FormSection(
+                "git",
+                footer: String(localized: "The author of your commits, your GitHub account, and the package repository your releases are published to."),
+                rows: [link("git", String(localized: "Git")) { GitSettingsController() }],
+            ),
             FormSection("channels", header: String(localized: "Other"), rows: [
-                link("git", String(localized: "Git")) { GitSettingsController() },
                 link("storage", String(localized: "Storage")) { StorageController() },
-                link("clawBot", String(localized: "ClawBot")) { ChannelController() },
+                link("clawBot", String(localized: "ClawBot"), showsSettingsBackTitle: true) { ChannelController() },
             ]),
             FormSection("about", header: String(localized: "About"), rows: [
                 .value("version", title: String(localized: "Version"), detail: Bundle.main.apelinVersion),

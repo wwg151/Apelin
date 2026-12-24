@@ -20,11 +20,11 @@ final class GitBranchesTests: XCTestCase {
     }
 
     private func assertUnchanged(_ repository: GitRepository, by body: () throws -> Void) throws {
-        let (head, status, branches) = try (repository.head(), repository.status(), repository.branches())
+        let (head, status, branches) = try (repository.head(), repository.status(), repository.branchList())
         try body()
         XCTAssertEqual(repository.head(), head)
         XCTAssertEqual(try repository.status(), status)
-        XCTAssertEqual(try repository.branches(), branches)
+        XCTAssertEqual(try repository.branchList(), branches)
     }
 
     func testBranchesAreListedByRemote() throws {
@@ -38,7 +38,7 @@ final class GitBranchesTests: XCTestCase {
         }
         try project.createBranch("fix/typo", at: XCTUnwrap(project.head().commit))
 
-        let list = try project.branches()
+        let list = try project.branchList()
         XCTAssertEqual(list.head, project.head())
         XCTAssertEqual(list.local, ["fix/typo", "main"])
         XCTAssertEqual(list.remotes, [
@@ -180,7 +180,7 @@ final class GitBranchesTests: XCTestCase {
     func testDetachedHeadKeepsCommitsNoBranchHas() throws {
         let project = try remote().clone(branch: "main")
         try detach(project)
-        XCTAssertNil(try project.branches().head.branch)
+        XCTAssertNil(try project.branchList().head.branch)
         XCTAssertEqual(try project.switchBranch(to: "main").branch, "main")
 
         try detach(project)
@@ -198,7 +198,7 @@ final class GitBranchesTests: XCTestCase {
     func testUnbornHead() throws {
         let remote = try remote()
         let project = try GitRepository.create(at: remote.dir("unborn"))
-        XCTAssertEqual(try project.branches(), GitBranchList(head: GitHead(branch: "main", commit: nil), local: [], remotes: []))
+        XCTAssertEqual(try project.branchList(), GitBranchList(head: GitHead(branch: "main", commit: nil), local: [], remotes: []))
         XCTAssertEqual(try project.switchBranch(to: "main"), GitHead(branch: "main", commit: nil))
         try write("mine\n", "Mine.m", in: project.workdir)
         try project.stage(["Mine.m"])

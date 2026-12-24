@@ -51,7 +51,7 @@ final class ChatBranchPicker {
 
     private func read(_ project: String) async throws -> GitBranchListResponse {
         do {
-            let list = try await ApelinService.app.gitBranches(projectID: Self.projectID(of: project))
+            let list = try await ApelinService.app.gitBranchList(projectID: Self.projectID(of: project))
             try Task.checkCancellation()
             setLabel(Self.label(of: list), for: project)
             return list
@@ -75,14 +75,11 @@ final class ChatBranchPicker {
     }
 
     private static func hasRepository(_ project: String) -> Bool {
-        guard let root = DataFolder.app.project(named: project),
-              let attributes = try? root.resourceValues(forKeys: [.isDirectoryKey]), attributes.isDirectory == true,
-              let git = try? root.appendingPathComponent(".git").resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]) else { return false }
-        return git.isDirectory == true || git.isRegularFile == true
+        DataFolder.app.project(named: project).map { FileManager.default.fileExists(atPath: $0.appendingPathComponent(".git").path) } ?? false
     }
 
-    private static func projectID(of project: String) -> String {
-        GitWorkspaceScope.id(project)
+    private static func projectID(of project: String) async -> String {
+        await (try? ProjectSummary.load())?.first { $0.name == project }?.projectID ?? project
     }
 
     // MARK: - Menu

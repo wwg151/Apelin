@@ -23,7 +23,6 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
     @objc private dynamic lazy var sidebarNavigation = UINavigationController(rootViewController: sidebar)
     @objc private dynamic lazy var chatController = ChatController().then { page in
         page.runtime = chatRuntime
-        page.onNewChat = { [weak self] in self?.sidebar.startNewChat() }
         page.onDelete = { [weak self, weak page] id in self?.sidebar.delete(id, from: .moreMenu, presenter: page) }
         page.onSelectHistoryChat = { [weak self] chat in self?.sidebar.select(chat) }
     }
@@ -364,10 +363,26 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
             leading.insert(RootBarItem(symbol: isDrawer ? "line.3.horizontal" : "sidebar.leading", label: label) { [weak self] in self?.toggleSidebar() }, at: 0)
         }
         if isRoot, !isSidebarShown {
-            trailing.insert(RootBarItem(symbol: "square.and.pencil", label: String(localized: "New Chat")) { [weak self] in self?.sidebar.startNewChat() }, at: 0)
+            // Read from the trailing edge in: the page's own menu keeps the edge, and the two shortcuts sit inside it —
+            // Git first, then New Chat — so the bar reads, left to right, New Chat, Git, and the menu.
+            trailing.append(RootBarItem(symbol: "arrow.triangle.branch", label: String(localized: "Git")) { [weak self] in self?.openGit() })
+            trailing.append(RootBarItem(symbol: "square.and.pencil", label: String(localized: "New Chat")) { [weak self] in self?.sidebar.startNewChat() })
         }
         item.leftBarButtonItems = leading.isEmpty ? nil : leading
         item.rightBarButtonItems = trailing.isEmpty ? nil : trailing
+    }
+
+    /// The visual Git page for the conversation's project, full screen — it is a place to work in, not a card.
+    /// A conversation with no project (a temporary one) has no repository to show.
+    private func openGit() {
+        guard let project = chatController.chat?.projectName else {
+            presentNotice(
+                title: "No Project",
+                message: String(localized: "This conversation is not in a project, so it has no repository."),
+            )
+            return
+        }
+        presentPageFullScreen(GitController(projectName: project))
     }
 
     override var childForStatusBarStyle: UIViewController? {
