@@ -31,16 +31,21 @@ enum ComposerButton {
         button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.7
+        button.clipsToBounds = true
         button.configurationUpdateHandler = { button in
             guard var config = button.configuration else { return }
             let font = UIFont.preferredFont(forTextStyle: .footnote)
+            let tileHeight = max(100, font.lineHeight + 76)
             let labelHeight = max(32, font.lineHeight + 12)
-            let topPad = (max(100, font.lineHeight + 76) - labelHeight - 28) / 2
-            let labelPad = (labelHeight - font.lineHeight) / 2
+            let topPad = max(8, (tileHeight - 28 - labelHeight) / 2)
+            let labelPad = max(6, (labelHeight - font.lineHeight) / 2)
             let highlighted = button.isHighlighted
-            config.contentInsets = NSDirectionalEdgeInsets(top: topPad, leading: 2, bottom: labelPad, trailing: 2)
+            // Keep the background the full button width. A bottom-only
+            // background inset makes UIButton.Configuration collapse it into
+            // a narrow strip when the button is laid out by frame.
+            config.contentInsets = NSDirectionalEdgeInsets(top: topPad, leading: 8, bottom: labelPad, trailing: 8)
             config.imagePadding = topPad + labelPad
-            config.background.backgroundInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: labelHeight, trailing: 0)
+            config.background.backgroundInsets = .zero
             config.background.backgroundColor = .label.withAlphaComponent(highlighted ? 0.02 : 0.05)
             config.imageColorTransformer = UIConfigurationColorTransformer { _ in .label.withAlphaComponent(highlighted ? 0.3 : 0.75) }
             config.baseForegroundColor = highlighted ? .tertiaryLabel : .secondaryLabel
