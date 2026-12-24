@@ -783,18 +783,17 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
         guard let chat else { completion(); return }
-        if workflowActive(chat.id) {
+        switch workflowSettings(chat.projectName).route(active: workflowActive(chat.id)) {
+        case .blocked:
             completion()
             presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
-            return
-        }
-        guard workflowSettings(chat.projectName).enabled else {
+        case .ordinary:
             submitMessage(draft, workflow: nil, completion: completion)
-            return
+        case .workflow:
+            // Synchronous completion leaves the editor intact until confirmation.
+            completion()
+            startWorkflow(draft, in: chat)
         }
-        // Synchronous completion leaves the editor intact until confirmation.
-        completion()
-        startWorkflow(draft, in: chat)
     }
 
     private var checkingWorkflow = false
@@ -823,9 +822,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let current: @MainActor (ChatController) -> Bool = { page in
             let settings = page.workflowSettings(chat.projectName)
             let live = page.composer.draft
-            return page.canChangeWorkflow(chat.id) && settings.enabled && settings.stages.compactMap { $0 } == stages
-                && page.runtime.workflowStatus(chat.id)?.revision == revision
-                && live.id == editor.id && live.text == editor.text && live.attachments.isEmpty
+            return page.canChangeWorkflow(chat.id) && settings.matches(
+                stages, editor: editor, live: live, revision: revision, current: page.runtime.workflowStatus(chat.id)?.revision,
+            )
         }
         checkingWorkflow = true
         Task { [weak self] in
@@ -833,7 +832,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             defer { self.checkingWorkflow = false }
             let choices = await self.workflowChoices()
             guard current(self), self.presentedViewController == nil else { return }
-            guard stages.count == 3, stages.allSatisfy({ choices.contains($0) }) else {
+            guard self.workflowSettings(chat.projectName).available(in: choices) else {
                 self.presentNotice(title: "Collaborative Workflow", message: String(localized: "Use the workflow button to select an available model for each stage."))
                 return
             }
@@ -876,21 +875,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
-    private struct WorkflowSettings: Codable {
-        var enabled = false
-        var stages: [WorkflowModel?] = [nil, nil, nil]
-
-        static func load(_ key: String) -> Self? {
-            guard let data = UserDefaults.standard.data(forKey: key),
-                  let value = try? JSONDecoder().decode(Self.self, from: data), value.stages.count == 3 else { return nil }
-            return value
-        }
-
-        func save(_ key: String) {
-            if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: key) }
-        }
-    }
-
     private func workflowMenu(_ id: UUID, project: String?) -> UIMenu {
         UIMenu(title: String(localized: "Collaborative Workflow"), image: UIImage(systemName: "person.3"), children: [
             workflowOptions(id, project: project, quick: false),
@@ -903,8 +887,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func workflowSettings(_ project: String?) -> WorkflowSettings {
-        project.flatMap { WorkflowSettings.load("workflow.project." + $0) }
-            ?? WorkflowSettings.load("workflow.global") ?? WorkflowSettings()
+        WorkflowSettings.effective(project)
     }
 
     private var displayedCollaboration: Bool?
@@ -938,7 +921,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let globalKey = "workflow.global"
         let global = WorkflowSettings.load(globalKey) ?? WorkflowSettings()
         let projectKey = project.map { "workflow.project." + $0 }
-        let local = projectKey.flatMap(WorkflowSettings.load)
+        let local = projectKey.flatMap { WorkflowSettings.load($0) }
         let active = local ?? global
         let labels = [String(localized: "Design"), String(localized: "Implementation"), String(localized: "Review")]
         let describe: (WorkflowModel) -> String = { $0.provider.displayName + " / " + $0.model }

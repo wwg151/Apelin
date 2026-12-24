@@ -486,16 +486,7 @@ final class ChatRuntime {
             throw ApelinError(.unavailable, String(localized: "Unable to Load Chats"))
         }
         guard records[id] != nil else { return }
-        let stage: WorkflowModel? = switch workflow?.action {
-        case .start, .revise: workflow?.design
-        case .approve, .repair: workflow?.implementation
-        case .retry: switch workflowStatus(id)?.phase {
-            case "implementation": workflow?.implementation
-            case "review": workflow?.review
-            default: workflow?.design
-            }
-        default: nil
-        }
+        let stage = workflow?.openingModel(phase: workflowStatus(id)?.phase)
         let opened = try await open(id, stage: stage, workflowOnly: workflow != nil)
         guard records[id] != nil else { return }
         guard !pending.isWithdrawn else { throw CancellationError() }

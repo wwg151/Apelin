@@ -715,7 +715,13 @@ actor AgentSession {
     }
 
     private func workflowReply(_ state: WorkflowState, batch: String?, choice: WorkflowModel, credentials: any CredentialSource) async throws -> String {
-        let provider = try AgentWorker.provider(AgentOpenRequest(provider: choice.provider, model: choice.model))
+        // In-process registrations have no wire provider or credential store.
+        let provider: ProviderConfiguration
+        if case let .registered(model) = configuration.provider, model.api != "workflow-local" {
+            provider = configuration.provider
+        } else {
+            provider = try AgentWorker.provider(AgentOpenRequest(provider: choice.provider, model: choice.model))
+        }
         let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
         guard !choice.model.isEmpty, resolved.model.id == choice.model else {
             throw ApelinError(.badRequest, "Model unavailable or changed / 模型不可用或已变化")

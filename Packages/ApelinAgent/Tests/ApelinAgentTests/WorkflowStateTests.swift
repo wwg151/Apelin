@@ -11,6 +11,34 @@ struct WorkflowStateTests {
         return try WorkflowState.decide(old, request: request, text: text, id: UUID())
     }
 
+    @Test func engineeringEvidenceTracksTheBuiltSourceAcrossTools() async throws {
+        let h = try ToolHarness(decision: .approve(.once))
+        defer { h.remove() }
+        try h.home.write("Test.swift", "let version = 1")
+        let built = try WorkflowSnapshot.capture(root: h.home.projectURL)
+        await h.runner.setWorkflowStage("implementation")
+        _ = try await h.run(.projectBuild, [:], callID: "build")
+        try h.home.write("Test.swift", "let version = 2")
+        _ = try await h.run(.packageInstall, ["artifact_id": "artifact-1", "artifact_digest": "deb-digest-1"], callID: "install")
+        _ = try await h.run(.packageConfirmLoaded, ["build_id": "build-1", "target": "SpringBoard"], callID: "load")
+        _ = try await h.run(.packageConfirmLoaded, ["build_id": "other", "target": "SpringBoard"], callID: "other")
+        var state = try step(nil, .start)
+        state.mergeEvidence(await h.runner.workflowBuildStatus())
+        state.submitted = built
+        let card = state.verification
+        #expect(card.contains("build_id=build-1 result=succeeded"))
+        #expect(card.contains("install artifact_id=artifact-1 result=succeeded"))
+        #expect(card.contains("load_check build_id=build-1 target=SpringBoard loaded=true"))
+        #expect(!card.contains("build_id=other") && card.contains("Other or unbound: 1"))
+        state.submitted = try WorkflowSnapshot.capture(root: h.home.projectURL)
+        #expect(state.verification.contains("Build: 未验证") && state.verification.contains("Other or unbound: 4"))
+        await h.runner.setWorkflowStage("implementation")
+        #expect(await h.runner.workflowBuildStatus() == nil)
+        _ = try await h.run(.packageConfirmLoaded, ["build_id": "build-1", "target": "SpringBoard"], callID: "later")
+        let later = await h.runner.workflowBuildStatus()
+        #expect(later?.hasSuffix(" source=unbound") == true)
+    }
+
     @Test func stagePermissions() async throws {
         let harness = try ToolHarness()
         await harness.runner.setWorkflowStage("design")

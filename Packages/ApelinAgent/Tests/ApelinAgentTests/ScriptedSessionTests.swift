@@ -25,6 +25,181 @@ struct ScriptedSessionTests {
         }
     }
 
+    private static func workflowRequest(_ faux: FauxProviderRegistration) -> WorkflowRequest {
+        let model = WorkflowModel(provider: .openAI, model: faux.getModel().id)
+        return WorkflowRequest(action: .start, design: model, implementation: model, review: model)
+    }
+
+    @discardableResult
+    private static func sendWorkflow(_ session: AgentSession, _ choices: WorkflowRequest, _ action: WorkflowAction,
+                                     revision: UUID? = nil, id: UUID = UUID(), text: String = "goal") async throws -> WorkflowState {
+        var request = choices
+        request.action = action
+        request.revision = revision
+        let prompt = AgentPromptRequest(sessionID: session.id, text: text, messageID: id, workflow: request)
+        try await session.workflow(request, prompt: prompt, credentials: DeliveredCredentialSource())
+        await session.waitForIdle()
+        let saved = try await session.log.readWorkflow()
+        return try #require(saved)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func workflowApprovalRepairAndAcceptance() async throws {
+        try await Self.withFaux { home, faux in
+            try home.write("Test.swift", "let value = 1")
+            faux.setResponses([
+                .message(fauxAssistantMessage("plan")),
+                .message(fauxAssistantMessage(blocks: [fauxToolCall(name: "file_edit", arguments: [
+                    "reason": "Change value", "path": "Test.swift", "old_text": "value = 1", "new_text": "value = 2",
+                ])], stopReason: .toolUse)),
+                .message(fauxAssistantMessage("delivery")),
+                .message(fauxAssistantMessage("RISK: check value\nNOTE: optional")),
+                .message(fauxAssistantMessage("fixed")),
+                .message(fauxAssistantMessage("No findings")),
+            ])
+            let request = Self.workflowRequest(faux)
+            let session = try await home.session(provider: .registered(faux.getModel()))
+            let plan = try await Self.sendWorkflow(session, request, .start)
+            try #require(plan.phase == .approval && plan.plan == "plan")
+            #expect(try home.read("Test.swift") == "let value = 1")
+            await #expect(throws: ApelinError.self) { try await session.prompt("ordinary") }
+            let decision = try await Self.sendWorkflow(session, request, .approve, revision: plan.revision)
+            try #require(decision.phase == .decision && decision.issues.count == 2)
+            #expect(try home.read("Test.swift") == "let value = 2")
+            #expect(decision.delivery == "delivery" && decision.submitted?.version != plan.baseline?.version)
+            let cards = try await session.log.records(afterSeq: 0).compactMap { record -> String? in
+                if case let .messageFinished(text) = record.event { return text }
+                return nil
+            }
+            let evidence = try #require(cards.firstIndex(of: decision.verification))
+            let review = try #require(cards.firstIndex { $0.contains("C ·") })
+            #expect(evidence < review && decision.verification.contains("Build: 未验证"))
+            let fix = decision.issues[0]
+            let repaired = try await Self.sendWorkflow(session, request, .repair, revision: decision.revision, text: fix)
+            #expect(repaired.phase == .decision && repaired.issues.isEmpty && repaired.report == "No findings")
+            #expect(repaired.history?.first?.instruction == fix && repaired.history?.first?.report == decision.report)
+            let accepted = try await Self.sendWorkflow(session, request, .accept, revision: repaired.revision)
+            #expect(accepted.phase == .ended)
+            try await session.beginOrdinarySend()
+            await session.endOrdinarySend()
+            await session.close()
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func workflowRestartReplayAndStaleApproval() async throws {
+        try await Self.withFaux { home, faux in
+            faux.setResponses([.message(fauxAssistantMessage("proposal"))])
+            let request = Self.workflowRequest(faux)
+            let first = try await Self.open(home, faux)
+            let id = UUID()
+            let plan = try await Self.sendWorkflow(first, request, .start, id: id)
+            try #require(plan.phase == .approval)
+            await first.close()
+            let session = try await Self.open(home, faux, id: first.id)
+            await #expect(throws: ApelinError.self) { try await session.beginOrdinarySend() }
+            let replay = try await Self.sendWorkflow(session, request, .start, id: id)
+            #expect(replay.revision == plan.revision && replay.decisions.count == 1)
+            let refreshed = try await Self.sendWorkflow(session, request, .status)
+            #expect(refreshed.revision != plan.revision && refreshed.plan == plan.plan)
+            await #expect(throws: ApelinError.self) {
+                try await Self.sendWorkflow(session, request, .approve, revision: plan.revision)
+            }
+            try home.write("Changed.swift", "let external = true")
+            await #expect(throws: ApelinError.self) {
+                try await Self.sendWorkflow(session, request, .approve, revision: refreshed.revision)
+            }
+            let cancelled = try await Self.sendWorkflow(session, request, .cancel, revision: refreshed.revision)
+            #expect(cancelled.phase == .ended && cancelled.decisions.count == 2)
+            await session.close()
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func workflowUnavailableModelRequiresExplicitReplacement() async throws {
+        try await Self.withFaux { home, faux in
+            let session = try await Self.open(home, faux)
+            var unavailable = Self.workflowRequest(faux)
+            unavailable.design = WorkflowModel(provider: .openAI, model: "missing-model")
+            faux.setResponses([.message(fauxAssistantMessage("replacement plan"))])
+            let paused = try await Self.sendWorkflow(session, unavailable, .start)
+            #expect(paused.phase == .design && paused.plan.isEmpty)
+            let actual = Self.workflowRequest(faux)
+            await #expect(throws: ApelinError.self) {
+                try await Self.sendWorkflow(session, actual, .retry, revision: paused.revision)
+            }
+            var confirmed = actual
+            confirmed.changeModels = true
+            let resumed = try await Self.sendWorkflow(session, confirmed, .retry, revision: paused.revision)
+            #expect(resumed.phase == .approval && resumed.plan == "replacement plan")
+            #expect(resumed.choices.design == actual.design && resumed.choices.changeModels == nil)
+            await session.close()
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func workflowPartialEditsRequireRefreshedCheckpoint() async throws {
+        try await Self.withFaux { home, faux in
+            let session = try await Self.open(home, faux)
+            let request = Self.workflowRequest(faux)
+            let baseline = try WorkflowSnapshot.capture(root: home.projectURL)
+            var state = WorkflowState(requirement: "goal", choices: request)
+            state.phase = .implementation
+            state.baseline = baseline
+            state.startingVersion = baseline.version
+            try await session.log.saveWorkflow(state)
+            try home.write("Partial.swift", "let partial = true")
+            let paused = try await Self.sendWorkflow(session, request, .retry, revision: state.revision)
+            #expect(paused.phase == .implementation && paused.delivery.isEmpty)
+            let refreshed = try await Self.sendWorkflow(session, request, .status)
+            let version = try WorkflowSnapshot.capture(root: home.projectURL).version
+            #expect(refreshed.checkpoint == version)
+            #expect(try refreshed.input().contains("Resuming partial edits at " + version))
+            faux.setResponses([.message(fauxAssistantMessage("continued")), .message(fauxAssistantMessage("No findings"))])
+            let resumed = try await Self.sendWorkflow(session, request, .retry, revision: refreshed.revision)
+            #expect(resumed.phase == .decision && resumed.checkpoint == nil && resumed.delivery == "continued")
+            try home.write("Partial.swift", "let partial = false")
+            for action in [WorkflowAction.accept, .repair] {
+                await #expect(throws: ApelinError.self) {
+                    try await Self.sendWorkflow(session, request, action, revision: resumed.revision)
+                }
+            }
+            await session.close()
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func workflowReviewResumesOnlyRemainingFrozenBatches() async throws {
+        try await Self.withFaux { home, faux in
+            let request = Self.workflowRequest(faux)
+            let first = try await Self.open(home, faux)
+            var state = WorkflowState(requirement: "goal", choices: request)
+            let baseline = try WorkflowSnapshot.capture(root: home.projectURL)
+            try home.write("Large.swift", String(repeating: "x", count: 90000))
+            let frozen = try WorkflowSnapshot.capture(root: home.projectURL)
+            let chunks = try frozen.reviewBatches(since: baseline)
+            try #require(chunks.count > 1)
+            state.phase = .review
+            state.baseline = baseline
+            state.submitted = frozen
+            state.delivery = "already implemented"
+            state.appendReview("RISK: first")
+            try await first.log.saveWorkflow(state)
+            await first.close()
+            try home.write("Large.swift", "different live version")
+            let session = try await Self.open(home, faux, id: first.id)
+            faux.setResponses(chunks.indices.dropFirst().map { index in
+                FauxResponseStep.message(fauxAssistantMessage("NOTE: batch \(index + 1)"))
+            })
+            let result = try await Self.sendWorkflow(session, request, .retry, revision: state.revision)
+            #expect(result.phase == .decision && result.batches?.count == chunks.count)
+            #expect(result.issues.first == "[R1-B1-1] RISK: first" && result.issues.last == "[R1-B\(chunks.count)-1] NOTE: batch \(chunks.count)")
+            #expect(result.submitted?.version == frozen.version && result.delivery == state.delivery)
+            #expect(try home.read("Large.swift") == "different live version")
+            await session.close()
+        }
+    }
+
     private static let removalStep = FauxResponseStep.message(fauxAssistantMessage(
         blocks: [fauxToolCall(name: "apelin_package_remove", arguments: ["reason": "Remove it", "installation_id": "inst-1"])],
         stopReason: .toolUse,
