@@ -38,6 +38,15 @@ public enum AgentWorker {
         case .agentPrompt:
             await serveAcknowledged(AgentPromptRequest.self, request) { prompt in
                 let session = try await state.session(prompt.sessionID)
+                if let workflow = prompt.workflow {
+                    guard prompt.fromSessionID == nil, prompt.source == nil, (prompt.attachments ?? []).isEmpty else {
+                        throw ApelinError(.badRequest, "Workflow requires local text / 协作仅接受本地文本")
+                    }
+                    try await session.workflow(workflow, prompt: prompt, credentials: keychain)
+                    return
+                }
+                try await session.beginOrdinarySend()
+                defer { Task { await session.endOrdinarySend() } }
                 if let defaults = prompt.modelDefaults {
                     await session.setModelDefaults(defaults)
                 }

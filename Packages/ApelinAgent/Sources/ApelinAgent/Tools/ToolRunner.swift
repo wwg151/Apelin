@@ -46,6 +46,42 @@ actor ToolRunner {
     private var notices = UserNotices()
     private var compaction: (@Sendable () async throws -> String)?
     private var planMode = false
+    private var workflowStage: String?
+    private var workflowEpoch: UInt64 = 0
+    private var workflowBuild: String?
+
+    func setWorkflowStage(_ stage: String?) {
+        workflowEpoch &+= 1
+        workflowStage = stage
+        workflowBuild = nil
+    }
+
+    func workflowBuildStatus() -> String? {
+        workflowBuild
+    }
+
+    private func checkWorkflow(_ tool: InvocationFacts.Tool, arguments: JSONValue) throws {
+        guard let stage = workflowStage else { return }
+        switch stage {
+        case "design":
+            if case let .local(name) = tool, [.fileRead, .fileList, .fileFind, .fileGrep].contains(name) {
+                let path = arguments.argString("path") ?? "."
+                if !path.hasPrefix("/"), !path.split(separator: "/").contains(".."), readOnlyRoots.root(containing: path) == nil { return }
+            }
+        case "implementation":
+            let key: String = switch tool {
+            case let .local(name): name.rawValue
+            case let .toolExtension(ext): ext.name
+            }
+            if !key.hasPrefix("apelin_conversation_"), key != "apelin_run_mode" { return }
+        default: break // Review and unknown stages fail closed.
+        }
+        throw ToolDeniedError(message: "This tool or path is unavailable during workflow stage \(stage).")
+    }
+
+    private func requireWorkflowEpoch(_ epoch: UInt64) throws {
+        guard workflowEpoch == epoch else { throw ToolDeniedError(message: "The workflow stage changed before execution.") }
+    }
 
     static let maxImageBytes = 4 * 1024 * 1024
     static let stopGrace: Duration = .seconds(2)
@@ -78,6 +114,7 @@ actor ToolRunner {
     }
 
     func setRunMode(_ mode: AgentRunMode) {
+        guard workflowStage == nil else { return }
         planMode = mode == .plan
     }
 
@@ -141,6 +178,8 @@ actor ToolRunner {
         case let .local(name): ToolArguments.normalized(arguments, for: name)
         case let .toolExtension(t): ToolArguments.normalized(arguments, keeping: t.required)
         }
+        let epoch = workflowEpoch
+        try checkWorkflow(tool, arguments: arguments)
         if case .local(.projectBuild) = tool, ProjectBuildSystem.read(in: root) == .external, ProjectBuildSystem.externalScript(in: root) == nil {
             throw ToolDeniedError(message: ProjectBuildSystem.externalBuildRefusal)
         }
@@ -167,6 +206,7 @@ actor ToolRunner {
         case let .ask(reason, detail): evidence = try await ask(reason, detail)
         }
         try cancellation?.throwIfCancelled()
+        try requireWorkflowEpoch(epoch)
 
         switch tool {
         case let .toolExtension(t):
@@ -177,6 +217,7 @@ actor ToolRunner {
                 guard case .preset = evidence, let command = facts.command else { throw refusal }
                 let approved = try await ask("Apelin could not confirm that this command is one of your approved presets. Review it before running.", .command(command))
                 try cancellation?.throwIfCancelled()
+                try requireWorkflowEpoch(epoch)
                 return try await execute(name, toolCallID: toolCallID, arguments: arguments, facts: facts, approval: approved, cancellation: cancellation)
             }
         }
@@ -304,7 +345,16 @@ actor ToolRunner {
             }
             guard isExternal || facts.description != nil else { throw ToolDeniedError(message: "the build description could not be checked") }
             let configuration = BuildConfiguration(rawValue: arguments.argString("configuration") ?? "debug") ?? .debug
+            let epoch = workflowEpoch
+            let source = URL(fileURLWithPath: root.path)
+            let before = workflowStage == "implementation" ? try? WorkflowSnapshot.capture(root: source).version : nil
             var built = try await host.build(configuration: configuration, bootstrap: Self.bootstrap(arguments))
+            if workflowStage == "implementation", workflowEpoch == epoch {
+                let result = built.succeeded ? "succeeded" : "failed"
+                let after = try? WorkflowSnapshot.capture(root: source).version
+                let version = before == after ? before : nil
+                workflowBuild = "build_id=\(built.buildID) result=\(result) source=\(version ?? "unbound")"
+            }
             if built.succeeded, configuration == .debug, !isExternal {
                 built.identifierHint = await firstInstallIdentifierHint()
             }

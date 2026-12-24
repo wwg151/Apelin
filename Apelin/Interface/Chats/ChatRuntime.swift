@@ -440,7 +440,7 @@ final class ChatRuntime {
         return path
     }
 
-    func submit(_ draft: ComposerDraft, to id: UUID) -> Task<Void, Error> {
+    func submit(_ draft: ComposerDraft, to id: UUID, workflow: WorkflowRequest? = nil) -> Task<Void, Error> {
         guard records[id] != nil else { return Task {} }
         records[id]?.submit(draft)
         records[id]?.summary.isWorking = true
@@ -449,7 +449,7 @@ final class ChatRuntime {
         changed(id)
         Task {
             do {
-                try await send(draft, to: id, as: pending)
+                try await send(draft, to: id, as: pending, workflow: workflow)
                 pending.end(.success(()))
             } catch {
                 if !pending.isWithdrawn {
@@ -481,7 +481,7 @@ final class ChatRuntime {
         records[id]?.summary.isWorking == true && transcript(id).isActive
     }
 
-    private func send(_ draft: ComposerDraft, to id: UUID, as pending: PendingSend) async throws {
+    private func send(_ draft: ComposerDraft, to id: UUID, as pending: PendingSend, workflow: WorkflowRequest?) async throws {
         guard await ensureLoaded(id) else {
             throw ApelinError(.unavailable, String(localized: "Unable to Load Chats"))
         }
@@ -518,7 +518,7 @@ final class ChatRuntime {
             sessionID: opened.sessionID, text: draft.text, messageID: draft.id, attachments: inputs,
             provider: s?.provider, model: s?.model, modelDefaults: Preferences.wire, reasoningEffort: s?.effort, serviceTier: s?.tier,
             modelLimits: s?.limits, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
-            runMode: ComposerModeStore.mode(for: id),
+            runMode: ComposerModeStore.mode(for: id), workflow: workflow,
         ), descriptors: descriptors)
         guard !pending.isWithdrawn else {
             try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)

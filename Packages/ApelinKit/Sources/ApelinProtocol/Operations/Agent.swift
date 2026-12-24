@@ -278,7 +278,28 @@ public struct AgentAttachment: Codable, Sendable, Hashable {
     }
 }
 
+public enum WorkflowAction: String, Codable, Sendable, CaseIterable {
+    case start, approve, revise, repair, accept, retry, cancel
+}
+
+public struct WorkflowModel: Codable, Sendable, Hashable {
+    public var provider: AgentProvider
+    public var model: String
+    public init(provider: AgentProvider, model: String) {
+        self.provider = provider; self.model = model
+    }
+}
+
+public struct WorkflowRequest: Codable, Sendable, Equatable {
+    public var action: WorkflowAction
+    public var design, implementation, review: WorkflowModel
+    public init(action: WorkflowAction, design: WorkflowModel, implementation: WorkflowModel, review: WorkflowModel) {
+        self.action = action; self.design = design; self.implementation = implementation; self.review = review
+    }
+}
+
 public struct AgentPromptRequest: OperationRequest {
+    public var workflow: WorkflowRequest?
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentPrompt
     public var sessionID: String
@@ -309,8 +330,9 @@ public struct AgentPromptRequest: OperationRequest {
         reasoningEffort: AgentReasoningEffort? = nil,
         serviceTier: AgentServiceTier? = nil, modelLimits: AgentModelLimits? = nil, approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil, fromSessionID: String? = nil, source: String? = nil, allowsUnlock: Bool? = nil,
-        runMode: AgentRunMode? = nil,
+        runMode: AgentRunMode? = nil, workflow: WorkflowRequest? = nil,
     ) {
+        self.workflow = workflow
         self.sessionID = sessionID; self.text = text; self.messageID = messageID; self.provider = provider
         self.model = model; self.modelDefaults = modelDefaults; self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier
         self.modelLimits = modelLimits; self.attachments = attachments; self.approvalMode = approvalMode

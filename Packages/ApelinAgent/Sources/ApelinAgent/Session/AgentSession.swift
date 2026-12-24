@@ -31,6 +31,11 @@ actor AgentSession {
     private var runTask: Task<Void, Never>?
     /// True after a run's loop returns until its end is recorded; prevents steering into a finishing run.
     private var runEnding = false
+    private var workflowOpen = false
+    private var workflowBusy = false
+    private var workflowAgent: Agent?
+    private var sending = 0
+    private var workflowMismatch = false
     private var compaction: Task<Void, Never>?
     /// Cached provider resolution so unchanged provider+credentials avoid redundant network token exchanges.
     private var resolvedFrom: (provider: ProviderConfiguration, credentials: OAuthCredentials?)
@@ -173,6 +178,7 @@ actor AgentSession {
         self.runner = runner
         self.toolExtensions = toolExtensions
         submitted = log.opened.userMessageIDs
+        if let saved = try await log.readWorkflow() { workflowOpen = saved.phase != .ended }
         hasTitle = log.opened.hasTitle
         for message in Self.skillProblemMessages(from: skills.diagnostics) {
             _ = try? await log.append(.error(message: message))
@@ -188,19 +194,19 @@ actor AgentSession {
 
     @discardableResult
     func configure(provider: ProviderConfiguration, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource) async throws -> Bool {
-        guard runTask == nil else { return false }
+        guard runTask == nil, !workflowBusy else { return false }
         let stored = try await ProviderResolver.storedCredentials(provider, in: credentials)
         let model: Model
         if provider == resolvedFrom.provider, stored == resolvedFrom.credentials {
             model = resolvedModel
         } else {
             let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
-            guard runTask == nil else { return false }
+            guard runTask == nil, !workflowBusy else { return false }
             agent.authResolver = resolved.authResolver
             resolvedFrom = (provider, resolved.credentials)
             model = resolved.model
         }
-        guard runTask == nil else { return false }
+        guard runTask == nil, !workflowBusy else { return false }
         agent.state.thinkingLevel = thinking
         agent.state.serviceTier = serviceTier
         useModel(model, limits: modelLimits)
@@ -488,6 +494,9 @@ actor AgentSession {
 
     /// Starts a run or queues a steering message if a run is already active; records the event before slower work.
     func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil, source: String? = nil, runMode: AgentRunMode? = nil) async throws {
+        try requireOrdinaryChat()
+        sending += 1
+        defer { sending -= 1 }
         if let runMode {
             await setRunMode(runMode)
         }
@@ -555,13 +564,168 @@ actor AgentSession {
         }
     }
 
+    func workflow(_ request: WorkflowRequest, prompt: AgentPromptRequest, credentials: any CredentialSource) async throws {
+        let text = prompt.text
+        guard let id = prompt.messageID, !configuration.project.isTemporary, runTask == nil, sending == 0, !workflowBusy, compaction == nil else {
+            throw ApelinError(.badRequest, "Workflow requires an idle project chat / 请在空闲的项目会话中操作")
+        }
+        workflowBusy = true
+        aborted = false
+        defer { if runTask == nil { workflowBusy = false } }
+        let old = try await log.readWorkflow()
+        if submitted.contains(id) || old?.decisions[id] != nil { return }
+        let state = try WorkflowState.decide(old, request: request, text: text, id: id)
+        if let defaults = prompt.modelDefaults { setModelDefaults(defaults) }
+        await applyRunMode(prompt.runMode ?? .build, approvalMode: prompt.approvalMode)
+        if let asks = prompt.asksBeforeScreen { await setAsksBeforeScreen(asks) }
+        guard !aborted else { throw CancellationError() }
+        if state.phase == .implementation, runMode == .plan {
+            throw ApelinError(.badRequest, "Switch to Build first / 请先切换至构建模式")
+        }
+        if request.action == .accept || request.action == .repair || request.action == .approve {
+            let current = try WorkflowSnapshot.capture(root: URL(fileURLWithPath: workspace.path))
+            guard current.version == (state.submitted?.version ?? state.baseline?.version) else {
+                throw ApelinError(.badRequest, "Source changed; revise or restart / 源码已变化，请修改设计或重新开始")
+            }
+        }
+        try await log.saveWorkflow(state)
+        workflowOpen = state.phase != .ended
+        submitted.insert(id)
+        await record(.userMessage(id: id, text: text, attachments: [], source: nil))
+        runTask = Task { await self.runWorkflow(state, credentials: credentials) }
+    }
+
+    private func card(_ text: String) async {
+        await record(.messageStarted)
+        await record(.messageFinished(text: text))
+    }
+
+    private func runWorkflow(_ initial: WorkflowState, credentials: any CredentialSource) async {
+        var state = initial
+        let root = URL(fileURLWithPath: workspace.path)
+        var end: FinishReason = .completed
+        do {
+            while let choice = state.model {
+                guard !aborted else { throw CancellationError() }
+                let phase = state.phase
+                if phase == .design {
+                    state.baseline = try WorkflowSnapshot.capture(root: root)
+                    try await log.saveWorkflow(state)
+                }
+                if phase == .implementation {
+                    guard try WorkflowSnapshot.capture(root: root).version == state.startingVersion else {
+                        throw ApelinError(.badRequest, "Partial edits detected; cancel and restart after checking them / 检测到已有修改，请核对后取消并重新开始")
+                    }
+                }
+                if phase == .review { await card(state.verification) }
+                let label = phase == .design ? "A · 设计 / Design" : phase == .implementation ? "B · 实现 / Implementation" : "C · 模型审查 / Model review"
+                await card("**\(label)** · \(choice.provider.rawValue) / \(choice.model)")
+                let answer = try await workflowReply(state, choice: choice, credentials: credentials)
+                guard !aborted else { throw CancellationError() }
+                switch phase {
+                case .design:
+                    state.plan = answer
+                    state.phase = .approval
+                case .implementation:
+                    state.delivery = answer
+                    state.submitted = try WorkflowSnapshot.capture(root: root)
+                    state.build = await runner.workflowBuildStatus()
+                    state.phase = .review
+                case .review:
+                    state.report = answer
+                    state.phase = .decision
+                default: break
+                }
+                try await log.saveWorkflow(state)
+            }
+            switch state.phase {
+            case .approval: await card("等待确认或修改设计 / Approve or revise design")
+            case .decision: await card("等待裁定：接受或指定修复项 / Accept or select fixes")
+            default: await card("协作已结束 / Workflow ended")
+            }
+        } catch {
+            end = aborted ? .aborted : .failed
+            let detail = (error as? ApelinError)?.description ?? String(describing: type(of: error))
+            await record(.error(message: "协作暂停 / Workflow paused: \(state.phase.rawValue) · \(detail). 重试、换模型或取消 / Retry, change model or cancel."))
+        }
+        await runner.turnEnded()
+        await runner.setWorkflowStage(nil)
+        await record(.finished(reason: end))
+        workflowBusy = false
+        runTask = nil
+    }
+
+    private func workflowReply(_ state: WorkflowState, choice: WorkflowModel, credentials: any CredentialSource) async throws -> String {
+        let provider = try AgentWorker.provider(AgentOpenRequest(provider: choice.provider, model: choice.model))
+        let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
+        guard !choice.model.isEmpty, resolved.model.id == choice.model else {
+            throw ApelinError(.badRequest, "Model unavailable or changed / 模型不可用或已变化")
+        }
+        let input = try state.input()
+        await runner.setWorkflowStage(state.phase.rawValue)
+        var tools = runner.agentTools()
+        if state.phase == .review { tools = [] }
+        if state.phase == .design {
+            let allowed: [AgentToolName] = [.fileRead, .fileList, .fileFind, .fileGrep]
+            tools = tools.filter { allowed.map(\.rawValue).contains($0.name) }
+        }
+        let system = state.phase == .review ? "You are a read-only code reviewer. Use only supplied evidence. Reply in the request's language." : Self.systemPrompt(configuration, root: workspace, state: told)
+        let worker = Agent(options: AgentOptions(
+            initialState: AgentInitialState(systemPrompt: system, model: resolved.model, thinkingLevel: .off, tools: tools, messages: []),
+            streamFn: NetworkRecovery.stream(path: configuration.network) { [log] _ in _ = try? await log.append(.reconnecting) },
+            toolExecution: .sequential, sessionId: UUID().uuidString, cwd: workspace.path,
+            maxTurns: configuration.maxTurns, authResolver: resolved.authResolver,
+        ))
+        workflowAgent = worker
+        workflowMismatch = false
+        let stop = worker.subscribe { [weak self] event, _ in await self?.workflowEvent(event, expected: choice.model) }
+        defer { stop(); workflowAgent = nil }
+        guard !aborted else { throw CancellationError() }
+        try await worker.prompt(input, images: [])
+        guard !workflowMismatch, case let .assistant(reply)? = worker.state.messages.last, reply.stopReason == .stop,
+              reply.model == choice.model, !Self.text(of: reply.content).isEmpty else {
+            throw ApelinError(.unavailable, "Incomplete or unexpected model reply / 回复不完整或模型不符")
+        }
+        return Self.text(of: reply.content)
+    }
+
+    private func workflowEvent(_ event: AgentEvent, expected: String) async {
+        switch event {
+        case .agentEnd: return // Never replace the ordinary chat transcript with a phase's private context.
+        case .agentStart: output = OutputTally(); runFailure = nil; return
+        case let .messageEnd(.assistant(reply)) where reply.model != expected:
+            workflowMismatch = true
+            workflowAgent?.abort()
+            await record(.messageDiscarded)
+            await card("模型不符 / Unexpected model: \(reply.model)")
+        default: await handle(event)
+        }
+    }
+
     func setTitle(_ title: String) async {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !hasTitle, !trimmed.isEmpty else { return }
         await saveTitle(String(trimmed.prefix(60)), projectName: nil)
     }
 
+    // Reserve the session before the worker changes any shared model or permission settings.
+    func beginOrdinarySend() throws {
+        try requireOrdinaryChat()
+        sending += 1
+    }
+
+    func endOrdinarySend() { sending -= 1 }
+
+    private func requireOrdinaryChat() throws {
+        guard !workflowOpen, !workflowBusy else {
+            throw ApelinError(.badRequest, "Use … → Collaborative Workflow / 请通过 … → 协作工作流 操作")
+        }
+    }
+
     func steer(_ text: String) async throws {
+        try requireOrdinaryChat()
+        sending += 1
+        defer { sending -= 1 }
         guard runTask != nil else { return try await prompt(text) }
         try await log.append(.steered(text: text))
         // Omit delta so a dropped steer on abort never swallows state changes.
@@ -571,7 +735,7 @@ actor AgentSession {
     // MARK: - Compaction
 
     func compact() throws {
-        guard runTask == nil, compaction == nil else {
+        guard runTask == nil, compaction == nil, !workflowBusy else {
             throw ApelinError(.conflict, "Wait for the current reply to finish, then compact the chat.")
         }
         aborted = false
@@ -731,6 +895,7 @@ actor AgentSession {
     func abort() async -> StoppedWork {
         let stopped = StoppedWork([runTask, compaction].compactMap(\.self))
         aborted = true
+        workflowAgent?.abort()
         titleTask?.cancel()
         agent.clearSteeringQueue()
         await dropQueued()

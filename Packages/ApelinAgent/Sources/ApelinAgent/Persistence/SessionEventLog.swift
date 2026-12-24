@@ -266,6 +266,14 @@ actor SessionEventLog {
         try writeAtomically(encoder.encode(messages), name: "transcript.json")
     }
 
+    func readWorkflow() throws -> WorkflowState? {
+        try readJSON("workflow.json")
+    }
+
+    func saveWorkflow(_ state: WorkflowState) throws {
+        try writeAtomically(encoder.encode(state), name: "workflow.json")
+    }
+
     func readTranscript() throws -> [Message] {
         try readJSON("transcript.json") ?? []
     }
