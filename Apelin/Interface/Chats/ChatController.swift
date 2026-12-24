@@ -301,6 +301,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         updateModelSelection()
         ensureModelSelection()
         composer.setRunMode(ComposerModeStore.mode(for: chat.id))
+        composer.modelBar.workflowButton.menu = UIMenu(children: [workflowOptions(chat.id, project: chat.projectName, quick: true)])
+        refreshWorkflowMode()
         refreshTodo(for: chat.id)
         branchPicker.show(chat.projectName, isOpening: true)
         title = chat.displayTitle
@@ -356,6 +358,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     @objc dynamic func refreshRuntime() {
         guard let chat, let summary = runtime.records[chat.id]?.summary else { return }
         self.chat = summary
+        refreshWorkflowMode()
         branchPicker.show(summary.projectName)
         if title != summary.displayTitle {
             title = summary.displayTitle
@@ -779,7 +782,77 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     // MARK: - ComposerView.Delegate
 
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
-        submitMessage(draft, workflow: nil, completion: completion)
+        guard let chat else { completion(); return }
+        if workflowActive(chat.id) {
+            completion()
+            presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
+            return
+        }
+        guard workflowSettings(chat.projectName).enabled else {
+            submitMessage(draft, workflow: nil, completion: completion)
+            return
+        }
+        // Synchronous completion leaves the editor intact until confirmation.
+        completion()
+        startWorkflow(draft, in: chat)
+    }
+
+    private var checkingWorkflow = false
+
+    private func canChangeWorkflow(_ id: UUID) -> Bool {
+        chat?.id == id && !workflowActive(id) && runtime.records[id]?.summary.isWorking == false
+    }
+
+    private func startWorkflow(_ draft: ComposerDraft, in chat: ChatSummary) {
+        guard !checkingWorkflow, presentedViewController == nil else { return }
+        guard canChangeWorkflow(chat.id) else {
+            presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
+            return
+        }
+        guard draft.attachments.isEmpty else {
+            presentNotice(title: "Remove Attachment", message: String(localized: "Collaborative Workflow"))
+            return
+        }
+        guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            presentNotice(title: "Enter text in the chat first", message: String(localized: "Collaborative Workflow"))
+            return
+        }
+        let editor = composer.draft
+        let stages = workflowSettings(chat.projectName).stages.compactMap { $0 }
+        let revision = runtime.workflowStatus(chat.id)?.revision
+        let current: @MainActor (ChatController) -> Bool = { page in
+            let settings = page.workflowSettings(chat.projectName)
+            let live = page.composer.draft
+            return page.canChangeWorkflow(chat.id) && settings.enabled && settings.stages.compactMap { $0 } == stages
+                && page.runtime.workflowStatus(chat.id)?.revision == revision
+                && live.id == editor.id && live.text == editor.text && live.attachments.isEmpty
+        }
+        checkingWorkflow = true
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.checkingWorkflow = false }
+            let choices = await self.workflowChoices()
+            guard current(self), self.presentedViewController == nil else { return }
+            guard stages.count == 3, stages.allSatisfy({ choices.contains($0) }) else {
+                self.presentNotice(title: "Collaborative Workflow", message: String(localized: "Use the workflow button to select an available model for each stage."))
+                return
+            }
+            var request = WorkflowRequest(action: .start, design: stages[0], implementation: stages[1], review: stages[2])
+            request.revision = revision
+            let labels = [String(localized: "Design"), String(localized: "Implementation"), String(localized: "Review")]
+            let names = labels.indices.map { labels[$0] + ": " + stages[$0].provider.displayName + " / " + stages[$0].model }
+            let warning = String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")
+            let title = String(localized: "Start Workflow")
+            let body = [warning, names.joined(separator: "\n"), draft.text].joined(separator: "\n\n")
+            let alert = UIAlertController(title: title, message: body, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: title, style: .default) { [weak self, request] _ in
+                guard let self, current(self) else { return }
+                self.submitMessage(draft, workflow: request) {}
+                if draft.id == editor.id { self.restoreDraft(for: chat.id) }
+            })
+            self.present(alert, animated: true)
+        }
     }
 
     private func submitMessage(_ draft: ComposerDraft, workflow: WorkflowRequest?, completion: @escaping @MainActor () -> Void) {
@@ -820,20 +893,48 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     private func workflowMenu(_ id: UUID, project: String?) -> UIMenu {
         UIMenu(title: String(localized: "Collaborative Workflow"), image: UIImage(systemName: "person.3"), children: [
-            UIDeferredMenuElement.uncached { [weak self] finish in
-                Task { @MainActor in
-                    let accounts = (try? await AccountCatalogCache.shared.accounts(forceRefresh: false)) ?? []
-                    guard let self, self.chat?.id == id else { finish([]); return }
-                    let choices = EnabledModels.accounts(from: accounts).flatMap { account in
-                        (account.models ?? []).map { WorkflowModel(provider: account.provider, model: $0) }
-                    }
-                    finish(self.workflowItems(id, project: project, choices: choices))
-                }
-            },
+            workflowOptions(id, project: project, quick: false),
         ])
     }
 
-    private func workflowItems(_ id: UUID, project: String?, choices: [WorkflowModel]) -> [UIMenuElement] {
+    private func workflowActive(_ id: UUID) -> Bool {
+        guard let status = runtime.workflowStatus(id) else { return false }
+        return status.phase != "ended"
+    }
+
+    private func workflowSettings(_ project: String?) -> WorkflowSettings {
+        project.flatMap { WorkflowSettings.load("workflow.project." + $0) }
+            ?? WorkflowSettings.load("workflow.global") ?? WorkflowSettings()
+    }
+
+    private var displayedCollaboration: Bool?
+    private func refreshWorkflowMode() {
+        guard let chat else { return }
+        let enabled = workflowActive(chat.id) || workflowSettings(chat.projectName).enabled
+        guard displayedCollaboration != enabled else { return }
+        displayedCollaboration = enabled
+        composer.modelBar.setWorkflowMode(enabled)
+    }
+
+    private func workflowChoices() async -> [WorkflowModel] {
+        let accounts = (try? await AccountCatalogCache.shared.accounts(forceRefresh: false)) ?? []
+        return EnabledModels.accounts(from: accounts).flatMap { account in
+            (account.models ?? []).map { WorkflowModel(provider: account.provider, model: $0) }
+        }
+    }
+
+    private func workflowOptions(_ id: UUID, project: String?, quick: Bool) -> UIDeferredMenuElement {
+        UIDeferredMenuElement.uncached { [weak self] finish in
+            Task { @MainActor in
+                guard let self else { finish([]); return }
+                let choices = await self.workflowChoices()
+                guard self.chat?.id == id else { finish([]); return }
+                finish(self.workflowItems(id, project: project, choices: choices, quick: quick))
+            }
+        }
+    }
+
+    private func workflowItems(_ id: UUID, project: String?, choices: [WorkflowModel], quick: Bool) -> [UIMenuElement] {
         let globalKey = "workflow.global"
         let global = WorkflowSettings.load(globalKey) ?? WorkflowSettings()
         let projectKey = project.map { "workflow.project." + $0 }
@@ -841,11 +942,14 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let active = local ?? global
         let labels = [String(localized: "Design"), String(localized: "Implementation"), String(localized: "Review")]
         let describe: (WorkflowModel) -> String = { $0.provider.displayName + " / " + $0.model }
-        let configure: (String, String, WorkflowSettings) -> UIMenu = { title, key, settings in
-            var rows: [UIMenuElement] = [UIAction(title: String(localized: "Enabled"), state: settings.enabled ? .on : .off) { action in
+        let locked = workflowActive(id) || runtime.records[id]?.summary.isWorking == true
+        func configure(_ title: String, _ key: String, _ settings: WorkflowSettings) -> UIMenu {
+            var rows: [UIMenuElement] = [UIAction(title: String(localized: "Enabled"), attributes: locked ? .disabled : [], state: settings.enabled ? .on : .off) { [weak self] action in
+                guard let self, self.canChangeWorkflow(id) else { return }
                 var next = WorkflowSettings.load(key) ?? settings
                 next.enabled.toggle()
                 next.save(key)
+                self.refreshWorkflowMode()
                 action.state = next.enabled ? .on : .off
             }]
             for i in labels.indices {
@@ -865,9 +969,29 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         var items: [UIMenuElement] = [configure(String(localized: "Global"), globalKey, global)]
         if let projectKey {
             items.append(configure(String(localized: "Project"), projectKey, active))
-            items.append(UIAction(title: String(localized: "Use Global Settings"), state: local == nil ? .on : .off) { _ in
+            items.append(UIAction(title: String(localized: "Use Global Settings"), attributes: locked ? .disabled : [], state: local == nil ? .on : .off) { [weak self] _ in
+                guard let self, self.canChangeWorkflow(id) else { return }
                 UserDefaults.standard.removeObject(forKey: projectKey)
+                self.refreshWorkflowMode()
             })
+        }
+        if quick {
+            let enabled = workflowActive(id) || active.enabled
+            let key = projectKey ?? globalKey
+            let modes = [false, true].map { multi in
+                UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
+                         image: UIImage(systemName: multi ? "person.3" : "person"),
+                         attributes: locked ? .disabled : [], state: enabled == multi ? .on : .off) { [weak self] _ in
+                    guard let self, self.canChangeWorkflow(id) else { return }
+                    var next = self.workflowSettings(project)
+                    next.enabled = multi
+                    next.save(key)
+                    self.refreshWorkflowMode()
+                }
+            }
+            let stages = configure("", key, active).children.dropFirst()
+            return [UIMenu(options: .displayInline, children: modes),
+                    UIMenu(options: .displayInline, children: Array(stages)), workflowMenu(id, project: project)]
         }
         let status = runtime.workflowStatus(id)
         let configured = active.stages.compactMap { $0 }
@@ -945,7 +1069,12 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
         }
         guard let status, status.phase != "ended" else {
-            if active.enabled && valid { items.append(command(.start, String(localized: "Start Workflow"))) }
+            if active.enabled && valid && !locked {
+                items.append(UIAction(title: String(localized: "Start Workflow")) { [weak self] _ in
+                    guard let self, let chat = self.chat, chat.id == id else { return }
+                    self.startWorkflow(self.composer.draft, in: chat)
+                })
+            }
             return items
         }
         var operations: [(WorkflowAction, String)] = []

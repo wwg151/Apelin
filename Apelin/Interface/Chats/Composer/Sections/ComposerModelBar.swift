@@ -11,6 +11,19 @@ import UIKit
 /// its name does, and the pill is the only one that needs a word.
 final class ComposerModelBar: ComposerSectionView {
     let modePill = ComposerModePill()
+    let workflowButton = UIButton(type: .system)
+
+    func setWorkflowMode(_ collaborative: Bool) {
+        let title = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
+        let icon = UIImage(systemName: collaborative ? "person.3.fill" : "person.fill")
+        workflowButton.setImage(icon, for: .normal)
+        workflowButton.setTitle(title, for: .normal)
+        workflowButton.accessibilityLabel = title
+        workflowButton.tintColor = collaborative ? .tintColor : .secondaryLabel
+        workflowButton.setTitleColor(workflowButton.tintColor, for: .normal)
+        workflowButton.backgroundColor = collaborative ? UIColor.tintColor.withAlphaComponent(0.12) : .clear
+        setNeedsLayout()
+    }
     let modelButton = ComposerIconButton(symbolName: "cpu", label: String(localized: "Select Model"))
     private let effortButton = ComposerIconButton(symbolName: "sparkles", label: String(localized: "Reasoning Effort"))
     private let tierButton = ComposerIconButton(symbolName: "hare", label: String(localized: "Speed"))
@@ -51,6 +64,11 @@ final class ComposerModelBar: ComposerSectionView {
         for control in [modePill, modelButton, effortButton, tierButton, usageButton, branchButton, addButton, sendButton] {
             addSubview(control)
         }
+        addSubview(workflowButton)
+        workflowButton.showsMenuAsPrimaryAction = true
+        workflowButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
+        workflowButton.layer.cornerRadius = 16
+        setWorkflowMode(false)
         modePill.onChange = { [weak self] mode in
             self?.setNeedsLayout()
             self?.onModeChanged?(mode)
@@ -234,7 +252,19 @@ final class ComposerModelBar: ComposerSectionView {
         let addFrame = CGRect(x: sendFrame.minX - spacing - addSize, y: sendFrame.minY, width: addSize, height: addSize)
         addButton.frame = directionalFrame(addFrame)
         addButton.iconInset = (addSize - ComposerMetrics.Send.iconSize) / 2
-        let maxRight = addFrame.minX - spacing
+        // Reserve the mode switch before laying out optional controls.
+        let end = addFrame.minX - spacing
+        let slots = 1 + (efforts.isEmpty ? 0 : 1) + (tiers.isEmpty ? 0 : 1) + (branchName == nil ? 0 : 1)
+        let occupied = modePill.intrinsicContentSize.width + ComposerMetrics.Spacing.sm
+            + CGFloat(slots) * (32 + spacing) + ComposerUsageButton.size + spacing
+        let title = workflowButton.accessibilityLabel ?? ""
+        let expanded = ceil((title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium)]).width) + 38
+        let fits = end >= occupied + expanded
+        let width: CGFloat = fits ? expanded : 32
+        let shownTitle: String? = fits ? title : nil
+        if workflowButton.currentTitle != shownTitle { workflowButton.setTitle(shownTitle, for: .normal) }
+        workflowButton.frame = directionalFrame(CGRect(x: end - width, y: (bounds.height - 32) / 2, width: width, height: 32))
+        let maxRight = end - width - spacing
 
         // A control that does not fit before the right pair is drawn hidden
         // rather than overlapping it or leaving an invisible accessibility stop.
