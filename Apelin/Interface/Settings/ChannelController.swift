@@ -689,13 +689,16 @@ enum WeChatModelList {
     /// What was last accepted by the host, so a page opening again sends
     /// nothing new.
     private static var pushed: [String: [String]]?
+    private static var pushedGroups: [AgentModelGroup]?
 
     static func pushIfChanged() async {
         let models = EnabledModels.selectedModelIDs()
-        guard models != pushed else { return }
+        let groups = ModelGroupStore.groups
+        guard models != pushed || groups != pushedGroups else { return }
         do {
-            _ = try await ApelinService.app.channelConfigure(enabledModels: models)
+            _ = try await ApelinService.app.channelConfigure(enabledModels: models, modelGroups: groups)
             pushed = models
+            pushedGroups = groups
         } catch {
             // The background service is not there yet: the next change or
             // page tries again.

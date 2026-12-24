@@ -101,6 +101,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(updateModelSelection), name: .composerModelSelectionChanged, object: nil)
+        center.addObserver(self, selector: #selector(updateModelSelection), name: .apelinAccountNamesChanged, object: nil)
         center.addObserver(self, selector: #selector(enabledModelsChanged), name: .enabledModelsChanged, object: nil)
         center.addObserver(self, selector: #selector(ensureModelSelection), name: ModelLimitsStore.didChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -502,11 +503,13 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     @objc private dynamic func updateModelSelection() {
-        let selection = ComposerModelSelection.current
+        let choice = ChatModelChoice()
+        let selection = choice.single
         composer.modelBar.setModel(
             selection?.provider,
             accountName: selection.flatMap { AccountNames.customName(for: $0.provider) },
             model: selection?.model,
+            groupName: choice.group?.name,
         )
         composer.modelBar.setEfforts(selection?.supportedEfforts ?? [], selected: selection?.effort)
         composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
@@ -570,21 +573,45 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     private func modelGroups(from listed: [AgentAccount]) -> [ComposerChoiceSheet.Group] {
         let accounts = EnabledModels.accounts(from: listed)
-        guard !accounts.isEmpty else { return [] }
-        let selected = ComposerModelSelection.current
-        return accounts.map { account in
+        let selectedGroup = ModelGroupStore.selected
+        let selected = selectedGroup == nil ? ComposerModelSelection.current : nil
+        var sections: [ComposerChoiceSheet.Group] = []
+        let saved = ModelGroupStore.groups.filter { !$0.members.isEmpty }
+        if !saved.isEmpty {
+            sections.append(.init(title: String(localized: "Model Groups"), choices: saved.map { group in
+                ComposerChoiceSheet.Choice(title: group.name, subtitle: group.summaryText, isSelected: group.id == selectedGroup?.id) { [weak self] in
+                    ModelGroupStore.select(group)
+                    self?.configureModelChoice()
+                }
+            }))
+        }
+        return sections + accounts.map { account in
             ComposerChoiceSheet.Group(
-                title: account.account ?? account.provider.displayName,
+                title: AccountNames.groupTitle(for: account),
                 choices: (account.models ?? []).map { model in
                     ComposerChoiceSheet.Choice(
                         title: model,
                         isSelected: account.provider == selected?.provider && model == selected?.model,
-                    ) {
+                    ) { [weak self] in
                         ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
+                        ModelGroupStore.select(nil)
+                        self?.configureModelChoice()
                     }
                 },
             )
         }
+    }
+
+    private func configureModelChoice() {
+        guard let chat, let record = runtime.records[chat.id], !record.summary.isWorking, !record.isSending,
+              let sessionID = record.sessionID, record.task != nil else { return }
+        let choice = ChatModelChoice()
+        guard let provider = choice.provider, let model = choice.model else { return }
+        var request = AgentConfigureRequest(sessionID: sessionID, provider: provider, model: model,
+                                            reasoningEffort: choice.single?.effort, serviceTier: choice.single?.tier)
+        request.modelGroup = choice.group
+        // A busy or closed session takes the same selection on the next prompt.
+        Task { _ = try? await ApelinService.app.agentConfigure(request) }
     }
 
     @objc private dynamic func presentModelPicker() {
@@ -713,18 +740,21 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
             guard !listed.contains(where: { $0.provider == current.provider && $0.signedIn && $0.models == nil }) else { return }
         }
-        guard let account = accounts.first, let model = account.models?.first else { return }
+        let preferred = ComposerModelSelection.current?.provider
+        let fallback = accounts.first(where: { $0.provider == preferred }) ?? accounts.first
+        guard let account = fallback, let model = account.models?.first else {
+            if preferred != nil { ComposerModelSelection.current = nil }
+            return
+        }
         ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
     }
 
     @objc dynamic func ensureModelSelection() {
-        if let cached = AccountCatalogCache.shared.cachedAccounts {
-            applyModelSelection(from: cached)
-            if AccountCatalogCache.shared.isFresh {
-                return
-            }
-        }
         selectionCheck?.cancel()
+        if AccountCatalogCache.shared.isFresh, let cached = AccountCatalogCache.shared.cachedAccounts {
+            applyModelSelection(from: cached)
+            return
+        }
         selectionCheck = Task { [weak self] in
             guard let listed = try? await AccountCatalogCache.shared.accounts(forceRefresh: false), !Task.isCancelled else { return }
             self?.applyModelSelection(from: listed)

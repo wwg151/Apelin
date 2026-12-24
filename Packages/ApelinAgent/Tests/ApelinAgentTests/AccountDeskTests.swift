@@ -180,7 +180,7 @@ struct AccountDeskTests {
         approve.yield(); try await dRec.waitDone()
         let dStored = await dStore.credentials(for: "github-copilot"), listed = await dDesk.list().accounts
         #expect(dRec.state == .succeeded && dStored == Self.issued && !dRec.transcript.contains("SECRET"))
-        #expect(listed.map(\.provider) == AgentProvider.signInOrder && listed.filter(\.signedIn).map(\.provider) == [.githubCopilot] && listed.first { $0.provider == .githubCopilot }?.models?.isEmpty == false)
+        #expect(listed.map(\.provider) == AgentProvider.signInOrder.flatMap({ $0 == .githubCopilot ? [$0, .account($0, 2)] : [$0] }) && listed.filter(\.signedIn).map(\.provider) == [.githubCopilot] && listed.first { $0.provider == .githubCopilot }?.models?.isEmpty == false)
 
         let bStore = DeliveredCredentialSource(), bDesk = Self.makeDesk(store: bStore, login: Self.browserFlow)
         let bRec = try await Self.start(bDesk, .anthropicOAuth, id: "t2")
@@ -459,14 +459,35 @@ struct AccountDeskTests {
     }
 
     @Test
+    func `switching accounts with the same model selects separate credentials`() async throws {
+        let primary = AgentProvider.openAICompatible, other = AgentProvider.account(primary, 2)
+        let extras: [String: KWWKAI.JSONValue] = ["baseUrl": .string("https://same.example.invalid/v1"), "defaultModel": .string("same")]
+        let first = Self.creds("test-primary", extras: extras), second = Self.creds("test-secondary", extras: extras)
+        let store = DeliveredCredentialSource([primary.storeID: first, other.storeID: second])
+        let desk = Self.makeDesk(store: store)
+        let a = try AgentWorker.provider(AgentOpenRequest(provider: primary, model: "same"))
+        let b = try AgentWorker.provider(AgentOpenRequest(provider: other, model: "same"))
+        #expect(a.modelID == b.modelID && a.storeID == primary.storeID && b.storeID == "openai-compatible#2")
+        let one = try await ProviderResolver.resolve(a, credentials: store)
+        let two = try await ProviderResolver.resolve(b, credentials: store)
+        let tokenB = try await two.authResolver?(two.model, nil)?.token
+        let tokenA = try await one.authResolver?(one.model, nil)?.token
+        #expect(tokenA == first.access && tokenB == second.access)
+        try await desk.signOut(other)
+        #expect(await store.credentials(for: primary.storeID) == first)
+        await #expect(throws: ProviderResolutionError.self) { _ = try await ProviderResolver.resolve(b, credentials: store) }
+    }
+
+    @Test
     func `multiple OpenAI-compatible endpoints list, sign in, configure, resolve, and sign out independently`() async throws {
         let firstID = CredentialProviderID.openAICompatible
         func listed(_ stored: [String]) -> [String] {
             AccountDesk.listed(.openAICompatible, stored: Set(stored)).map(\.rawValue)
         }
-        #expect(listed([]) == ["openAICompatible"] && listed([firstID]) == ["openAICompatible", "openAICompatible.2"])
-        #expect(listed([firstID, "openai-compatible.2", "openai-compatible.4"]) == ["openAICompatible", "openAICompatible.2", "openAICompatible.4", "openAICompatible.3"])
-        #expect(listed(["openai-compatible.2"]) == ["openAICompatible.2", "openAICompatible"] && listed([firstID, "openai-compatible.02", "openai-compatible.1", "openai-compatible.x", "openai-codex"]) == ["openAICompatible", "openAICompatible.2"])
+        #expect(listed([]) == ["openAICompatible"] && listed([firstID]) == ["openAICompatible", "openAICompatible.2", "openAICompatible#2"])
+        #expect(listed([firstID, "openai-compatible.2", "openai-compatible.4"]) == ["openAICompatible", "openAICompatible.2", "openAICompatible.4", "openAICompatible.3", "openAICompatible#2"])
+        #expect(listed([firstID, "openai-compatible#3", "openai-compatible.2"]) == ["openAICompatible", "openAICompatible#3", "openAICompatible.2", "openAICompatible.3", "openAICompatible#2"])
+        #expect(listed(["openai-compatible.2"]) == ["openAICompatible.2", "openAICompatible"] && listed([firstID, "openai-compatible.02", "openai-compatible.1", "openai-compatible.x", "openai-codex"]) == ["openAICompatible", "openAICompatible.2", "openAICompatible#2"])
         #expect(AccountDesk.listed(.deepSeek, stored: [firstID]) == [.deepSeek] && AgentProvider.openAICompatibleEndpoint(7).storeID == "openai-compatible.7")
         #expect(CredentialProviderID.endpointNumber("openai-compatible.7") == 7 && CredentialProviderID.endpointNumber(firstID) == nil && CredentialInbox.isKnown("openai-compatible.7") && !CredentialInbox.isKnown("openai-compatible.100"))
 
@@ -476,7 +497,7 @@ struct AccountDeskTests {
             await desk.list().accounts.filter { $0.provider.kind == .openAICompatible }
         }
         let second = AgentProvider.openAICompatibleEndpoint(2), offered = await endpoints()
-        #expect(offered.map(\.provider) == [.openAICompatible, second] && offered.map(\.signedIn) == [true, false] && offered[1].method == .apiKey)
+        #expect(offered.map(\.provider) == [.openAICompatible, second, .account(.openAICompatible, 2)] && offered.map(\.signedIn) == [true, false, false] && offered[1].method == .apiKey)
 
         let rec = try await Self.start(desk, second, id: "endpoint-2")
         #expect(rec.events[0].payload?["fields"] == Self.openAICompatibleFields)
@@ -485,7 +506,7 @@ struct AccountDeskTests {
         #expect(rec.state == .succeeded && !rec.transcript.contains("SECRET") && storedFirst == first && stored.access == "sk-SECOND-SECRET" && stored.extras["baseUrl"] == .string("https://two.example.invalid/v1"))
 
         let both = await endpoints()
-        #expect(both.map(\.provider) == [.openAICompatible, second, .openAICompatibleEndpoint(3)] && both.map(\.account) == ["one.example.invalid", "two.example.invalid", nil] && both.map(\.models) == [["model-one"], ["model-two"], nil])
+        #expect(both.map(\.provider) == [.openAICompatible, second, .openAICompatibleEndpoint(3), .account(.openAICompatible, 2)] && both.map(\.account) == ["one.example.invalid", "two.example.invalid", nil, nil] && both.map(\.models) == [["model-one"], ["model-two"], nil, nil])
         #expect(try await desk.apiConfiguration(for: second).values["baseUrl"] == "https://two.example.invalid/v1")
         #expect(try await desk.apiConfiguration(for: .openAICompatible).values["apiKey"] == "sk-FIRST-SECRET")
 
@@ -507,7 +528,7 @@ struct AccountDeskTests {
         let retired = OAuthCredentials(access: "retired-SECRET", refresh: "retired-refresh-SECRET", expires: 4_102_444_800_000)
         let store = DeliveredCredentialSource(["antigravity": retired, "agy": retired, "github-copilot": Self.issued]), desk = Self.makeDesk(store: store)
         let listed = await desk.list().accounts, idsAfter = await store.providerIds()
-        #expect(idsAfter == ["github-copilot"] && listed.map(\.provider) == AgentProvider.signInOrder && listed.filter(\.signedIn).map(\.provider) == [.githubCopilot])
+        #expect(idsAfter == ["github-copilot"] && listed.map(\.provider) == AgentProvider.signInOrder.flatMap({ $0 == .githubCopilot ? [$0, .account($0, 2)] : [$0] }) && listed.filter(\.signedIn).map(\.provider) == [.githubCopilot])
         _ = await desk.list(); #expect(await store.credentials(for: "github-copilot") == Self.issued)
 
         let flaky = RemovalRefusedOnce(["antigravity": Self.issued, "agy": Self.issued]), flakyDesk = Self.makeDesk(store: flaky)

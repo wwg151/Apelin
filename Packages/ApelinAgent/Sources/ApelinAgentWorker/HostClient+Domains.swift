@@ -232,10 +232,12 @@ extension HostClient {
     func conversationCreate(prompt: String, title: String? = nil, target: ProjectIdentity? = nil) async throws -> ConversationCreateToolResponse {
         let choice = await modelChoice.current, resolved = target ?? project
         let opened = try await conversation("apelin_conversation_create") {
-            try await service.agentOpen(AgentOpenRequest(
+            var request = AgentOpenRequest(
                 projectID: resolved.id, projectName: resolved.name.rawValue, provider: choice.provider, model: choice.model,
                 approvalMode: .confirm, reasoningEffort: choice.reasoningEffort, serviceTier: choice.serviceTier, modelLimits: choice.modelLimits, prompt: prompt, title: title,
-            ))
+            )
+            request.modelGroup = choice.modelGroup
+            return try await service.agentOpen(request)
         }
         return ConversationCreateToolResponse(sessionID: opened.sessionID, taskID: opened.task.taskID.rawValue, project: resolved, isThisProject: target == nil)
     }

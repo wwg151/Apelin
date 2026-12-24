@@ -18,7 +18,7 @@ enum ProviderModels {
 
     /// DeepSeek's Anthropic endpoint accepts Claude aliases but runs DeepSeek models.
     private static func catalogKey(_ provider: AgentProvider, credentials: OAuthCredentials) -> String? {
-        provider == .deepSeek || isDeepSeek(credentials) ? "deepseek" : providerDescriptor(forStoreId: provider.kind.storeID)?.catalogKey
+        provider.kind == .deepSeek || isDeepSeek(credentials) ? "deepseek" : providerDescriptor(forStoreId: provider.kind.storeID)?.catalogKey
     }
 
     struct CatalogSummary: Sendable {
@@ -96,12 +96,12 @@ enum ProviderModels {
 
     /// The account's own models where the gate lists them; nil where there is no such list or it cannot be read.
     static func liveRoster(_ provider: AgentProvider, credentials: OAuthCredentials) async -> [Model]? {
-        let models: [Model]? = if let site = TraeSite.site(id: provider.storeID) {
+        let models: [Model]? = if let site = TraeSite.site(id: provider.kind.storeID) {
             try? await TraeModels.fetch(site: site, credentials: credentials)
-        } else if provider == .raccoon {
+        } else if provider.kind == .raccoon {
             try? await RaccoonModels.fetch(credentials: credentials)
-        } else if let site = WorkBuddySite.site(id: provider.storeID) {
-            try? await WorkBuddyRoster.shared.fetch(site: site, credentials: credentials)
+        } else if let site = WorkBuddySite.site(id: provider.kind.storeID) {
+            try? await WorkBuddyRoster.shared.fetch(site: site, credentials: credentials, storeID: provider.storeID)
         } else {
             nil
         }
@@ -134,7 +134,7 @@ enum ProviderModels {
 
     static func modelRequest(_ provider: AgentProvider, credentials: OAuthCredentials) -> URLRequest? {
         // OpenCode keys go only to opencode.ai regardless of any imported baseUrl.
-        if let plan = OpenCodePlan.plan(id: provider.storeID) {
+        if let plan = OpenCodePlan.plan(id: provider.kind.storeID) {
             guard let url = URL(string: plan.rootURL + "/v1/models") else { return nil }
             var request = URLRequest(url: url, timeoutInterval: 15)
             request.setValue("Bearer \(credentials.access)", forHTTPHeaderField: "Authorization")
@@ -145,11 +145,11 @@ enum ProviderModels {
         } else {
             nil
         }
-        let defaultURL = provider.keyFields.first { $0.field == .baseURL }?.defaultValue ?? (provider == .openRouter ? "https://openrouter.ai/api/v1" : nil)
+        let defaultURL = provider.keyFields.first { $0.field == .baseURL }?.defaultValue ?? (provider.kind == .openRouter ? "https://openrouter.ai/api/v1" : nil)
         guard let base = configured ?? defaultURL, var url = URLComponents(string: base) else { return nil }
         if url.host?.lowercased() == "api.deepseek.com" {
             url.path = "/models"
-        } else if provider == .anthropic {
+        } else if provider.kind == .anthropic {
             let path = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             url.path = ("/" + path + (path.hasSuffix("v1") ? "/models" : "/v1/models")).replacingOccurrences(of: "//", with: "/")
         } else if [.openAI, .openAICompatible, .openRouter, .deepSeek].contains(provider.kind) {
@@ -159,17 +159,17 @@ enum ProviderModels {
             }
             let path = segments.joined(separator: "/")
             url.path = "/" + (path.isEmpty ? "v1" : path) + "/models"
-        } else if provider == .google {
+        } else if provider.kind == .google {
             url.path = "/v1beta/models"
         } else {
             return nil
         }
         guard let endpoint = url.url else { return nil }
         var request = URLRequest(url: endpoint, timeoutInterval: 15)
-        if provider == .anthropic, !isDeepSeek(credentials) {
+        if provider.kind == .anthropic, !isDeepSeek(credentials) {
             request.setValue(credentials.access, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        } else if provider == .google {
+        } else if provider.kind == .google {
             request.setValue(credentials.access, forHTTPHeaderField: "x-goog-api-key")
         } else {
             request.setValue("Bearer \(credentials.access)", forHTTPHeaderField: "Authorization")

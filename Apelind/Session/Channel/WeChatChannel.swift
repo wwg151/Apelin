@@ -48,6 +48,7 @@ actor WeChatChannel {
         /// What Settings ▸ Models has enabled, by provider id, as the app last
         /// told the host: `/model` offers these and nothing else.
         var enabledModels: [String: [String]]?
+        var modelGroups: [AgentModelGroup]?
         /// The language the app's interface is in, as the app reported it:
         /// what every reply is written in. Nil until the app says.
         var language: String?
@@ -72,6 +73,7 @@ actor WeChatChannel {
             projectName = try container.decodeIfPresent(String.self, forKey: .projectName)
             approvalMode = try container.decodeIfPresent(ApprovalMode.self, forKey: .approvalMode) ?? .confirm
             enabledModels = try container.decodeIfPresent([String: [String]].self, forKey: .enabledModels)
+            modelGroups = try container.decodeIfPresent([AgentModelGroup].self, forKey: .modelGroups)
             language = try container.decodeIfPresent(String.self, forKey: .language)
             syncBuffer = try container.decodeIfPresent(String.self, forKey: .syncBuffer)
             signedInAt = try container.decodeIfPresent(Date.self, forKey: .signedInAt)
@@ -97,6 +99,7 @@ actor WeChatChannel {
         /// phone did not open keeps.
         var provider: AgentProvider?
         var model: String?
+        var modelGroup: AgentModelGroup?
         var effort: AgentReasoningEffort?
         var tier: AgentServiceTier?
         var title: String?
@@ -125,6 +128,7 @@ actor WeChatChannel {
             case projectName
             case provider
             case model
+            case modelGroup
             case effort
             case tier
             case title
@@ -139,6 +143,7 @@ actor WeChatChannel {
             projectName = try container.decodeIfPresent(String.self, forKey: .projectName)
             provider = try container.decodeIfPresent(AgentProvider.self, forKey: .provider)
             model = try container.decodeIfPresent(String.self, forKey: .model)
+            modelGroup = try container.decodeIfPresent(AgentModelGroup.self, forKey: .modelGroup)
             effort = try container.decodeIfPresent(AgentReasoningEffort.self, forKey: .effort)
             tier = try container.decodeIfPresent(AgentServiceTier.self, forKey: .tier)
             title = try container.decodeIfPresent(String.self, forKey: .title)
@@ -371,6 +376,7 @@ actor WeChatChannel {
         projectName: String?,
         approvalMode: ApprovalMode?,
         enabledModels: [String: [String]]? = nil,
+        modelGroups: [AgentModelGroup]? = nil,
         language: String? = nil,
         clearsProject: Bool,
     ) async -> ChannelState {
@@ -379,6 +385,10 @@ actor WeChatChannel {
         }
         if let approvalMode {
             record.approvalMode = approvalMode
+        }
+        if let modelGroups {
+            record.modelGroups = modelGroups
+            modelList = nil
         }
         if let enabledModels {
             record.enabledModels = enabledModels
@@ -753,7 +763,10 @@ actor WeChatChannel {
     /// while the phone was away: the session host says so (`notFound`), and
     /// the same conversation is opened again and the message sent there.
     private func ask(_ peer: Peer, incoming: Incoming) async {
-        let target = await resolved(peer)
+        guard let target = await resolved(peer) else {
+            await send(groupUnavailable, to: peer.userID, contextToken: lastContextTokens[peer.userID])
+            return
+        }
         let reply = Reply(
             userID: target.userID,
             contextToken: lastContextTokens[target.userID],
@@ -781,13 +794,16 @@ actor WeChatChannel {
         incoming: Incoming,
         reopening peer: Peer? = nil
     ) async {
-        var owner = await resolved(peer ?? Peer(
+        guard var owner = await resolved(peer ?? Peer(
             userID: userID,
             sessionID: UUID().uuidString.lowercased(),
             temporaryID: UUID().uuidString.lowercased(),
             projectName: record.projectName,
             title: AgentConversationRules.title(incoming.text)
-        ))
+        )) else {
+            await send(groupUnavailable, to: userID, contextToken: lastContextTokens[userID])
+            return
+        }
         owner.title = owner.title ?? AgentConversationRules.title(incoming.text)
         guard await open(owner, prompt: nil, origin: Self.origin) else {
             await send(
@@ -1084,7 +1100,7 @@ actor WeChatChannel {
             return t("还没有绑定会话。直接发消息会自动新建一个；或发 /sessions 选。", "還沒有綁定會話。直接發訊息會自動新建一個；或發 /sessions 選。", "This phone has no conversation yet. Send a message, or /sessions.")
         }
         let project = peer.projectName ?? t("通用", "通用", "General")
-        let model = peer.model.map { "\(peer.provider?.rawValue ?? "")·\($0)" } ?? t("会话自己的", "會話自己的", "the conversation’s own")
+        let model = peer.modelGroup.map(ChannelModel.groupLabel) ?? peer.model.map { "\(peer.provider?.rawValue ?? "")·\($0)" } ?? t("会话自己的", "會話自己的", "the conversation’s own")
         let effort = peer.effort.map(ChannelCommands.effortName) ?? t("默认", "預設", "default")
         return t(
             "当前会话：\(peer.title ?? String(peer.sessionID.prefix(8))) · \(project)\n模型：\(model) · 强度：\(effort)",
@@ -1104,12 +1120,12 @@ actor WeChatChannel {
             let project = existing?.projectName ?? record.projectName
             let temporary = UUID().uuidString.lowercased()
             let sessionID = UUID().uuidString.lowercased()
-            var owner = await resolved(existing ?? Peer(
+            guard var owner = await resolved(existing ?? Peer(
                 userID: userID,
                 sessionID: sessionID,
                 temporaryID: temporary,
                 title: nil
-            ))
+            )) else { return groupUnavailable }
             owner.sessionID = sessionID
             owner.projectName = project
             owner.temporaryID = project == nil ? temporary : nil
@@ -1152,8 +1168,10 @@ actor WeChatChannel {
         peer.title = target.title
         // The conversation has a model of its own; the phone's picks were
         // for the one it was in.
-        peer.provider = nil
-        peer.model = nil
+        let saved = ChannelDirectory.model(inSession: target.id, home: home)
+        peer.provider = saved?.provider
+        peer.model = saved?.model
+        peer.modelGroup = saved?.modelGroup
         peer.effort = nil
         peer.tier = nil
         peer.updatedAt = Date()
@@ -1228,6 +1246,7 @@ actor WeChatChannel {
             ?? Peer(userID: userID, sessionID: UUID().uuidString.lowercased(), temporaryID: nil, title: nil)
         peer.provider = chosen.provider
         peer.model = chosen.model
+        peer.modelGroup = chosen.modelGroup
         if let effort, let parsed = ChannelCommands.effort(effort) {
             peer.effort = parsed
         } else if let effort {
@@ -1247,12 +1266,13 @@ actor WeChatChannel {
     private func modelListText(_ models: [ChannelModel], for userID: String) -> String {
         let peer = peers.items.first(where: { $0.userID == userID })
         var lines = [t("模型（共 \(models.count) 个）：", "模型（共 \(models.count) 個）：", "Models (\(models.count)):"), ""]
-        for (index, model) in models.prefix(40).enumerated() {
-            let mark = model.model == peer?.model && model.provider == peer?.provider ? t("（目前）", "（目前）", " (current)") : ""
+        let hidden = max(0, models.prefix { $0.modelGroup == nil }.count - 40)
+        for (index, model) in models.enumerated() where index < 40 || model.modelGroup != nil {
+            let mark = model.matches(provider: peer?.provider, model: peer?.model, group: peer?.modelGroup) ? t("（目前）", "（目前）", " (current)") : ""
             lines.append("\(index + 1). \(model.label)\(mark)")
         }
-        if models.count > 40 {
-            lines.append(t("… 还有 \(models.count - 40) 个未列出。", "… 還有 \(models.count - 40) 個未列出。", "… \(models.count - 40) more not listed."))
+        if hidden > 0 {
+            lines.append(t("… 还有 \(hidden) 个未列出。", "… 還有 \(hidden) 個未列出。", "… \(hidden) more not listed."))
         }
         lines.append("")
         lines.append(t("发 /model <序号> [lo|mid|hi] 切换；/effort <lo|mid|hi> 只改强度。", "發 /model <序號> [lo|mid|hi] 切換；/effort <lo|mid|hi> 只改強度。", "Send /model <number> [lo|mid|hi]; /effort <lo|mid|hi> changes only the effort."))
@@ -1297,12 +1317,13 @@ actor WeChatChannel {
               let answer = try? JSONCoding.decode(AgentAccountListResponse.self, from: data)
         else { return [] }
         // Settings may have changed while the worker was listing accounts.
-        let models = Self.channelModels(from: answer.accounts, enabledModels: record.enabledModels)
+        let models = Self.channelModels(from: answer.accounts, enabledModels: record.enabledModels, modelGroups: record.modelGroups ?? [])
         modelList = (Date(), models)
         return models
     }
 
-    static func channelModels(from accounts: [AgentAccount], enabledModels: [String: [String]]? = nil) -> [ChannelModel] {
+    static func channelModels(from accounts: [AgentAccount], enabledModels: [String: [String]]? = nil,
+                              modelGroups: [AgentModelGroup] = []) -> [ChannelModel] {
         var models: [ChannelModel] = []
         for account in accounts where account.signedIn {
             // The app's enabled list includes custom IDs absent from the worker catalog.
@@ -1317,6 +1338,16 @@ actor WeChatChannel {
             }
         }
         models.sort { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        // Append groups to preserve the single-model numbers and the automatic fallback.
+        let enabled = Set(models.map { WorkflowModel(provider: $0.provider, model: $0.model) })
+        var listed = Set<String>()
+        for var group in modelGroups where !group.id.isEmpty {
+            // Keep the remaining accounts in their original order, never substitute by model ID.
+            group.members = group.members.filter(enabled.contains)
+            if let entry = ChannelModel(group: group), listed.insert(group.id).inserted {
+                models.append(entry)
+            }
+        }
         return models
     }
 
@@ -1338,6 +1369,7 @@ actor WeChatChannel {
             title: prompt.flatMap(AgentConversationRules.title),
             origin: origin
         )
+        request.modelGroup = peer.modelGroup
         request.asksBeforeScreen = false
         // A phone cannot unlock the screen; the setting stays the app's.
         request.allowsUnlock = false
@@ -1371,36 +1403,46 @@ actor WeChatChannel {
                 .filter { $0.projectName == projectName && $0.id != excludingSession }
                 .sorted { $0.updatedAt > $1.updatedAt }
             for session in recent.prefix(10) {
-                if let pair = ChannelDirectory.model(inSession: session.id, home: home) {
-                    return ChannelModel(provider: pair.provider, model: pair.model,
-                                        label: "\(pair.provider.rawValue)·\(pair.model)")
+                if let saved = ChannelDirectory.model(inSession: session.id, home: home) {
+                    return saved
                 }
             }
         }
         return await models().first
     }
 
-    /// `peer` with the model a message from it is sent with: what it chose,
-    /// else what the project last used.
-    private func resolved(_ peer: Peer) async -> Peer {
-        guard peer.provider == nil || peer.model == nil else { return peer }
-        guard let inherited = await inheritedModel(projectName: peer.projectName) else { return peer }
+    private var groupUnavailable: String {
+        t("模型组不可用，请用 /model 重新选择。", "模型群組無法使用，請用 /model 重新選擇。", "Model group unavailable. Choose again with /model.")
+    }
+
+    private func resolved(_ peer: Peer) async -> Peer? {
         var updated = peer
-        updated.provider = peer.provider ?? inherited.provider
-        updated.model = peer.model ?? inherited.model
+        if peer.provider == nil || peer.model == nil {
+            guard let inherited = await inheritedModel(projectName: peer.projectName) else { return peer }
+            updated.provider = inherited.provider
+            updated.model = inherited.model
+            updated.modelGroup = inherited.modelGroup
+        }
+        if let group = updated.modelGroup {
+            guard let current = await models().first(where: { $0.modelGroup?.id == group.id }) else { return nil }
+            updated.provider = current.provider
+            updated.model = current.model
+            updated.modelGroup = current.modelGroup
+        }
         return updated
     }
 
     /// Applies the phone's model to a conversation that is already open.
     private func configure(_ peer: Peer) async {
         guard let provider = peer.provider, let model = peer.model else { return }
-        let request = AgentConfigureRequest(
+        var request = AgentConfigureRequest(
             sessionID: peer.sessionID,
             provider: provider,
             model: model,
             reasoningEffort: peer.effort,
             serviceTier: peer.tier
         )
+        request.modelGroup = peer.modelGroup
         guard let wire = try? WireRequest(request) else { return }
         // A conversation nothing serves now takes its model from the next
         // open, which carries it; the host's refusal is not the phone's.
@@ -1417,7 +1459,7 @@ actor WeChatChannel {
     }
 
     private static func prompt(for peer: Peer, text: String) -> AgentPromptRequest {
-        AgentPromptRequest(
+        var request = AgentPromptRequest(
             sessionID: peer.sessionID,
             text: text,
             provider: peer.provider,
@@ -1426,6 +1468,8 @@ actor WeChatChannel {
             serviceTier: peer.tier,
             source: ChatChannel.weChat
         )
+        request.modelGroup = peer.modelGroup
+        return request
     }
 
     /// `MM-dd HH:mm`, the way a list of conversations shows a time.

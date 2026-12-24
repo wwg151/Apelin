@@ -8,8 +8,7 @@ extension Notification.Name {
 
 /// The reader's own name for a signed-in account, ported from Luros.
 ///
-/// Apelin signs in one account per provider, so the provider's id is the whole
-/// key: no slot number is needed to tell two sign-ins of one provider apart.
+/// Always key by the complete id, including any endpoint or account suffix.
 enum AccountNames {
     static let maximumLength = 64
 
@@ -56,9 +55,7 @@ enum AccountNames {
             return "\(custom), \(account.provider.displayName)"
         }
         if let label = account.account?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty {
-            if account.provider.kind == .openAICompatible {
-                return label
-            }
+            if label == account.provider.displayName { return label }
             return "\(account.provider.displayName), \(label)"
         }
         return account.provider.displayName

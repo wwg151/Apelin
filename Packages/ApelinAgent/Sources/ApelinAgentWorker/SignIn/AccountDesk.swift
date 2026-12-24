@@ -90,20 +90,22 @@ actor AccountDesk {
         return remaining
     }
 
-    /// Lists every signed-in OpenAI-compatible endpoint in number order plus one free slot to add (#60).
+    /// Keep account numbers stable across sign-outs. Legacy endpoints have their own add slot (#60).
     static func listed(_ provider: AgentProvider, stored: Set<String>) -> [AgentProvider] {
-        guard provider == .openAICompatible else { return [provider] }
-        let numbers = stored.compactMap(CredentialProviderID.endpointNumber).sorted()
-        var endpoints = numbers.map(AgentProvider.openAICompatibleEndpoint)
-        if stored.contains(provider.storeID) {
-            endpoints.insert(provider, at: 0)
-            if let free = AgentProvider.endpointNumbers.first(where: { !numbers.contains($0) }) {
-                endpoints.append(.openAICompatibleEndpoint(free))
+        guard provider == provider.kind else { return [provider] }
+        let slots = [provider] + (2 ... AgentAccountID.maximum).map { AgentProvider.account(provider, $0) }
+        var result = slots.filter { stored.contains($0.storeID) }
+        if provider.kind == .openAICompatible {
+            let numbers = stored.compactMap(CredentialProviderID.endpointNumber).sorted()
+            result += numbers.map(AgentProvider.openAICompatibleEndpoint)
+            if stored.contains(provider.storeID), let free = AgentProvider.endpointNumbers.first(where: { !numbers.contains($0) }) {
+                result.append(.openAICompatibleEndpoint(free))
             }
-        } else {
-            endpoints.append(provider)
         }
-        return endpoints
+        if let free = slots.first(where: { !stored.contains($0.storeID) }) {
+            result.append(free)
+        }
+        return result
     }
 
     func apiConfiguration(for provider: AgentProvider) async throws -> AgentAPIConfigurationResponse {
@@ -126,6 +128,7 @@ actor AccountDesk {
     }
 
     func signOut(_ provider: AgentProvider) async throws {
+        if running?.provider == provider { await stopRunning() }
         do { try await store.remove(provider.storeID) }
         catch { throw ApelinError(.internal, "Unable to remove the saved sign-in: \(error.localizedDescription). Try again.") }
     }
@@ -205,7 +208,7 @@ actor AccountDesk {
         }
         guard let credentials = try await store.credentials(for: request.provider.storeID) else { throw ApelinError(.notFound, "Sign in to the provider first.") }
         let usesAPIKey = ProviderModels.usesAPIKey(request.provider, credentials: credentials)
-        guard usesAPIKey || request.provider == .githubCopilot else { throw ApelinError(.badRequest, "This OAuth provider does not require model verification.") }
+        guard usesAPIKey || request.provider.kind == .githubCopilot else { throw ApelinError(.badRequest, "This OAuth provider does not require model verification.") }
         await stopRunning()
         let run = SignInRun(taskID: taskID, provider: request.provider, method: .apiKey)
         running = run
@@ -305,7 +308,7 @@ actor AccountDesk {
     }
 
     private func options(for provider: AgentProvider) async -> SignInOptions {
-        guard provider == .kimiCoding || provider == .kimiCodingGlobal else { return SignInOptions() }
+        guard provider.kind == .kimiCoding || provider.kind == .kimiCodingGlobal else { return SignInOptions() }
         return await SignInOptions(kimiIdentity: KimiIdentity.identity(recordedIn: try? store.credentials(for: provider.storeID)))
     }
 
@@ -315,7 +318,7 @@ actor AccountDesk {
             let options = await options(for: run.provider)
             // Not named `credentials`: Swift 6.2 resolves the closure call against the local binding.
             var signedIn = try await Deadline.within(.seconds(max(timeoutSeconds, 0))) { [self] in try await credentials(for: run, options: options, reporter: reporter) }
-            if run.provider == .openRouter, run.method == .apiKey {
+            if run.provider.kind == .openRouter, run.method == .apiKey {
                 signedIn.extras[ProviderModels.signInMethodExtra] = .string(run.method.rawValue)
             }
             try Task.checkCancellation()

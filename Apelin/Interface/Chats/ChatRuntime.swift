@@ -487,7 +487,8 @@ final class ChatRuntime {
         }
         guard records[id] != nil else { return }
         let stage = workflow?.openingModel(phase: workflowStatus(id)?.phase)
-        let opened = try await open(id, stage: stage, workflowOnly: workflow != nil)
+        let choice = pending.choice
+        let opened = try await open(id, stage: stage, workflowOnly: workflow != nil, choice: choice)
         guard records[id] != nil else { return }
         guard !pending.isWithdrawn else { throw CancellationError() }
         var descriptors: [OwnedDescriptor] = []
@@ -514,13 +515,16 @@ final class ChatRuntime {
             inputs.append(AgentInputAttachment(descriptor: DescriptorSlot(index: descriptors.count), name: file.name, mimeType: mime, video: part.video))
             descriptors.append(OwnedDescriptor(adopting: fd))
         }
-        let s = ComposerModelSelection.current
-        _ = try await ApelinService.app.send(AgentPromptRequest(
+        let s = choice.single
+        var request = AgentPromptRequest(
             sessionID: opened.sessionID, text: draft.text, messageID: draft.id, attachments: inputs,
-            provider: s?.provider, model: s?.model, modelDefaults: Preferences.wire, reasoningEffort: s?.effort, serviceTier: s?.tier,
-            modelLimits: s?.limits, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
+            provider: stage?.provider ?? choice.provider, model: stage?.model ?? choice.model, modelDefaults: Preferences.wire,
+            reasoningEffort: workflow == nil ? s?.effort : nil, serviceTier: workflow == nil ? s?.tier : nil,
+            modelLimits: workflow == nil ? s?.limits : nil, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
             runMode: ComposerModeStore.mode(for: id), workflow: workflow,
-        ), descriptors: descriptors)
+        )
+        request.modelGroup = workflow == nil ? choice.group : nil
+        _ = try await ApelinService.app.send(request, descriptors: descriptors)
         guard !pending.isWithdrawn else {
             try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
             throw CancellationError()
@@ -589,7 +593,7 @@ final class ChatRuntime {
         return try? JSONDecoder().decode(WorkflowStatus.self, from: Data(json.utf8))
     }
 
-    private func open(_ id: UUID, stage: WorkflowModel? = nil, workflowOnly: Bool = false) async throws -> AgentOpenResponse {
+    private func open(_ id: UUID, stage: WorkflowModel? = nil, workflowOnly: Bool = false, choice: ChatModelChoice = ChatModelChoice()) async throws -> AgentOpenResponse {
         guard await ensureLoaded(id) else {
             throw ApelinError(.unavailable, String(localized: "Unable to Load Chats"))
         }
@@ -600,12 +604,13 @@ final class ChatRuntime {
         if let sessionID = record.sessionID, let task = record.task, readers[id] != nil {
             return AgentOpenResponse(sessionID: sessionID, task: task)
         }
-        let s = ComposerModelSelection.current
+        let s = choice.single
         var request = AgentOpenRequest(
             projectName: record.summary.projectName, temporaryID: record.summary.projectName == nil ? id.uuidString : nil,
-            sessionID: record.sessionID, provider: stage?.provider ?? s?.provider, model: stage?.model ?? s?.model, modelDefaults: Preferences.wire, approvalMode: AgentPermissions.mode,
+            sessionID: record.sessionID, provider: stage?.provider ?? choice.provider, model: stage?.model ?? choice.model, modelDefaults: Preferences.wire, approvalMode: AgentPermissions.mode,
             asksBeforeScreen: AgentPermissions.asksBeforeScreen, reasoningEffort: stage == nil ? s?.effort : nil, serviceTier: stage == nil ? s?.tier : nil, modelLimits: stage == nil ? s?.limits : nil,
         )
+        request.modelGroup = workflowOnly ? nil : choice.group
         request.workflowOnly = workflowOnly ? true : nil
         if request.temporaryID != nil {
             try DataFolder.app.makeLevels(to: DataFolder.app.temporaryFolder(of: id))
@@ -832,6 +837,7 @@ final class ChatRuntime {
 private final class PendingSend {
     let chat: UUID
     let draft: UUID
+    let choice = ChatModelChoice()
     @objc private(set) dynamic var isWithdrawn = false
     private var outcome: Result<Void, Error>?
     private var waiter: CheckedContinuation<Void, Error>?

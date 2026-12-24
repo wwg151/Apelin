@@ -20,6 +20,7 @@ actor QQChannel {
         var ownerSessions: [String: Destination]?
         var modelProvider: AgentProvider?
         var modelName: String?
+        var modelGroup: AgentModelGroup?
         var effort: AgentReasoningEffort?
     }
 
@@ -509,7 +510,9 @@ actor QQChannel {
             case .current:
                 let id = record.sessionID.map { String($0.prefix(8)) } ?? "—"
                 let project = record.projectName ?? line("Temporary", "临时会话")
-                let model = record.modelName ?? line("Automatic", "自动选择")
+                let model = record.modelGroup.map(ChannelModel.groupLabel) ?? record.modelName.map { name in
+                    record.modelProvider.map { "\($0.rawValue)·\(name)" } ?? name
+                } ?? line("Automatic", "自动选择")
                 let effort = record.effort.map(ChannelCommands.effortName) ?? line("Default", "默认")
                 return line("Conversation: \(id) · \(project)\nModel: \(model) · Effort: \(effort)",
                             "当前会话：\(id) · \(project)\n模型：\(model) · 思考强度：\(effort)")
@@ -531,6 +534,11 @@ actor QQChannel {
                     next.sessionID = id
                     next.projectName = destination.project
                     next.temporaryID = destination.temporaryID
+                    if let saved = ChannelDirectory.model(inSession: id, home: home) {
+                        next.modelProvider = saved.provider
+                        next.modelName = saved.model
+                        next.modelGroup = saved.modelGroup
+                    }
                 }
                 try save(next)
                 return line("Selected QQ conversation \(next.sessionID?.prefix(8) ?? "—").", "已选中 QQ 会话 \(next.sessionID?.prefix(8) ?? "—")。")
@@ -557,6 +565,7 @@ actor QQChannel {
                     var next = record
                     next.modelProvider = nil
                     next.modelName = nil
+                    next.modelGroup = nil
                     next.effort = nil
                     try save(next)
                     return line("QQ model selection is automatic again.", "QQ 已恢复自动选择模型。")
@@ -566,7 +575,10 @@ actor QQChannel {
                 guard sender == record.credential?.owner else { return nil }
                 guard let argument else {
                     if models.isEmpty { return line("No enabled models in Apelin.", "Apelin 中没有已启用的模型。") }
-                    return models.enumerated().map { "\($0.offset + 1). \($0.element.label)" }.joined(separator: "\n")
+                    return models.enumerated().map { index, model in
+                        let selected = model.matches(provider: record.modelProvider, model: record.modelName, group: record.modelGroup)
+                        return "\(index + 1). \(model.label)\(selected ? " *" : "")"
+                    }.joined(separator: "\n")
                 }
                 guard let index = ChannelCommands.index(argument), models.indices.contains(index - 1) else {
                     return line("Use /model to find a model number.", "请发 /model 查看模型序号。")
@@ -577,6 +589,7 @@ actor QQChannel {
                 var next = record
                 next.modelProvider = model.provider
                 next.modelName = model.model
+                next.modelGroup = model.modelGroup
                 next.effort = strength
                 try save(next)
                 return line("QQ model: \(model.label).", "QQ 模型已设为 \(model.label)。")
@@ -677,7 +690,8 @@ actor QQChannel {
             let effort = isOwner ? record.effort : nil
             let model: ChannelModel?
             if isOwner, let provider = record.modelProvider, let name = record.modelName {
-                model = await listModels().first { $0.provider == provider && $0.model == name }
+                let group = record.modelGroup
+                model = await listModels().first { $0.matches(provider: provider, model: name, group: group) }
             } else {
                 model = await selectModel(project, savedSessionID, isOwner)
             }
@@ -694,12 +708,14 @@ actor QQChannel {
                 try folder.makeLevels(to: folder.root.appendingPathComponent("Temporary/" + temporaryID, isDirectory: true))
             }
             stage = "open conversation"
-            let opened: AgentOpenResponse = try await send(AgentOpenRequest(
+            var open = AgentOpenRequest(
                 projectName: project, temporaryID: temporaryID, sessionID: sessionID,
                 provider: model.provider, model: model.model, approvalMode: approvalMode,
                 asksBeforeScreen: true, reasoningEffort: effort,
                 title: AgentConversationRules.title(text), origin: ChatChannel.qq, allowsUnlock: false
-            ))
+            )
+            open.modelGroup = model.modelGroup
+            let opened: AgentOpenResponse = try await send(open)
             try check(current)
             if isOwner, project == record.projectName {
                 stage = "save conversation"
@@ -711,12 +727,14 @@ actor QQChannel {
             stage = "submit prompt"
             turn?.sessionID = opened.sessionID
             turn?.taskID = opened.task.taskID
-            _ = try await send(AgentPromptRequest(
+            var prompt = AgentPromptRequest(
                 sessionID: opened.sessionID, text: text, messageID: messageID,
                 provider: model.provider, model: model.model, reasoningEffort: effort,
                 approvalMode: approvalMode, asksBeforeScreen: true,
                 source: ChatChannel.qq, allowsUnlock: false
-            ))
+            )
+            prompt.modelGroup = model.modelGroup
+            _ = try await send(prompt)
         } catch {
             guard current == generation, turn?.messageID == messageID else { return }
             let code = (error as? ApelinError)?.code.rawValue ?? String(describing: type(of: error))

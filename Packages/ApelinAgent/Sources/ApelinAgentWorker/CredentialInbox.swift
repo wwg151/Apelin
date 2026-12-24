@@ -10,7 +10,7 @@ struct CredentialInbox: Sendable {
     static let knownProviders = Set(AgentProvider.allCases.map(\.storeID))
 
     static func isKnown(_ storeID: String) -> Bool {
-        knownProviders.contains(storeID) || CredentialProviderID.endpointNumber(storeID) != nil
+        knownProviders.contains(AgentAccountID.base(of: storeID)) || CredentialProviderID.endpointNumber(storeID) != nil
     }
 
     let directory: URL

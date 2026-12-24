@@ -226,6 +226,10 @@ final class SessionJournal: @unchecked Sendable {
         emit(.session, level: .error) { "Could not open session=\($0.sessionID): \($0.errorText(message))" }
     }
 
+    func groupMember(provider: String, model: Model) {
+        emit(.model) { _ in "Group member: \(provider) / \(model.id.prefix(160))" }
+    }
+
     func modelChanged(to model: Model, userLimits: Bool = false) {
         emit(.session) { _ in "Model is now \(Self.describe(model)) \(Self.limits(model, userLimits: userLimits))" }
     }

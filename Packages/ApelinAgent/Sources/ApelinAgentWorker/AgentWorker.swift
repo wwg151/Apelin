@@ -54,15 +54,18 @@ public enum AgentWorker {
                 if let asks = prompt.asksBeforeScreen {
                     await session.setAsksBeforeScreen(asks)
                 }
-                if let provider = prompt.provider {
+                if let group = prompt.modelGroup, group.members.isEmpty {
+                    throw ApelinError(.badRequest, "Empty model group / 模型组为空")
+                }
+                if let provider = prompt.modelGroup?.members.first?.provider ?? prompt.provider {
                     do {
                         let applied = try await session.configure(
-                            provider: AgentWorker.provider(AgentOpenRequest(provider: provider, model: prompt.model)),
+                            provider: AgentWorker.provider(AgentOpenRequest(provider: provider, model: prompt.modelGroup?.members.first?.model ?? prompt.model)),
                             thinking: .init(rawValue: prompt.reasoningEffort?.rawValue ?? "off") ?? .off,
-                            serviceTier: AgentWorker.serviceTier(prompt.serviceTier), modelLimits: prompt.modelLimits, credentials: keychain,
+                            serviceTier: AgentWorker.serviceTier(prompt.serviceTier), modelLimits: prompt.modelLimits, credentials: keychain, modelGroup: prompt.modelGroup,
                         )
                         if applied {
-                            await state.modelChoice.set(provider: provider, model: prompt.model, reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier, modelLimits: prompt.modelLimits)
+                            await state.modelChoice.set(provider: provider, model: prompt.modelGroup?.members.first?.model ?? prompt.model, reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier, modelLimits: prompt.modelLimits, modelGroup: prompt.modelGroup)
                         }
                     } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
                 }
@@ -102,13 +105,13 @@ public enum AgentWorker {
                 let session = try await state.session(change.sessionID)
                 do {
                     let applied = try await session.configure(
-                        provider: AgentWorker.provider(AgentOpenRequest(provider: change.provider, model: change.model)),
+                        provider: AgentWorker.provider(AgentOpenRequest(provider: change.modelGroup?.members.first?.provider ?? change.provider, model: change.modelGroup?.members.first?.model ?? change.model)),
                         thinking: .init(rawValue: change.reasoningEffort?.rawValue ?? "off") ?? .off,
-                        serviceTier: AgentWorker.serviceTier(change.serviceTier), modelLimits: nil, credentials: AgentWorker.keychain,
+                        serviceTier: AgentWorker.serviceTier(change.serviceTier), modelLimits: nil, credentials: AgentWorker.keychain, modelGroup: change.modelGroup,
                     )
                     guard applied else { return AgentConfigureResponse(applied: false) }
                 } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
-                await state.modelChoice.set(provider: change.provider, model: change.model, reasoningEffort: change.reasoningEffort, serviceTier: change.serviceTier, modelLimits: nil)
+                await state.modelChoice.set(provider: change.provider, model: change.model, reasoningEffort: change.reasoningEffort, serviceTier: change.serviceTier, modelLimits: nil, modelGroup: change.modelGroup)
                 return AgentConfigureResponse(applied: true)
             }
         case .agentApprove: await serveAcknowledged(AgentApproveRequest.self, request) { try await state.approve($0) }
@@ -186,12 +189,24 @@ public enum AgentWorker {
         if open.workflowOnly == true, open.prompt == nil {
             return .registered(Model(id: "workflow-local", api: "workflow-local", provider: "workflow-local", baseURL: ""))
         }
+        if let first = open.modelGroup?.members.first {
+            return try self.provider(AgentOpenRequest(provider: first.provider, model: first.model))
+        }
         let model = open.model.flatMap { $0.isEmpty ? nil : $0 }, provider = open.provider ?? .githubCopilot
         func requireModel() throws -> String {
             guard let model else { throw ApelinError(.badRequest, "name the model for \(provider.rawValue)") }
             return model
         }
         switch provider {
+        case let .account(base, _):
+            let selected: String?
+            switch base {
+            case .githubCopilot: selected = model ?? defaultCopilotModel
+            case .anthropic, .anthropicOAuth, .openAICompatible: selected = try requireModel()
+            case .account, .openAICompatibleEndpoint: throw ApelinError(.badRequest, "Invalid provider account.")
+            default: selected = model
+            }
+            return .stored(storeID: provider.storeID, model: selected)
         case .githubCopilot: return .githubCopilot(model: model ?? defaultCopilotModel)
         case .anthropic: return try .anthropic(model: requireModel(), oauth: false)
         case .anthropicOAuth: return try .anthropic(model: requireModel(), oauth: true)
@@ -235,7 +250,7 @@ actor WorkerState {
         do {
             session = try await AgentSession(
                 configuration: AgentSessionConfiguration(
-                    id: sessionID, project: identity, temporaryID: open.temporaryID, provider: AgentWorker.provider(open),
+                    id: sessionID, project: identity, temporaryID: open.temporaryID, provider: AgentWorker.provider(open), modelGroup: open.workflowOnly == true ? nil : open.modelGroup,
                     approval: ApprovalPolicy(mode: open.approvalMode, asksBeforeScreen: ScreenConsent.asks(open.asksBeforeScreen)),
                     dataRoot: dataRoot, thinking: .init(rawValue: open.reasoningEffort?.rawValue ?? "off") ?? .off,
                     serviceTier: AgentWorker.serviceTier(open.serviceTier), modelLimits: open.modelLimits,
@@ -251,7 +266,7 @@ actor WorkerState {
         catch { throw ApelinError(.internal, error.localizedDescription) }
 
         try await serve(session, taskID: taskID, context: context, closeWhenFinished: open.closeWhenFinished == true)
-        await modelChoice.set(provider: open.provider, model: open.model, reasoningEffort: open.reasoningEffort, serviceTier: open.serviceTier, modelLimits: open.modelLimits)
+        await modelChoice.set(provider: open.provider, model: open.model, reasoningEffort: open.reasoningEffort, serviceTier: open.serviceTier, modelLimits: open.modelLimits, modelGroup: open.modelGroup)
         if let prompt = open.prompt, !prompt.isEmpty {
             try await session.prompt(prompt)
             if let title = open.title {

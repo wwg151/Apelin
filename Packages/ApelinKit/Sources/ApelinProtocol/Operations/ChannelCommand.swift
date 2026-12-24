@@ -107,7 +107,10 @@ public struct ChannelModel: Codable, Sendable, Equatable, Hashable {
     /// list can show `provider · model` and still send the pair.
     public var label: String
 
-    public init(provider: AgentProvider, model: String, label: String? = nil) {
+    public var modelGroup: AgentModelGroup?
+
+    public init(provider: AgentProvider, model: String, label: String? = nil, modelGroup: AgentModelGroup? = nil) {
+        self.modelGroup = modelGroup
         self.provider = provider
         self.model = model
         self.label = label ?? model

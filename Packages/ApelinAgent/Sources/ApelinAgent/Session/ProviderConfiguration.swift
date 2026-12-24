@@ -58,7 +58,7 @@ enum ProviderResolver {
             return ResolvedProvider(model: model, authResolver: nil)
         }
         // In-memory refreshers only; Kimi's identity avoids reading ~/.kwwk.
-        let manager = OAuthManager(source: credentials, providers: KimiIdentity.refreshers())
+        let manager = OAuthManager(source: credentials, providers: KimiIdentity.refreshers(for: storeID, recordedIn: stored))
         let modelID = configuration.modelID
         let resolved: ResolvedAuth?
         do {
@@ -72,8 +72,8 @@ enum ProviderResolver {
         }
         guard let resolved else { throw ProviderResolutionError.missingCredentials(storeID) }
         var model = resolved.model
-        if let site = WorkBuddySite.site(id: storeID), let fresh = try? await credentials.credentials(for: storeID),
-           let live = await roster.model(model.id, site: site, credentials: fresh)
+        if let site = WorkBuddySite.site(id: AgentAccountID.base(of: storeID)), let fresh = try? await manager.credentials(for: storeID),
+           let live = await roster.model(model.id, site: site, credentials: fresh, storeID: storeID)
         {
             model = live
         }
@@ -110,21 +110,22 @@ final class WorkBuddyRoster: @unchecked Sendable {
         lock.withLock { entries[storeID].flatMap { Date().timeIntervalSince($0.at) < Self.lifetime ? $0.models : nil } }
     }
 
-    func fetch(site: WorkBuddySite, credentials: OAuthCredentials) async throws -> [Model] {
+    func fetch(site: WorkBuddySite, credentials: OAuthCredentials, storeID: String? = nil) async throws -> [Model] {
         let models = try await read(site, credentials)
         if !models.isEmpty {
-            lock.withLock { entries[site.id] = (models, Date()) }
+            lock.withLock { entries[storeID ?? site.id] = (models, Date()) }
         }
         return models
     }
 
-    /// The live row of `id`, from the last list read when the gate does not answer now.
-    func model(_ id: String, site: WorkBuddySite, credentials: OAuthCredentials) async -> Model? {
-        var models = kept(for: site.id)
+    /// Even the stale fallback belongs to the selected account, not the whole site.
+    func model(_ id: String, site: WorkBuddySite, credentials: OAuthCredentials, storeID: String? = nil) async -> Model? {
+        let key = storeID ?? site.id
+        var models = kept(for: key)
         if models == nil {
-            models = try? await Deadline.within(Self.wait) { try await self.fetch(site: site, credentials: credentials) }
+            models = try? await Deadline.within(Self.wait) { try await self.fetch(site: site, credentials: credentials, storeID: key) }
         }
-        return (models ?? lock.withLock { entries[site.id]?.models })?.first { $0.id == id }
+        return (models ?? lock.withLock { entries[key]?.models })?.first { $0.id == id }
     }
 }
 
@@ -132,6 +133,19 @@ final class WorkBuddyRoster: @unchecked Sendable {
 enum ProviderRegistration {
     static func resolve(storeID: String, manager: OAuthManager, modelOverride: String? = nil) async throws -> ResolvedAuth? {
         guard let credentials = try await manager.credentials(for: storeID) else { return nil }
+        let baseID = AgentAccountID.base(of: storeID)
+        if baseID != storeID {
+            let scoped = OAuthManager(
+                source: AccountAliasedCredentialSource(manager: manager, alias: baseID, target: storeID),
+                providers: KimiIdentity.refreshers(for: baseID, recordedIn: credentials),
+            )
+            return try await register(baseID, credentials: credentials, manager: scoped, modelOverride: modelOverride)
+        }
+        return try await register(baseID, credentials: credentials, manager: manager, modelOverride: modelOverride)
+    }
+
+    /// Strip only the account suffix before routing; numbered endpoints remain distinct.
+    private static func register(_ storeID: String, credentials: OAuthCredentials, manager: OAuthManager, modelOverride: String?) async throws -> ResolvedAuth? {
         if storeID == CredentialProviderID.deepSeek {
             let id = modelOverride ?? DeepSeekProvider.extra("defaultModel", in: credentials) ?? DeepSeekProvider.defaultModel
             let base = DeepSeekProvider.extra("baseUrl", in: credentials) ?? DeepSeekProvider.baseURL
@@ -153,12 +167,19 @@ enum ProviderRegistration {
             try await registerStored(storeId: storeID, manager: manager, modelOverride: modelOverride)
         }
         guard let resolved = registered else { return nil }
-        guard CredentialProviderID.isOpenAICompatible(storeID) else { return resolved }
-        // Bind the key per resolution so concurrent verifications cannot clobber the shared transport's key.
+        let compatible = CredentialProviderID.isOpenAICompatible(storeID)
+        // Preserve OAuth exchanges, refresh and metadata. API keys on shared transports
+        // must instead be bound to this resolution, even for the primary account.
+        if !compatible, resolved.authResolver != nil { return resolved }
+        let scheme: AuthScheme = switch storeID {
+        case CredentialProviderID.anthropicAPIKey: .apiKeyHeader(name: "x-api-key")
+        case "google-api-key": .queryKey(name: "key")
+        default: .bearer
+        }
         return ResolvedAuth(
-            model: DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: resolved.model) : resolved.model,
+            model: compatible && DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: resolved.model) : resolved.model,
             modelLabel: resolved.modelLabel,
-            authResolver: { _, _ in ResolvedProviderAuth(token: credentials.access, scheme: .bearer) },
+            authResolver: { _, _ in ResolvedProviderAuth(token: credentials.access, scheme: scheme) },
             providerSlots: resolved.providerSlots,
             authResolvers: resolved.authResolvers,
         )

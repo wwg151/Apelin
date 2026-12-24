@@ -165,6 +165,7 @@ public struct ChannelConfigureRequest: OperationRequest {
     /// offered those and nothing the reader never added. Nil leaves what the
     /// channel was last told.
     public var enabledModels: [String: [String]]?
+    public var modelGroups: [AgentModelGroup]?
     /// The language the app's own interface is in, as a tag (`zh-Hans`,
     /// `zh-Hant`, `en`, …): what every reply the channel writes follows, so
     /// a WeChat answer reads the way the app does rather than the way the
@@ -178,6 +179,7 @@ public struct ChannelConfigureRequest: OperationRequest {
         projectName: String? = nil,
         approvalMode: ApprovalMode? = nil,
         enabledModels: [String: [String]]? = nil,
+        modelGroups: [AgentModelGroup]? = nil,
         language: String? = nil,
         clearsProject: Bool? = nil,
         kind: ChannelKind? = nil,
@@ -187,6 +189,7 @@ public struct ChannelConfigureRequest: OperationRequest {
         self.projectName = projectName
         self.approvalMode = approvalMode
         self.enabledModels = enabledModels
+        self.modelGroups = modelGroups
         self.language = language
         self.clearsProject = clearsProject
         self.qqAllowsUnpairedDMs = qqAllowsUnpairedDMs
@@ -322,6 +325,7 @@ public extension ApelinService {
         projectName: String? = nil,
         approvalMode: ApprovalMode? = nil,
         enabledModels: [String: [String]]? = nil,
+        modelGroups: [AgentModelGroup]? = nil,
         language: String? = nil,
         clearsProject: Bool? = nil,
         kind: ChannelKind? = nil,
@@ -332,6 +336,7 @@ public extension ApelinService {
             projectName: projectName,
             approvalMode: approvalMode,
             enabledModels: enabledModels,
+            modelGroups: modelGroups,
             language: language,
             clearsProject: clearsProject,
             kind: kind,

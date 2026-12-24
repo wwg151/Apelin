@@ -28,7 +28,7 @@ final class WelcomeProvidersPage: WelcomeListPage {
 
     @objc private dynamic func updateRows() {
         let rows = entries.map { name, provider in
-            let connected = accounts.contains { $0.provider == provider && $0.signedIn }
+            let connected = accounts.contains { $0.provider.primary == provider && $0.signedIn }
             return FormRow.value(
                 provider.rawValue, title: name, style: .plain,
                 image: provider.icon.map { .rendered($0, id: provider.rawValue) }, imageMaxSize: 40,
@@ -58,7 +58,8 @@ final class WelcomeProvidersPage: WelcomeListPage {
             guard let self else { return }
             do {
                 let accounts = try await ApelinService.app.agentAccountList().accounts
-                guard let account = accounts.first(where: { $0.provider == provider }) else {
+                let matching = accounts.filter { $0.provider.primary == provider }
+                guard let account = matching.first(where: \.signedIn) ?? matching.first else {
                     throw ApelinError(.unimplemented, String(localized: "This provider is not available. You can add another provider in Settings."))
                 }
                 guard presentedViewController == nil, view.window != nil else { return }

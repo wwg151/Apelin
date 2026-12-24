@@ -49,7 +49,9 @@ enum EnabledModels {
     /// channels' `/model` list.
     static func selectedModelIDs() -> [String: [String]] {
         var selected: [String: [String]] = [:]
-        let providers = AgentProvider.allCases + AgentProvider.endpointNumbers.map(AgentProvider.openAICompatibleEndpoint)
+        let providers = AgentProvider.allCases.flatMap { provider in
+            [provider] + (2 ... AgentAccountID.maximum).map { AgentProvider.account(provider, $0) }
+        } + AgentProvider.endpointNumbers.map(AgentProvider.openAICompatibleEndpoint)
         for provider in providers {
             let ids = ids(for: provider)
                 .subtracting(hiddenIDs(for: provider))

@@ -136,6 +136,7 @@ final class ProviderLoginController: LoginPageController {
 
     @objc private dynamic func finished() {
         isPasting = false
+        if case .ended(.succeeded, _) = progress.step { AccountCatalogCache.shared.invalidate() }
         onFinish?()
         browser.close()
         guard case .ended(.succeeded, _) = progress.step else {

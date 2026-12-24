@@ -584,6 +584,7 @@ actor SessionModelChoice {
     struct Choice: Sendable, Equatable {
         var provider: AgentProvider?; var model: String?; var reasoningEffort: AgentReasoningEffort?
         var serviceTier: AgentServiceTier?; var modelLimits: AgentModelLimits?
+        var modelGroup: AgentModelGroup?
     }
 
     private(set) var current = Choice()
@@ -592,7 +593,7 @@ actor SessionModelChoice {
         current = Choice(provider: provider, model: model, reasoningEffort: reasoningEffort, serviceTier: serviceTier, modelLimits: modelLimits)
     }
 
-    func set(provider: AgentProvider?, model: String?, reasoningEffort: AgentReasoningEffort?, serviceTier: AgentServiceTier?, modelLimits: AgentModelLimits? = nil) {
-        current = Choice(provider: provider, model: model, reasoningEffort: reasoningEffort, serviceTier: serviceTier, modelLimits: modelLimits)
+    func set(provider: AgentProvider?, model: String?, reasoningEffort: AgentReasoningEffort?, serviceTier: AgentServiceTier?, modelLimits: AgentModelLimits? = nil, modelGroup: AgentModelGroup? = nil) {
+        current = Choice(provider: provider, model: model, reasoningEffort: reasoningEffort, serviceTier: serviceTier, modelLimits: modelLimits, modelGroup: modelGroup)
     }
 }

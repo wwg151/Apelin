@@ -4,6 +4,7 @@ import UIKit
 extension AgentProvider {
     private var displayInfo: (name: String, iconName: String, summary: String) {
         switch self {
+        case let .account(provider, _): provider.displayInfo
         case .githubCopilot: (String(localized: "GitHub Copilot"), "ProviderGitHubCopilot", String(localized: "Sign in with the GitHub account that has your Copilot subscription."))
         case .anthropicOAuth: (String(localized: "Claude Code"), "ProviderClaude", String(localized: "Sign in with your Claude Pro or Max plan."))
         case .anthropic: (String(localized: "Anthropic API"), "ProviderAnthropicAPI", String(localized: "Use an API key from the Anthropic Console."))
@@ -35,7 +36,11 @@ extension AgentProvider {
     }
 
     var displayName: String {
-        displayInfo.name
+        switch self {
+        case let .account(provider, number): "\(provider.displayName) #\(number)"
+        case let .openAICompatibleEndpoint(number): "\(displayInfo.name) .\(number)"
+        default: displayInfo.name
+        }
     }
 
     var icon: UIImage? {

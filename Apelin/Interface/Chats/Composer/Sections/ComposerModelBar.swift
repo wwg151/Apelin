@@ -98,8 +98,14 @@ final class ComposerModelBar: ComposerSectionView {
     /// The mark of the model that will answer, ported from Luros: whose model
     /// the name says it is, and the provider's own where the name says nothing
     /// — its artwork, or a plain symbol for a provider the bundle has none for.
-    func setModel(_ provider: AgentProvider?, accountName: String? = nil, model: String?) {
+    func setModel(_ provider: AgentProvider?, accountName: String? = nil, model: String?, groupName: String? = nil) {
         updateControls { [self] in
+            if let groupName {
+                modelButton.iconView.image = UIImage(systemName: "square.stack.3d.up.fill")?.withRenderingMode(.alwaysTemplate)
+                modelButton.accessibilityLabel = String(localized: "Select Model")
+                modelButton.accessibilityValue = groupName
+                return
+            }
             let mark = model.flatMap(ModelBrand.brand(for:))?.icon ?? provider?.icon
             if let mark {
                 modelButton.iconView.image = mark.withRenderingMode(.alwaysOriginal)
@@ -107,7 +113,7 @@ final class ComposerModelBar: ComposerSectionView {
                 modelButton.iconView.image = UIImage(systemName: "cpu")?.withRenderingMode(.alwaysTemplate)
             }
             modelButton.accessibilityLabel = String(localized: "Select Model")
-            modelButton.accessibilityValue = [accountName ?? provider?.displayName, model]
+            modelButton.accessibilityValue = [accountName, provider?.displayName, model]
                 .compactMap { $0 }
                 .joined(separator: ", ")
         }

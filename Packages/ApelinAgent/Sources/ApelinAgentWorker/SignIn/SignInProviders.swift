@@ -15,6 +15,7 @@ extension AgentProvider {
 
     var storeID: String {
         switch self {
+        case let .account(base, number): AgentAccountID.extra(base.storeID, number)
         case .githubCopilot: CredentialProviderID.githubCopilot
         case .anthropicOAuth: CredentialProviderID.anthropicOAuth
         case .anthropic: CredentialProviderID.anthropicAPIKey
@@ -48,6 +49,7 @@ extension AgentProvider {
 
     var signInMethod: AgentSignInMethod {
         switch self {
+        case let .account(base, _): base.signInMethod
         case .githubCopilot, .kimiCoding, .kimiCodingGlobal, .xai: .deviceCode
         case .anthropicOAuth, .openAICodex, .cursor, .devin, .kiro, .qoder, .qoderCN, .workBuddy, .workBuddyAI,
              .googleAIUltra, .zai, .zaiCodingCN, .openRouter, .trae, .traeIntl, .raccoon: .browser
@@ -108,7 +110,7 @@ typealias SignInLogin = @Sendable (AgentProvider, OAuthLogin.Callbacks, SignInOp
 
 enum KWWKSignIn {
     static let login: SignInLogin = { provider, callbacks, options in
-        try await OAuthSubscriptions.login(providerId: provider.storeID, callbacks: callbacks, kimiIdentity: options.kimiIdentity)
+        try await OAuthSubscriptions.login(providerId: provider.kind.storeID, callbacks: callbacks, kimiIdentity: options.kimiIdentity)
     }
 
     /// Posts Copilot's chat-policy endpoint; unlike kwwk's CLI helper, surfaces refusal so Settings never saves an unenabled model.

@@ -116,7 +116,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
             )
         }
         apply([FormSection(
-            "models", header: account.account ?? account.provider.displayName,
+            "models", header: AccountNames.groupTitle(for: account),
             footer: String(localized: "Choose the models to show in the chat model picker. You can change this later in Model Providers."),
             rows: rows,
         )])
@@ -167,7 +167,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
 
     @objc private dynamic func save(verify: Bool = true) {
         guard !saving else { return }
-        guard usesAPIKey && verify || account.provider == .githubCopilot, !selected.isEmpty else { finishSaving(); return }
+        guard usesAPIKey && verify || account.provider.kind == .githubCopilot, !selected.isEmpty else { finishSaving(); return }
         saving = true
         setNavigationEnabled(false)
         Task { [weak self] in

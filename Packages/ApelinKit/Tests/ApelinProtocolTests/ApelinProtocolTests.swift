@@ -5,6 +5,27 @@ import Foundation
 import XCTest
 
 final class OperationTableTests: XCTestCase {
+    func testModelGroupSnapshotsPreserveOrderAndAccounts() throws {
+        let group = AgentModelGroup(name: "Pair", members: [
+            .init(provider: .account(.openAI, 2), model: "custom"),
+            .init(provider: .openAI, model: "custom"),
+        ], strategy: .roundRobin, fallbackPolicy: .always)
+        var prompt = AgentPromptRequest(sessionID: "chat", text: "Hello")
+        XCTAssertNil(try WireRequest(prompt).decode(AgentPromptRequest.self).modelGroup)
+        prompt.modelGroup = group
+        XCTAssertEqual(try WireRequest(prompt).decode(AgentPromptRequest.self).modelGroup, group)
+        var open = AgentOpenRequest()
+        open.modelGroup = group
+        XCTAssertEqual(try WireRequest(open).decode(AgentOpenRequest.self).modelGroup, group)
+        var change = AgentConfigureRequest(sessionID: "chat", provider: .openAI, model: "custom")
+        change.modelGroup = group
+        XCTAssertEqual(try WireRequest(change).decode(AgentConfigureRequest.self).modelGroup, group)
+        for groups: [AgentModelGroup]? in [nil, [], [group]] {
+            let update = ChannelConfigureRequest(modelGroups: groups)
+            XCTAssertEqual(try WireRequest(update).decode(ChannelConfigureRequest.self).modelGroups, groups)
+        }
+    }
+
     func testChannelSelectorIsBackwardCompatible() throws {
         func request<R: OperationRequest>(for request: R) throws -> R {
             try WireRequest(request).decode(R.self)
@@ -59,7 +80,21 @@ final class OperationTableTests: XCTestCase {
         XCTAssertEqual(byKey.provider, .openRouter); XCTAssertEqual(byKey.method, .apiKey)
         XCTAssertEqual(TaskHandle(taskID: TaskID("t"), kind: .signIn).attachOperation, .agentAttach)
 
+        for primary in AgentProvider.allCases {
+            for number in 2 ... AgentAccountID.maximum {
+                let account = AgentProvider.account(primary, number)
+                XCTAssertEqual(account.primary, primary)
+                XCTAssertEqual(account.kind, primary)
+                XCTAssertEqual(account.rawValue, "\(primary.rawValue)#\(number)")
+                XCTAssertEqual(try JSONCoding.decode(AgentProvider.self, from: JSONCoding.encode(account)), account)
+                XCTAssertNotEqual(account, primary)
+            }
+        }
+        for invalid in ["openAI#1", "openAI#0", "openAI#02", "openAI#+2", "openAI#10", "openAI#2#3", "openAICompatible.2#3", "unknown#2"] {
+            XCTAssertNil(AgentProvider(rawValue: invalid), invalid)
+        }
         let second = AgentProvider.openAICompatibleEndpoint(2)
+        XCTAssertNotEqual(second, .account(.openAICompatible, 2))
         XCTAssertEqual(second.rawValue, "openAICompatible.2")
         XCTAssertEqual(AgentProvider(rawValue: "openAICompatible.2"), second)
         XCTAssertEqual(try JSONCoding.decode(AgentProvider.self, from: Data(#""openAICompatible.17""#.utf8)), .openAICompatibleEndpoint(17))

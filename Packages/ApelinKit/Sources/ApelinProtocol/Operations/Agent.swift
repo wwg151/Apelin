@@ -57,6 +57,30 @@ public enum AgentProvider: Hashable, Sendable {
     case trae, traeIntl, raccoon, kimiCoding, kimiCodingGlobal, xai, googleAIUltra, zai, zaiCodingCN, openRouter
     case openAI, google, deepSeek, openCodeGo, openCodeZen
     case openAICompatibleEndpoint(Int)
+    // Account identity travels with the provider, including queued prompts and saved defaults.
+    indirect case account(AgentProvider, Int)
+}
+
+/// The same suffix is used on wire provider names and credential store IDs.
+/// Do not accept aliases such as #02, nested IDs, or explicit #1.
+public enum AgentAccountID {
+    public static let maximum = 9
+
+    public static func extra(_ base: String, _ number: Int) -> String {
+        "\(base)#\(number)"
+    }
+
+    public static func number(of id: String) -> Int? {
+        guard let separator = id.firstIndex(of: "#"), separator != id.startIndex else { return nil }
+        let suffix = id[id.index(after: separator)...]
+        guard let number = Int(suffix), (2 ... maximum).contains(number), suffix == String(number) else { return nil }
+        return number
+    }
+
+    public static func base(of id: String) -> String {
+        guard number(of: id) != nil, let separator = id.firstIndex(of: "#") else { return id }
+        return String(id[..<separator])
+    }
 }
 
 extension AgentProvider: RawRepresentable, Codable, CaseIterable {
@@ -100,12 +124,17 @@ extension AgentProvider: RawRepresentable, Codable, CaseIterable {
         case .openCodeGo: "openCodeGo"
         case .openCodeZen: "openCodeZen"
         case let .openAICompatibleEndpoint(number): Self.endpointPrefix + String(number)
+        case let .account(provider, number): AgentAccountID.extra(provider.rawValue, number)
         }
     }
 
     public init?(rawValue: String) {
         if let fixed = Self.byName[rawValue] {
             self = fixed; return
+        }
+        if let number = AgentAccountID.number(of: rawValue),
+           let primary = Self.byName[AgentAccountID.base(of: rawValue)] {
+            self = .account(primary, number); return
         }
         guard rawValue.hasPrefix(Self.endpointPrefix),
               let number = Int(rawValue.dropFirst(Self.endpointPrefix.count)),
@@ -144,12 +173,16 @@ public extension AgentProvider {
         RetiredAgentProvider(name: "antigravity", storeID: "agy"),
     ]
 
+    /// Strip only account identity. A separately configured endpoint stays distinct.
+    var primary: AgentProvider {
+        if case let .account(provider, _) = self { return provider }
+        return self
+    }
+
+    /// For provider capabilities only, never for storage or selection.
     var kind: AgentProvider {
-        if case .openAICompatibleEndpoint = self {
-            .openAICompatible
-        } else {
-            self
-        }
+        if case .openAICompatibleEndpoint = primary { return .openAICompatible }
+        return primary
     }
 }
 
@@ -184,6 +217,7 @@ public enum AgentReasoningEffort: String, Codable, Sendable, CaseIterable {
 public enum AgentServiceTier: String, Codable, Sendable, CaseIterable { case priority, ultrafast }
 
 public struct AgentOpenRequest: OperationRequest {
+    public var modelGroup: AgentModelGroup?
     public typealias Response = AgentOpenResponse
     public static let operation = AppOperation.agentOpen
     /// Resolve credentials only when invoking an actual workflow stage.
@@ -305,6 +339,27 @@ public struct WorkflowModel: Codable, Sendable, Hashable {
     }
 }
 
+/// A snapshot travels with the turn so edits cannot change a running request.
+public struct AgentModelGroup: Codable, Hashable, Sendable, Identifiable {
+    public typealias Member = WorkflowModel
+    public enum Strategy: String, Codable, Hashable, Sendable { case fallback, roundRobin }
+    public enum FallbackPolicy: String, Codable, Hashable, Sendable { case `default`, always }
+
+    public var id: String
+    public var name: String
+    public var members: [Member]
+    public var strategy: Strategy
+    public var fallbackPolicy: FallbackPolicy
+
+    public init(
+        id: String = UUID().uuidString, name: String, members: [Member],
+        strategy: Strategy = .fallback, fallbackPolicy: FallbackPolicy = .default,
+    ) {
+        self.id = id; self.name = name; self.members = members
+        self.strategy = strategy; self.fallbackPolicy = fallbackPolicy
+    }
+}
+
 public struct WorkflowRequest: Codable, Sendable, Equatable {
     public var action: WorkflowAction
     public var revision: UUID?
@@ -316,6 +371,7 @@ public struct WorkflowRequest: Codable, Sendable, Equatable {
 }
 
 public struct AgentPromptRequest: OperationRequest {
+    public var modelGroup: AgentModelGroup?
     public var workflow: WorkflowRequest?
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentPrompt
@@ -441,6 +497,7 @@ public struct AgentApproveRequest: OperationRequest {
 
 /// The model the next message will use, applied to an already-open session.
 public struct AgentConfigureRequest: OperationRequest {
+    public var modelGroup: AgentModelGroup?
     public typealias Response = AgentConfigureResponse
     public static let operation = AppOperation.agentConfigure
     public var sessionID: String

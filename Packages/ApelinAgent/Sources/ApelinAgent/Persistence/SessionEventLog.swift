@@ -1,3 +1,4 @@
+import struct ApelinProtocol.AgentModelGroup
 import Foundation
 import KWWKAI
 
@@ -23,6 +24,7 @@ struct SessionMetadata: Sendable, Hashable, Codable {
     var created: Date
     /// What opened the conversation besides the app or an agent: `wechat` or `qq`.
     var origin: String?
+    var modelGroup: AgentModelGroup?
 }
 
 /// Persists `sessions/<id>/` (`session.json`, `events.jsonl`, `transcript.json`).
@@ -260,6 +262,19 @@ actor SessionEventLog {
 
     func readMetadata() throws -> SessionMetadata? {
         try readJSON("session.json")
+    }
+
+    func updateSelection(provider: ProviderConfiguration, group: AgentModelGroup?) throws {
+        guard var metadata = try readMetadata(), metadata.modelGroup != group || metadata.provider != provider else { return }
+        metadata.provider = provider
+        metadata.modelGroup = group
+        try writeMetadata(metadata)
+    }
+
+    func updateMode(_ mode: ApprovalMode) throws {
+        guard var metadata = try readMetadata() else { return }
+        metadata.mode = mode
+        try writeMetadata(metadata)
     }
 
     func writeTranscript(_ messages: [Message]) throws {

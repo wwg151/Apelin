@@ -2,6 +2,23 @@ import ApelinCore
 import ApelinProtocol
 import Foundation
 
+extension ChannelModel {
+    static func groupLabel(_ group: AgentModelGroup) -> String {
+        let symbol = group.strategy == .roundRobin ? "↻" : "→"
+        return "[\(symbol) \(group.members.count)] \(group.name)"
+    }
+
+    init?(group: AgentModelGroup) {
+        guard let first = group.members.first else { return nil }
+        self.init(provider: first.provider, model: first.model, label: Self.groupLabel(group), modelGroup: group)
+    }
+
+    func matches(provider: AgentProvider?, model: String?, group: AgentModelGroup?) -> Bool {
+        if let group { return modelGroup?.id == group.id }
+        return modelGroup == nil && self.provider == provider && self.model == model
+    }
+}
+
 /// What the channel lists when a phone asks: the projects this device has,
 /// and the conversations in them (2026-11-15).
 ///
@@ -112,21 +129,31 @@ enum ChannelDirectory {
     /// The provider and model a saved conversation was created with, read
     /// from its `session.json` (`ProviderConfiguration`): whichever case it
     /// was written as, including the older dictionary-shaped form.
-    static func model(inSession id: String, home: String) -> (provider: AgentProvider, model: String)? {
+    static func model(inSession id: String, home: String) -> ChannelModel? {
+        guard UUID(uuidString: id) != nil else { return nil }
         let file = DataFolder(home: home).sessions
             .appendingPathComponent(id, isDirectory: true)
             .appendingPathComponent("session.json")
-        guard let data = try? Data(contentsOf: file),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return model(from: data)
+    }
+
+    static func model(from data: Data) -> ChannelModel? {
+        struct Selection: Decodable { var modelGroup: AgentModelGroup? }
+        // A group may currently be using a later member. Always reopen from its first member.
+        if let group = try? JSONCoding.decode(Selection.self, from: data).modelGroup {
+            return ChannelModel(group: group)
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let providerObject = object["provider"] as? [String: Any],
-              let entry = providerObject.first
+              let entry = providerObject.first(where: { $0.key != "model" && $0.key != "modelID" })
         else { return nil }
         let body = entry.value as? [String: Any] ?? [:]
         let model = (body["model"] as? String) ?? (body["modelID"] as? String)
-            ?? (providerObject["model"] as? String)
+            ?? (providerObject["model"] as? String) ?? (providerObject["modelID"] as? String)
         guard let model, !model.isEmpty else { return nil }
         if let provider = provider(forCase: entry.key, body: body) {
-            return (provider, model)
+            return ChannelModel(provider: provider, model: model, label: "\(provider.rawValue)·\(model)")
         }
         return nil
     }
@@ -150,6 +177,11 @@ enum ChannelDirectory {
 
     /// kwwk's store ids, as the app's providers are named on the wire.
     static func provider(forStore store: String) -> AgentProvider? {
+        if let number = AgentAccountID.number(of: store) {
+            guard let primary = provider(forStore: AgentAccountID.base(of: store)),
+                  AgentProvider.allCases.contains(primary) else { return nil }
+            return .account(primary, number)
+        }
         if let endpoint = endpointProvider(store) {
             return endpoint
         }

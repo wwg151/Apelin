@@ -22,6 +22,43 @@ func qqBotChecks() throws {
     check(WeChatChannel.channelModels(from: [signedIn], enabledModels: [:]).isEmpty,
           "an explicitly empty channel selection must not fall back to the catalog")
 
+    let second = AgentProvider.account(.openAI, 2)
+    let another = AgentAccount(provider: second, method: .apiKey, signedIn: true, models: ["model-2"])
+    let shared = WeChatChannel.channelModels(from: [another, signedIn], enabledModels: [
+        "openAI": ["model-2"], "openAI#2": ["model-2", "custom"],
+    ])
+    check(Set(shared.filter { $0.model == "model-2" }.map(\.provider)) == [.openAI, second],
+          "the same model on two accounts must remain independently selectable")
+    check(shared.first { $0.model == "custom" }?.provider == second && Set(shared.map(\.label)).count == 3,
+          "channel labels and custom model IDs retain account scope")
+    let group = AgentModelGroup(id: "group-a", name: "Team", members: [
+        .init(provider: second, model: "model-2"), .init(provider: .openAI, model: "model-2"),
+    ], strategy: .roundRobin, fallbackPolicy: .always)
+    var alternate = group
+    alternate.id = "group-b"
+    alternate.strategy = .fallback
+    let grouped = WeChatChannel.channelModels(from: [another, signedIn], modelGroups: [group, alternate, group])
+    let entries = grouped.filter { $0.modelGroup != nil }
+    check(entries.map(\.modelGroup) == [group, alternate] && entries.first?.provider == second && entries.first?.label.contains(group.name) == true,
+          "channel group choices preserve account order and distinguish groups with the same first member")
+    check(grouped.filter { $0.matches(provider: second, model: "model-2", group: group) }.count == 1 &&
+          grouped.filter { $0.matches(provider: second, model: "model-2", group: nil) }.count == 1,
+          "a single model and its group are separate choices")
+    let partial = WeChatChannel.channelModels(from: [signedIn], modelGroups: [group]).compactMap(\.modelGroup)
+    check(partial.count == 1 && partial.first?.members == [group.members[1]],
+          "an unavailable first account is skipped without substituting by model ID")
+    check(WeChatChannel.channelModels(from: [copilot], modelGroups: [group]).isEmpty,
+          "a group without any usable account is omitted")
+    let metadata = try JSONCoding.encode(["modelGroup": group])
+    check(ChannelDirectory.model(from: metadata) == entries.first, "session metadata restores the full group")
+
+    check(ChannelDirectory.provider(forStore: "openai-api-key#2") == second &&
+          ChannelDirectory.provider(forStore: "anthropic#9") == .account(.anthropicOAuth, 9) &&
+          ChannelDirectory.provider(forStore: "openai-compatible.2") == .openAICompatibleEndpoint(2) &&
+          ChannelDirectory.provider(forStore: "openai-compatible#2") == .account(.openAICompatible, 2) &&
+          ChannelDirectory.provider(forStore: "openai-api-key#02") == nil,
+          "history distinguishes account suffixes, endpoints and malformed identifiers")
+
     func frame(_ json: String) throws -> QQBotTransport.Frame {
         try JSONDecoder().decode(QQBotTransport.Frame.self, from: Data(json.utf8))
     }
@@ -90,9 +127,9 @@ func qqBotChecks() throws {
     let roundTrip = try JSONDecoder().decode(ChannelConfigureRequest.self, from: JSONEncoder().encode(request))
     check(roundTrip.kind == .qqClawBot && roundTrip.qqAllowsUnpairedDMs == false,
           "an explicit off request survives encoding and is scoped to QQ")
-    let group = try frame(#"{"op":0,"t":"GROUP_AT_MESSAGE_CREATE","d":{"id":"m2","author":{"user_openid":"owner"},"content":"group"}}"#)
-    check(group.privateMessage(from: "owner") == nil, "a QQ group cannot start a turn")
-    check(group.privateMessage() == nil, "a QQ group cannot provide a pairing sender")
+    let groupMessage = try frame(#"{"op":0,"t":"GROUP_AT_MESSAGE_CREATE","d":{"id":"m2","author":{"user_openid":"owner"},"content":"group"}}"#)
+    check(groupMessage.privateMessage(from: "owner") == nil, "a QQ group cannot start a turn")
+    check(groupMessage.privateMessage() == nil, "a QQ group cannot provide a pairing sender")
     check(direct.privateMessage()?.owner == "owner", "a pairing message carries the private sender's OpenID")
     let malformed = try frame(#"{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"id":"m4","author":{"user_openid":"../other"},"content":"pair"}}"#)
     check(malformed.privateMessage() == nil, "a malformed private sender cannot pair")

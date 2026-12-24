@@ -44,6 +44,7 @@ enum ChannelHandler: DomainHandler {
                     projectName: project,
                     approvalMode: change.approvalMode,
                     enabledModels: change.enabledModels,
+                    modelGroups: change.modelGroups,
                     language: change.language,
                     clearsProject: change.clearsProject == true
                 )

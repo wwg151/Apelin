@@ -184,42 +184,45 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
         ), animated: true)
     }
 
-    /// A fixed provider holds one sign-in in Apelin's credential store; an
-    /// OpenAI-compatible family is told apart by endpoint, and the account
-    /// list already carries the next free endpoint row to sign in with.
     private func addAccount(_ account: AgentAccount) {
-        guard account.provider.kind == .openAICompatible,
-              let free = accounts.first(where: { !$0.signedIn && $0.provider.kind == .openAICompatible })
-        else {
-            explainSingleAccount()
+        let kind = account.provider.kind
+        // Prefer a numbered account over a legacy compatible endpoint.
+        let free = accounts.filter { !$0.signedIn && $0.provider.kind == kind }
+        guard let next = free.first(where: { $0.provider.primary == kind }) ?? free.first else {
+            presentNotice(title: "Add Account", message: "No account slots are available for this provider. Sign out of an account first.")
             return
         }
-        signIn(free)
-    }
-
-    /// Apelin keeps one sign-in per provider in the agent's credential store,
-    /// so a second account is not something this build can hold yet.
-    private func explainSingleAccount() {
-        presentNotice(
-            title: "Add Account",
-            message: "Apelin signs in one account per provider. Sign out first to use another account.",
-        )
+        signIn(next)
     }
 
     private func signIn(_ account: AgentAccount) {
-        let page = ProviderLoginController(account: account)
-        page.onFinish = { [weak self] in
-            AccountCatalogCache.shared.invalidate()
-            self?.reloadAccounts()
+        guard account.signedIn else {
+            // A cached free slot may have been filled in another window.
+            Task { [weak self] in
+                do {
+                    let list = try await AccountCatalogCache.shared.accounts(forceRefresh: true)
+                    guard let self, view.window != nil, presentedViewController == nil || presentedViewController is UISearchController else { return }
+                    accounts = list
+                    regroup()
+                    guard let free = list.first(where: { !$0.signedIn && $0.provider == account.provider }) else { return }
+                    presentLogin(free)
+                } catch { self?.presentNotice(title: "Provider Unavailable", message: error.readableMessage) }
+            }
+            return
         }
+        presentLogin(account)
+    }
+
+    private func presentLogin(_ account: AgentAccount) {
+        let page = ProviderLoginController(account: account)
+        page.onFinish = { [weak self] in self?.reloadAccounts() }
         page.isModalInPresentation = true
         presentPageAsFormSheet(page)
     }
 
     private func confirmSignOut(_ account: AgentAccount) {
         let provider = account.provider
-        let name = AccountNames.customName(for: provider)
-            ?? (provider.kind == .openAICompatible ? account.account ?? provider.displayName : provider.displayName)
+        let name = AccountNames.groupTitle(for: account)
         presentConfirmation(
             title: "Sign Out of \(name)?", message: "Agent sessions that use it stop working until you sign in again.",
             confirmTitle: "Sign Out", destructive: true,
@@ -227,9 +230,10 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
             Task { [weak self] in
                 do {
                     try await ApelinService.app.agentSignOut(provider: provider)
+                    AccountCatalogCache.shared.invalidate()
+                    if ComposerModelSelection.current?.provider == provider { ComposerModelSelection.current = nil }
                     EnabledModels.remove(for: provider)
                     AccountNames.remove(for: provider)
-                    AccountCatalogCache.shared.invalidate()
                     self?.reloadAccounts()
                 } catch { self?.presentNotice(title: "Unable to Sign Out", message: error.readableMessage) }
             }

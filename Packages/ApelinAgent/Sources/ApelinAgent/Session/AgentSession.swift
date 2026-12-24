@@ -23,6 +23,9 @@ actor AgentSession {
     /// The run mode the composer's pill set for the messages coming in.
     private var runMode: AgentRunMode = .build
     private let agent: Agent
+    private let groupRouter: ModelGroupRouter
+    private var modelGroup: AgentModelGroup?
+    private var groupCredentials: any CredentialSource
     private let gate: ApprovalGate
     private let runner: ToolRunner
     private let workspace: ScopedRoot
@@ -97,14 +100,19 @@ actor AgentSession {
 
         let log = try SessionEventLog(sessionsRoot: configuration.dataRoot.sessions, sessionID: configuration.id)
         let journal = SessionJournal.open(dataRoot: configuration.dataRoot, sessionID: configuration.id, installRoot: configuration.installRoot)
+        let preview = try configuration.modelGroup?.preview()
         let previous = try await log.readMetadata()
         if previous == nil {
-            try await log.writeMetadata(SessionMetadata(id: configuration.id, project: configuration.project, provider: configuration.provider, mode: configuration.approval.mode, created: Date(), origin: configuration.origin))
+            try await log.writeMetadata(SessionMetadata(id: configuration.id, project: configuration.project, provider: configuration.provider, mode: configuration.approval.mode, created: Date(), origin: configuration.origin, modelGroup: configuration.modelGroup))
         } else if previous?.project != configuration.project {
             throw SessionStoreError.corrupt("session \(configuration.id) belongs to another project")
-        } else if var previous, previous.origin == nil, let origin = configuration.origin {
-            previous.origin = origin
-            try await log.writeMetadata(previous)
+        } else if var saved = previous {
+            if saved.origin == nil { saved.origin = configuration.origin }
+            if configuration.provider.modelID != "workflow-local", saved.modelGroup != nil || configuration.modelGroup != nil {
+                saved.provider = configuration.provider
+                saved.modelGroup = configuration.modelGroup
+            }
+            if saved != previous { try await log.writeMetadata(saved) }
         }
         let transcript = try await LegacyToolNames.migrate(log.readTranscript())
         for id in log.opened.openApprovals {
@@ -112,8 +120,16 @@ actor AgentSession {
         }
 
         let resolved: ResolvedProvider
-        do { resolved = try await ProviderResolver.resolve(configuration.provider, credentials: credentials, network: configuration.network) }
-        catch { journal.sessionOpenFailed(error); throw error }
+        if let preview {
+            resolved = ResolvedProvider(model: preview)
+        } else {
+            do { resolved = try await ProviderResolver.resolve(configuration.provider, credentials: credentials, network: configuration.network) }
+            catch { journal.sessionOpenFailed(error); throw error }
+        }
+        let router = ModelGroupRouter()
+        groupRouter = router
+        modelGroup = configuration.modelGroup
+        groupCredentials = credentials
         let model = configuration.modelLimits?.sanitized?.applied(to: resolved.model) ?? resolved.model
         journal.sessionOpened(configuration, model: model, reopened: previous != nil, historyMessages: transcript.count)
         journal.closeUnfinishedCalls()
@@ -150,10 +166,10 @@ actor AgentSession {
                 tools: runner.agentTools(extensions: toolExtensions.extensions),
                 messages: transcript,
             ),
-            streamFn: NetworkRecovery.stream(path: configuration.network, onFailure: { journal.requestFailed($0, model: $1) }) { wait in
+            streamFn: router.stream(ordinary: NetworkRecovery.stream(path: configuration.network, onFailure: { journal.requestFailed($0, model: $1) }) { wait in
                 journal.waitingForNetwork()
                 _ = try? await log.append(wait == .route ? .waitingForNetwork : .reconnecting)
-            },
+            }),
             toolExecution: .sequential,
             sessionId: configuration.id,
             cwd: root.path,
@@ -193,20 +209,35 @@ actor AgentSession {
     }
 
     @discardableResult
-    func configure(provider: ProviderConfiguration, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource) async throws -> Bool {
-        guard runTask == nil, !workflowBusy else { return false }
-        let stored = try await ProviderResolver.storedCredentials(provider, in: credentials)
+    func configure(provider: ProviderConfiguration, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource, modelGroup group: AgentModelGroup? = nil) async throws -> Bool {
+        guard runTask == nil, !workflowBusy, compaction == nil else { return false }
         let model: Model
-        if provider == resolvedFrom.provider, stored == resolvedFrom.credentials {
-            model = resolvedModel
+        var replacement: ResolvedProvider?
+        if let group {
+            model = try group.preview()
+            replacement = ResolvedProvider(model: model)
         } else {
-            let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
-            guard runTask == nil, !workflowBusy else { return false }
-            agent.authResolver = resolved.authResolver
-            resolvedFrom = (provider, resolved.credentials)
-            model = resolved.model
+            let stored = try await ProviderResolver.storedCredentials(provider, in: credentials)
+            if modelGroup == nil, provider == resolvedFrom.provider, stored == resolvedFrom.credentials {
+                model = resolvedModel
+            } else {
+                let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
+                replacement = resolved
+                model = resolved.model
+            }
         }
-        guard runTask == nil, !workflowBusy else { return false }
+        guard runTask == nil, !workflowBusy, compaction == nil else { return false }
+        if modelGroup != group || resolvedFrom.provider != provider {
+            try await log.updateSelection(provider: provider, group: group)
+            guard runTask == nil, !workflowBusy, compaction == nil else { return false }
+        }
+        if let replacement {
+            agent.authResolver = replacement.authResolver
+            resolvedFrom = (provider, replacement.credentials)
+        }
+        modelGroup = group
+        groupCredentials = credentials
+        groupRouter.install(nil)
         agent.state.thinkingLevel = thinking
         agent.state.serviceTier = serviceTier
         useModel(model, limits: modelLimits)
@@ -273,9 +304,7 @@ actor AgentSession {
     func setApprovalMode(_ mode: ApprovalMode) async {
         guard await runner.setMode(mode) else { return }
         journal.modeChanged(to: mode)
-        if var metadata = try? await log.readMetadata() {
-            metadata.mode = mode; try? await log.writeMetadata(metadata)
-        }
+        try? await log.updateMode(mode)
     }
 
     /// A plan run reads and answers; build and automatic runs behave as the
@@ -407,11 +436,39 @@ actor AgentSession {
     }
 
     /// Runs a bounded no-tools completion to name the chat (and suggest a project name when still auto-named).
+    private var deferredGroupTitle: String?
+
+    private func beginGroupTurn() {
+        guard let group = modelGroup else { return }
+        let path = configuration.network
+        let credentials = groupCredentials
+        agent.authResolver = nil // AgentLoop must not prime or retry a different account.
+        groupRouter.install(GroupTurn(
+            group: group, schedule: ModelGroupSchedule(root: configuration.dataRoot.url), network: path,
+            resolve: { member in
+                let provider = try AgentWorker.provider(AgentOpenRequest(provider: member.provider, model: member.model))
+                return try await ProviderResolver.resolve(provider, credentials: credentials, network: path)
+            }, notify: { [log, journal] wait in
+                if wait == .route { journal.waitingForNetwork() }
+                _ = try? await log.append(wait == .route ? .waitingForNetwork : .reconnecting)
+            }, selected: { [journal] member, model in journal.groupMember(provider: member.provider.rawValue, model: model) },
+        ))
+    }
+
     func generateTitle(for text: String) {
+        if modelGroup != nil {
+            if runTask != nil { deferredGroupTitle = text }
+            else if let resolved = groupRouter.current?.used { generateTitle(for: text, using: resolved) }
+        } else {
+            generateTitle(for: text, using: ResolvedProvider(model: agent.state.model, authResolver: agent.authResolver))
+        }
+    }
+
+    private func generateTitle(for text: String, using provider: ResolvedProvider) {
         guard (!hasTitle && titleMisses < Self.maximumTitleMisses) || projectStillNeedsName,
               titleTask == nil, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
-        let (model, authResolver, journal) = (agent.state.model, agent.authResolver, journal)
+        let (model, authResolver, journal) = (provider.model, provider.authResolver, journal)
         titleTask = Task { [weak self] in
             let cancellation = CancellationHandle()
             let timeout = Task { do { try await Task.sleep(for: .seconds(20)) } catch { return }; cancellation.cancel() }
@@ -558,6 +615,7 @@ actor AgentSession {
         aborted = false
         applyCompactionSettings()
         await recordContextUsageIfChanged()
+        beginGroupTurn()
         let (agent, opening) = (self.agent, withProjectContext(prompt, repository: repository))
         runTask = Task { [weak self] in
             do { try await agent.prompt(opening, images: images) } catch { await self?.recordRunError(error) }
@@ -811,6 +869,7 @@ actor AgentSession {
             throw ApelinError(.conflict, "Wait for the current reply to finish, then compact the chat.")
         }
         aborted = false
+        if modelGroup != nil, groupRouter.current == nil { beginGroupTurn() }
         let (agent, sessionID) = (self.agent, id)
         journal.compactionStarted(.requested, model: agent.state.model, messages: agent.state.messages.count, usage: contextUsage)
         compaction = Task { [weak self] in
@@ -1044,6 +1103,13 @@ actor AgentSession {
             }
         case let .messageEnd(message):
             guard case let .assistant(assistant) = message else { break }
+            if let actual = groupRouter.current?.used {
+                useModel(actual.model, limits: nil)
+                if let text = deferredGroupTitle, !aborted, assistant.stopReason != .error, assistant.stopReason != .aborted {
+                    deferredGroupTitle = nil
+                    generateTitle(for: text, using: actual)
+                }
+            }
             output.endMessage(reported: assistant.usage.output)
             await recordOutput(messageEnded: true)
             await record(.messageFinished(text: Self.text(of: assistant.content)))
@@ -1160,6 +1226,7 @@ actor AgentSession {
     }
 
     private func carryOver(_ ids: [UUID]) -> Task<Void, Never> {
+        beginGroupTurn()
         if snapshotStale {
             takeSnapshot()
         }

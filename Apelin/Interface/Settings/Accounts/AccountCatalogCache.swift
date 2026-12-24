@@ -13,6 +13,7 @@ final class AccountCatalogCache {
     private var refreshedAt: Date?
     private var inFlight: Task<[AgentAccount], Error>?
     private var generation: UInt64 = 0
+    private var accountRevision: UInt64 = 0
     private var levelsAsked: Set<AgentProvider> = []
 
     private init() {
@@ -43,6 +44,10 @@ final class AccountCatalogCache {
 
     func invalidate() {
         generation &+= 1
+        accountRevision &+= 1
+        memoryAccounts = nil
+        UserDefaults.standard.removeObject(forKey: Self.storageKey)
+        levelsAsked.removeAll()
         refreshedAt = nil
         inFlight = nil
     }
@@ -60,8 +65,9 @@ final class AccountCatalogCache {
     private func readLiveLevels(of accounts: [AgentAccount]) {
         for provider in accounts.filter(\.signedIn).map(\.provider) where LiveModelLevels.needsReading(for: provider) {
             guard levelsAsked.insert(provider).inserted else { continue }
-            Task {
-                guard let efforts = try? await ApelinService.app.agentModelList(provider: provider).reasoningEfforts else { return }
+            Task { [revision = accountRevision] in
+                guard let efforts = try? await ApelinService.app.agentModelList(provider: provider).reasoningEfforts,
+                      revision == accountRevision else { return }
                 LiveModelLevels.save(efforts, for: provider)
             }
         }
@@ -71,8 +77,11 @@ final class AccountCatalogCache {
         if !forceRefresh, isFresh, let memoryAccounts {
             return memoryAccounts
         }
+        let revision = accountRevision
         if !forceRefresh, let inFlight {
-            return try await inFlight.value
+            let result = try await inFlight.value
+            guard revision == accountRevision else { throw CancellationError() }
+            return result
         }
         if forceRefresh {
             generation &+= 1
@@ -85,6 +94,7 @@ final class AccountCatalogCache {
         inFlight = task
         do {
             let listed = try await task.value
+            guard revision == accountRevision else { throw CancellationError() }
             if inFlight == task {
                 inFlight = nil
             }
