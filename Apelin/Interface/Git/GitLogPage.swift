@@ -891,10 +891,8 @@ private final class GitCommitDetailController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .clear
-        // The sheet's own glass, as every other Git sheet here has: thick
-        // material before iOS 26, Liquid Glass after it. A clear view alone
-        // leaves the commit list showing through the page.
+        // Keep the commit list out of the glass backdrop in both appearances.
+        view.backgroundColor = .systemBackground
         let glass = GitGlassBackground()
         view.addSubview(glass)
         glass.snp.makeConstraints { make in make.edges.equalToSuperview() }
