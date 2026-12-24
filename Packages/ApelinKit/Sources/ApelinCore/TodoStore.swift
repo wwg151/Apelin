@@ -185,6 +185,17 @@ public struct TodoStore: Sendable {
         return TodoList(items: contents.lists[sessionID]?.items.items ?? [])
     }
 
+    /// Read one consistent snapshot. Missing keys in the result are corrupt lists, not empty ones.
+    public func snapshot(for sessions: Set<String>) throws -> [String: TodoList] {
+        guard !sessions.isEmpty else { return [:] }
+        let contents = try read()
+        var result: [String: TodoList] = [:]
+        for id in sessions where contents.unreadableLists[id] == nil {
+            result[id] = TodoList(items: contents.lists[id]?.items.items ?? [])
+        }
+        return result
+    }
+
     /// Replaces `sessionID`'s list.
     public func write(_ list: TodoList, for sessionID: String) throws {
         guard list.items.count <= Self.maximumItems else { throw TodoStoreError.tooManyItems }

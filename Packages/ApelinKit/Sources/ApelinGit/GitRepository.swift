@@ -216,13 +216,34 @@ public final class GitRepository: @unchecked Sendable {
         }
     }
 
+    /// Commits the index on HEAD's branch. Refuses an empty message and an
+    /// index that matches HEAD. With `amend`, HEAD's commit is rewritten in
+    /// place — its parents kept, the message and the index as they are now —
+    /// and an index that matches it is no refusal: only the message changed.
     @discardableResult
-    public func commit(message: String, author: GitSignature) throws -> String {
+    public func commit(message: String, author: GitSignature, amend: Bool = false) throws -> String {
         let message = try Self.validatedMessage(message, author: author)
         return try withIndex { index in
             var treeID = git_oid()
             try GitError.check(git_index_write_tree(&treeID, index), "write the tree")
             return try withHeadCommit { parent in
+                if amend {
+                    guard let parent else { throw GitError(.invalid, "there is no commit to amend: HEAD has no commit") }
+                    var rewritten: [OpaquePointer] = []
+                    for position in 0 ..< git_commit_parentcount(parent) {
+                        var grandparent: OpaquePointer?
+                        try GitError.check(git_commit_parent(&grandparent, parent, position), "read HEAD's parent")
+                        if let grandparent { rewritten.append(grandparent) }
+                    }
+                    defer { rewritten.forEach { git_commit_free($0) } }
+                    return try withTree(treeID) { tree in
+                        let id = try createCommit(
+                            ref: "HEAD", tree: tree, parents: rewritten, message: message + "\n",
+                            author: author, "amend the commit",
+                        )
+                        return Self.hex(of: id)
+                    }
+                }
                 if let parent, git_oid_equal(git_commit_tree_id(parent), &treeID) != 0 {
                     throw GitError(.invalid, "nothing to commit: the index matches HEAD")
                 }
@@ -473,6 +494,22 @@ public final class GitRepository: @unchecked Sendable {
                 oids.append(next)
             }
             return oids
+        }
+    }
+
+    public func recentCommits(from head: String) throws -> [GitLogEntry] {
+        var start = try oid(from: head, "read HEAD")
+        return try Self.withHandle({ git_revwalk_new($0, pointer) }, free: git_revwalk_free, "read history") { walk in
+            try GitError.check(git_revwalk_push(walk, &start), "start history")
+            var result: [GitLogEntry] = []
+            var next = git_oid()
+            while result.count < 50 {
+                let code = git_revwalk_next(&next, walk)
+                if code == GIT_ITEROVER.rawValue { break }
+                try GitError.check(code, "read history")
+                result.append(try summary(of: next))
+            }
+            return result
         }
     }
 

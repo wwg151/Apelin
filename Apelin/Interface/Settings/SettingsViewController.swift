@@ -46,12 +46,8 @@ final class SettingsViewController: FormTableController {
                 link("sdks", String(localized: "SDKs")) { SDKListController() },
                 link("templates", String(localized: "Templates")) { TemplatesController() },
             ]),
-            FormSection(
-                "git",
-                footer: String(localized: "The author of your commits, your GitHub account, and the package repository your releases are published to."),
-                rows: [link("git", String(localized: "Git")) { GitSettingsController() }],
-            ),
             FormSection("channels", header: String(localized: "Other"), rows: [
+                link("git", String(localized: "Git")) { GitSettingsController() },
                 link("storage", String(localized: "Storage")) { StorageController() },
                 link("clawBot", String(localized: "ClawBot")) { ChannelController() },
             ]),

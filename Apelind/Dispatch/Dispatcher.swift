@@ -78,6 +78,11 @@ enum Dispatcher {
              .distributionRepositoryList, .distributionRepositoryUnlink, .distributionIconStatus,
              .distributionIconPublish, .distributionPackages, .feedbackRead, .feedbackStarState, .feedbackStar,
              .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove,
+             .gitBranches, .gitBranchCreate, .gitBranchCheckout, .gitBranchDelete, .gitBranchRename,
+             .gitMerge, .gitMergeKeepOurs, .gitMergeAbort, .gitTagCreate, .gitTagDelete,
+             .gitLog, .gitCommitDetail, .gitCommitFileDiff, .gitFileVersions,
+             .gitRestore, .gitDeletePaths, .gitIgnoreAppend, .gitReset,
+             .gitStashList, .gitStashSave, .gitStashApply, .gitStashDrop, .gitStashClear,
              .gitBranchList, .gitBranchSwitch,
              .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitWorkflowList, .gitWorkflowRunList:
             return await host.forward(request, to: .environment)
@@ -187,6 +192,7 @@ enum Dispatcher {
         // Agent
         case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach,
              .agentList, .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList,
+             .agentRewritePrompt,
              .agentAPIConfiguration, .agentModelList, .agentModelActivate, .agentSignIn, .agentSignInRespond,
              .agentSignInCancel, .agentSignOut:
             return await AgentHandler.handle(request, host: host)

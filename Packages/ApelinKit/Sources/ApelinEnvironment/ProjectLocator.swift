@@ -29,6 +29,38 @@ public struct ProjectLocator: Sendable {
         return names.sorted().compactMap { ProjectName.validate($0) == nil ? project(named: $0, under: projects) : nil }
     }
 
+    /// Chat Git controls identify a folder, never a similarly named manifest ID.
+    func gitProject(_ id: String) throws -> Project {
+        guard id.hasPrefix(GitWorkspaceScope.prefix) else { return try locate(id) }
+        let path = String(id.dropFirst(GitWorkspaceScope.prefix.count))
+        let parts = path.components(separatedBy: "/")
+        guard CanonicalPath.isPlainRelative(path),
+              !parts.contains(where: { $0.isEmpty || $0 == "." || $0.lowercased() == ".git" }),
+              let name = parts.first, ProjectName.validate(name) == nil,
+              let base = canonicalProjects(), var result = project(named: name, under: base),
+              result.root.lastPathComponent == name
+        else { throw ApelinError(.notFound, "Invalid Git workspace") }
+        for part in parts.dropFirst() {
+            let child = result.root.appendingPathComponent(part, isDirectory: true)
+            guard let resolved = CanonicalPath.resolve(child.path), resolved == child.path,
+                  CanonicalPath.isCanonical(resolved, inside: result.root.path),
+                  (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+            else { throw ApelinError(.notFound, "Invalid repository directory") }
+            result.root = child
+            result.projectID = nil
+            result.kind = nil
+        }
+        // A .git redirect could otherwise bind a nested checkout to another project.
+        let metadata = result.root.appendingPathComponent(".git")
+        if let values = try? metadata.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]) {
+            guard values.isDirectory == true, values.isSymbolicLink != true,
+                  CanonicalPath.resolve(metadata.path) == metadata.path else {
+                throw ApelinError(.badRequest, "Git metadata must be local to this repository")
+            }
+        }
+        return result
+    }
+
     /// Finds a project by `projectID`, falling back to its folder name.
     public func locate(_ projectID: String) throws -> Project {
         guard !CanonicalPath.containsNUL(projectID), !projectID.isEmpty else { throw ApelinError(.badRequest, "no project ID") }

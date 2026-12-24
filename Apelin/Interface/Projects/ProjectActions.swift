@@ -16,7 +16,7 @@ enum ProjectActions {
     static func menu(
         projectName: String, from presenter: UIViewController, anchor: UIBarButtonItem,
         distributionBlocker: String? = nil, chatActions: [UIKit.UIAction] = [],
-        instructions: UIKit.UIAction? = nil, onPrepareDistribution: ((String) -> Void)? = nil,
+        leadingFolderActions: [UIKit.UIAction] = [], instructions: UIKit.UIAction? = nil, onPrepareDistribution: ((String) -> Void)? = nil,
     ) -> UIMenu {
         let folders = folderActions(from: presenter, failureTitle: "Unable to Open Project") {
             let path = try directory(named: projectName)
@@ -40,7 +40,7 @@ enum ProjectActions {
         }
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: chatActions),
-            UIMenu(options: .displayInline, children: folders),
+            UIMenu(options: .displayInline, children: leadingFolderActions + folders),
             UIMenu(title: String(localized: "Project"), options: .displayInline, children: [renameAction] + (instructions.map { [$0] } ?? []) + [export, distribute]),
         ])
     }

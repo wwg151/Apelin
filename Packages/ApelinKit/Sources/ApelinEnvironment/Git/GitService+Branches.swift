@@ -25,7 +25,8 @@ public extension GitService {
         let head = try Self.mapping {
             guard request.create != true else { return try repository.startBranch(request.branch) }
             return try repository.switchBranch(to: request.branch, remote: request.remote) { plan in
-                try [RepositoryManifest.fileName: settledManifest(plan, project: project, repository: repository)]
+                if request.projectID.hasPrefix(GitWorkspaceScope.id(project.name) + "/") { return [:] }
+                return try [RepositoryManifest.fileName: settledManifest(plan, project: project, repository: repository)]
             }
         }
         return GitBranchSwitchResponse(branch: head.branch ?? request.branch, head: head.commit)

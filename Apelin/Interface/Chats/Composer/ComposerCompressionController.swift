@@ -1,92 +1,88 @@
 import UIKit
 
-final class ComposerCompressionController: FormTableController {
-    private let usage: ChatContextUsage?
-    private let canCompact: Bool
-    private let compacting: Bool
-    private let meter = ContextMeter(style: .default, reuseIdentifier: nil)
-    var onChanged: (() -> Void)?
+final class ComposerContextPanel: UIView {
+    private let stack = UIStackView()
+    private let usage = UILabel()
+    private let meter = UIProgressView(progressViewStyle: .default)
+    private let compact = UIButton(type: .system)
+    private let automatic = UISwitch()
+    private let threshold = UISlider()
+    private let percent = UILabel()
     var onCompact: (() -> Void)?
+    var onChanged: (() -> Void)?
 
-    init(usage: ChatContextUsage?, canCompact: Bool, compacting: Bool) {
-        self.usage = usage
-        self.canCompact = canCompact
-        self.compacting = compacting
-        super.init()
-        title = String(localized: "Automatic Compaction")
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError("Use init(usage:canCompact:compacting:)") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        tableView.register(CompressionSliderCell.self, forCellReuseIdentifier: "slider")
-        updateRows()
-    }
-
-    private func updateRows() {
-        let enabled = Preferences.automaticCompression
-        let current = Preferences.compressionThreshold
-        let title = String(localized: "Compression Trigger Threshold")
-        var rows: [FormRow] = []
-        if let usage, usage.window > 0 {
-            rows.append(.value("usage", title: String(localized: "Context Window"),
-                               detail: "\(usage.tokens.formatted()) / \(usage.window.formatted()) (\(Preferences.percentText(usage.fraction)))", style: .subtitle))
-            meter.fraction = CGFloat(usage.fraction)
-            meter.threshold = enabled ? CGFloat(current) : nil
-            meter.setNeedsDisplay()
-            rows.append(.view("meter", cell: meter))
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 16
+        layer.cornerCurve = .continuous
+        stack.axis = .vertical
+        stack.spacing = 6
+        addSubview(stack)
+        let label = UILabel()
+        label.text = String(localized: "Automatic Compaction")
+        for item in [usage, label, percent] {
+            item.font = .preferredFont(forTextStyle: .footnote)
+            item.adjustsFontForContentSizeCategory = true
+            item.numberOfLines = 0
         }
-        rows.append(.action("compress.now", title: compacting ? String(localized: "Compressing context") : String(localized: "Compact Now"), enabled: canCompact && !compacting) { [weak self] in
+        automatic.accessibilityLabel = label.text
+        label.isAccessibilityElement = false
+        threshold.accessibilityLabel = String(localized: "Compression Trigger Threshold")
+        percent.isAccessibilityElement = false
+        compact.setContentCompressionResistancePriority(.required, for: .horizontal)
+        percent.setContentHuggingPriority(.required, for: .horizontal)
+        stack.addArrangedSubview(meter)
+        for pair in [[usage, compact], [label, automatic], [threshold, percent]] as [[UIView]] {
+            let row = UIStackView(arrangedSubviews: pair)
+            row.spacing = 8
+            row.alignment = .center
+            stack.addArrangedSubview(row)
+        }
+        compact.addAction(UIAction { [weak self] _ in self?.onCompact?() }, for: .touchUpInside)
+        automatic.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            dismiss(animated: true) { self.onCompact?() }
-        })
-        apply([
-            FormSection("now", header: String(localized: "This Conversation"), rows: rows),
-            FormSection("automatic", footer: String(localized: "Context compaction starts when usage reaches this percentage, adjustable from 0 to 100%."), rows: [
-                .toggle("automatic.enabled", title: String(localized: "Automatic Compaction"), isOn: enabled) { [weak self] isOn in
-                    Preferences.automaticCompression = isOn
-                    self?.updateRows()
-                    self?.onChanged?()
-                },
-                .value("threshold", title: title, detail: Preferences.percentText(current)),
-                .custom("threshold.slider", reuseID: "slider", tag: enabled) { [weak self] cell in
-                    (cell as? CompressionSliderCell)?.configure(title: title, range: Preferences.compressionThresholdRange, fraction: current, enabled: enabled) { [weak self] value in
-                        Preferences.compressionThreshold = value
-                        self?.updateRows()
-                        self?.onChanged?()
-                    }
-                },
-            ]),
-        ], animatingDifferences: false)
-    }
-}
-
-private final class ContextMeter: UITableViewCell {
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
-        selectionStyle = .none
-        isAccessibilityElement = false
-        contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
+            Preferences.automaticCompression = automatic.isOn
+            refreshSettings()
+            onChanged?()
+        }, for: .valueChanged)
+        threshold.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            Preferences.compressionThreshold = Double(threshold.value)
+            refreshSettings()
+            onChanged?()
+        }, for: .valueChanged)
     }
 
     @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
+    required init?(coder: NSCoder) { fatalError() }
 
-    var fraction: CGFloat = 0
-    var threshold: CGFloat?
+    private func refreshSettings() {
+        automatic.isOn = Preferences.automaticCompression
+        threshold.isEnabled = automatic.isOn
+        let fraction = Preferences.compressionThreshold
+        if !threshold.isTracking { threshold.value = Float(fraction) }
+        percent.text = Preferences.percentText(fraction)
+        threshold.accessibilityValue = percent.text
+    }
 
-    override func draw(_ rect: CGRect) {
-        super.draw(rect)
-        let bar = CGRect(x: 16, y: bounds.midY - 4, width: max(0, bounds.width - 32), height: 8)
-        UIColor.systemGray5.setFill()
-        UIRectFill(bar)
-        UIColor.systemBlue.setFill()
-        UIRectFill(CGRect(x: bar.minX, y: bar.minY, width: bar.width * fraction, height: bar.height))
-        if let threshold {
-            UIColor.label.setFill()
-            UIRectFill(CGRect(x: bar.minX + bar.width * threshold - 1, y: bar.minY - 3, width: 2, height: 14))
+    func update(_ value: ChatContextUsage?, canCompact: Bool, compacting: Bool) {
+        refreshSettings()
+        if let value, value.window > 0 {
+            usage.text = "\(value.tokens.formatted()) / \(value.window.formatted()) (\(Preferences.percentText(value.fraction)))"
+            meter.progress = Float(value.fraction)
+        } else {
+            usage.text = String(localized: "Context Window")
+            meter.progress = 0
         }
+        compact.setTitle(compacting ? String(localized: "Compressing context") : String(localized: "Compact Now"), for: .normal)
+        compact.isEnabled = canCompact && !compacting
+        superview?.setNeedsLayout()
+    }
+
+    func height(for width: CGFloat) -> CGFloat {
+        let size = stack.systemLayoutSizeFitting(CGSize(width: max(1, width - 28), height: 0), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+        stack.frame = CGRect(x: 14, y: 12, width: size.width, height: ceil(size.height))
+        return ceil(size.height) + 24
     }
 }

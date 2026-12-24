@@ -75,11 +75,14 @@ final class ChatBranchPicker {
     }
 
     private static func hasRepository(_ project: String) -> Bool {
-        DataFolder.app.project(named: project).map { FileManager.default.fileExists(atPath: $0.appendingPathComponent(".git").path) } ?? false
+        guard let root = DataFolder.app.project(named: project),
+              let attributes = try? root.resourceValues(forKeys: [.isDirectoryKey]), attributes.isDirectory == true,
+              let git = try? root.appendingPathComponent(".git").resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]) else { return false }
+        return git.isDirectory == true || git.isRegularFile == true
     }
 
-    private static func projectID(of project: String) async -> String {
-        await (try? ProjectSummary.load())?.first { $0.name == project }?.projectID ?? project
+    private static func projectID(of project: String) -> String {
+        GitWorkspaceScope.id(project)
     }
 
     // MARK: - Menu

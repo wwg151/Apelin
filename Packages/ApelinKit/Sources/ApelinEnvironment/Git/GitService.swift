@@ -30,7 +30,19 @@ public struct GitService: Sendable {
         let repository = try open(request.projectID).repository
         let head = repository.head()
         let entries = try Self.mapping { try repository.status() }
-        return GitStatusResponse(branch: head.branch, head: head.commit, entries: entries.map { GitStatusEntry(path: $0.path, index: $0.index, worktree: $0.worktree) })
+        var response = GitStatusResponse(branch: head.branch, head: head.commit, entries: entries.map { GitStatusEntry(path: $0.path, index: $0.index, worktree: $0.worktree) })
+        response.mergeInProgress = repository.isMerging
+        response.isDetached = head.branch == nil && head.commit != nil
+        response.hasIdentity = (try? author(name: nil, email: nil, repository: repository)) != nil
+        if let branch = head.branch, let upstream = try? repository.upstream(of: branch) {
+            response.upstream = upstream.name
+            response.ahead = upstream.ahead
+            response.behind = upstream.behind
+        }
+        if request.includeHistory == true, let commit = head.commit {
+            response.history = try? repository.recentCommits(from: commit).map { GitCommitSummary(commit: $0.commit, subject: $0.subject) }
+        }
+        return response
     }
 
     public func diff(_ request: GitDiffRequest) throws -> GitDiffResponse {
@@ -60,12 +72,21 @@ public struct GitService: Sendable {
             if request.all == true {
                 try repository.stageAll()
             }
+            if request.amend == true {
+                guard !repository.isMerging else {
+                    throw ApelinError(.conflict, "A merge is in progress: commit it first, then amend.")
+                }
+                return try repository.commit(message: request.message, author: author, amend: true)
+            }
+            if repository.isMerging {
+                return try repository.commitMerge(message: request.message, author: author)
+            }
             return try repository.commit(message: request.message, author: author)
         })
     }
 
     public func initialize(_ request: GitInitRequest) throws -> GitInitResponse {
-        let project = try projects.locate(request.projectID)
+        let project = try projects.gitProject(request.projectID)
         var metadata = stat()
         guard lstat(project.root.appendingPathComponent(".git").path, &metadata) != 0 else {
             throw ApelinError(.conflict, "\(project.name) already has a repository")
@@ -228,7 +249,7 @@ public struct GitService: Sendable {
     }
 
     public func checkCloneInto(_ request: GitCloneIntoRequest) throws -> URL {
-        let project = try projects.locate(request.projectID)
+        let project = try projects.gitProject(request.projectID)
         guard project.kind == "workspace" else {
             throw ApelinError(.badRequest, "only a workspace takes a repository, and \(project.name) is \(project.kind.map { "a \($0) project" } ?? "not one")")
         }
@@ -268,11 +289,20 @@ public struct GitService: Sendable {
         let branch: String?
         let url: String
         var lease: GitLease?
+        var strategy: GitPullStrategy = .fastForwardOnly
+        var author: GitSignature?
     }
 
     private struct FetchUpdate: Encodable { let ref: String; let from: String?; let to: String }
     private struct FetchResult: Encodable { let remote: String; let updated: [FetchUpdate]; let comparison: GitBranchComparison? }
-    private struct PullResult: Encodable { let branch: String; let from: String?; let to: String; let upToDate: Bool }
+    private struct PullResult: Encodable {
+        let branch: String
+        let from: String?
+        let to: String
+        let upToDate: Bool
+        let outcome: GitPullOutcome
+        let conflicts: [String]?
+    }
     private struct PushResult: Encodable { let remote, branch, commit: String; let from: String?; let forced: Bool? }
     private struct LeaseEvent: Encodable { let branch: String?; let expectedCommit: String; let localCommit, found: String?; let held: Bool }
 
@@ -293,7 +323,14 @@ public struct GitService: Sendable {
             throw ApelinError(.badRequest, "The repository is not on a branch. Switch to a branch and try again.")
         }
         let remote = request.remote ?? repository.localConfigValue("branch.\(branch).remote") ?? "origin"
-        return try remoteTarget(project: project, repository: repository, remote: remote, branch: branch)
+        var target = try remoteTarget(project: project, repository: repository, remote: remote, branch: branch)
+        target.strategy = request.strategy == .reconcile ? .reconcile : .fastForwardOnly
+        if target.strategy == .reconcile {
+            // A merge commit is by someone: the author is read here, so a
+            // repository without one is told before the task is accepted.
+            target.author = try author(name: nil, email: nil, repository: repository)
+        }
+        return target
     }
 
     public func preparePush(_ request: GitPushRequest) throws -> RemoteTarget {
@@ -367,9 +404,22 @@ public struct GitService: Sendable {
     public func pull(_ target: RemoteTarget, reporter: TaskReporter) throws -> JSONValue {
         reporter.stage("fetching")
         let result = try Self.mapping {
-            try target.repository.pull(remote: target.remote, credentials: credentialLookup, progress: Self.fetchProgress(reporter))
+            try target.repository.pull(
+                remote: target.remote,
+                credentials: credentialLookup,
+                strategy: target.strategy == .reconcile ? .reconcile : .fastForwardOnly,
+                author: target.author,
+                progress: Self.fetchProgress(reporter),
+            )
         }
-        return try JSONValue(encoding: PullResult(branch: result.branch, from: result.from, to: result.to, upToDate: result.upToDate))
+        return try JSONValue(encoding: PullResult(
+            branch: result.branch,
+            from: result.from,
+            to: result.to,
+            upToDate: result.upToDate,
+            outcome: result.outcome,
+            conflicts: result.conflicts.isEmpty ? nil : result.conflicts,
+        ))
     }
 
     public func push(_ target: RemoteTarget, reporter: TaskReporter) throws -> JSONValue {
@@ -481,6 +531,9 @@ public struct GitService: Sendable {
     }
 
     static func checkBranchName(_ branch: String) throws {
+        if let problem = GitBranchName.problem(branch) {
+            throw ApelinError(.badRequest, problem)
+        }
         guard GitRepository.isValidBranchName(branch) else {
             throw ApelinError(.badRequest, "\(branch.debugDescription) is not a branch name")
         }
@@ -532,7 +585,7 @@ public struct GitService: Sendable {
     }
 
     func open(_ projectID: String) throws -> (project: ProjectLocator.Project, repository: GitRepository) {
-        let project = try projects.locate(projectID)
+        let project = try projects.gitProject(projectID)
         let repository: GitRepository
         do {
             repository = try GitRepository(at: project.root)
@@ -578,6 +631,9 @@ public struct GitService: Sendable {
         case .cancelled: (.cancelled, nil)
         case .notFound: (.notFound, nil)
         case .invalid: (.badRequest, nil)
+        case .dirtyTree: (.conflict, .dirtyTree)
+        case .tracked: (.conflict, .tracked)
+        case .notTracked: (.notFound, .notTracked)
         case .conflict: (.conflict, nil)
         case .notFastForward: (.conflict, .notFastForward)
         case .rejected: (.conflict, .rejected)
@@ -590,9 +646,4 @@ public struct GitService: Sendable {
         }
         return ApelinError(code, error.message, reason: reason)
     }
-}
-
-extension ApelinError.Reason {
-    static let rejected = Self(rawValue: "rejected")
-    static let notFastForward = Self(rawValue: "notFastForward")
 }

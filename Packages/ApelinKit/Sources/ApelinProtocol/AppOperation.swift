@@ -14,12 +14,36 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case devicePasscodeState, devicePasscodeSave, devicePasscodeRemove
     case agentOpen, agentPrompt, agentSteer, agentAbort, agentCompact, agentConfigure, agentApprove, agentUpdatePolicy, agentAttach, agentList, agentClose
     case agentRunCode, agentCredentialImport, agentAccountList, agentSkillList, agentAPIConfiguration
+    case agentRewritePrompt
     case agentModelList, agentModelActivate, agentSignIn, agentSignInRespond, agentSignInCancel, agentSignOut
     case toolHostOpen, toolHostClose, toolHostCall
     case gitStatus, gitDiff, gitStage, gitUnstage, gitCommit, gitInit, gitClone, gitCloneInto, gitFetch, gitPull, gitPush
     case gitSettings, gitAuthorSet, gitCredentialSet, gitCredentialRemove, gitRepositoryCreate, gitRepositoryFork
     case gitIssueCreate, gitIssueComment, gitWorkflowList, gitWorkflowRun, gitWorkflowRunList, gitSquash
     case gitRemoteList, gitRemoteSet, gitRemoteRemove, gitResetPreview, gitResetToRemote
+    case gitBranches
+    case gitBranchCreate
+    case gitBranchCheckout
+    case gitBranchDelete
+    case gitBranchRename
+    case gitMerge
+    case gitMergeKeepOurs
+    case gitMergeAbort
+    case gitTagCreate
+    case gitTagDelete
+    case gitLog
+    case gitCommitDetail
+    case gitCommitFileDiff
+    case gitFileVersions
+    case gitRestore
+    case gitDeletePaths
+    case gitIgnoreAppend
+    case gitReset
+    case gitStashList
+    case gitStashSave
+    case gitStashApply
+    case gitStashDrop
+    case gitStashClear
     case gitBranchList, gitBranchSwitch
     case distributionRepositoryList, distributionRepositoryCreate, distributionRepositoryLink
     case distributionRepositoryUnlink, distributionPublish, distributionPackages, distributionIconStatus, distributionIconPublish, distributionWithdraw, distributionRelease
@@ -43,12 +67,36 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
              .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove: .diagnostics
         case .agentOpen, .agentPrompt, .agentSteer, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach, .agentList,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentSkillList, .agentAPIConfiguration,
+             .agentRewritePrompt,
              .agentModelList, .agentModelActivate, .agentSignIn, .agentSignInRespond, .agentSignInCancel, .agentSignOut: .agent
         case .toolHostOpen, .toolHostClose, .toolHostCall: .toolHost
         case .gitStatus, .gitDiff, .gitStage, .gitUnstage, .gitCommit, .gitInit, .gitClone, .gitCloneInto, .gitFetch,
              .gitPull, .gitPush, .gitSettings, .gitAuthorSet, .gitCredentialSet, .gitCredentialRemove, .gitRepositoryCreate,
              .gitRepositoryFork, .gitIssueCreate, .gitIssueComment, .gitWorkflowList, .gitWorkflowRun, .gitWorkflowRunList,
              .gitSquash, .gitRemoteList, .gitRemoteSet, .gitRemoteRemove, .gitResetPreview, .gitResetToRemote,
+             .gitBranches,
+             .gitBranchCreate,
+             .gitBranchCheckout,
+             .gitBranchDelete,
+             .gitBranchRename,
+             .gitMerge,
+             .gitMergeKeepOurs,
+             .gitMergeAbort,
+             .gitTagCreate,
+             .gitTagDelete,
+             .gitLog,
+             .gitCommitDetail,
+             .gitCommitFileDiff,
+             .gitFileVersions,
+             .gitRestore,
+             .gitDeletePaths,
+             .gitIgnoreAppend,
+             .gitReset,
+             .gitStashList,
+             .gitStashSave,
+             .gitStashApply,
+             .gitStashDrop,
+             .gitStashClear,
              .gitBranchList, .gitBranchSwitch: .git
         case .transferExport, .transferInspect, .transferImport: .transfer
         case .channelStatus, .channelSignIn, .channelVerifyCode, .channelConfigure, .channelSignOut, .channelSend: .channel
@@ -123,6 +171,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .agentAccountList: AgentAccountListRequest.self
         case .agentSkillList: AgentSkillListRequest.self
         case .agentAPIConfiguration: AgentAPIConfigurationRequest.self
+        case .agentRewritePrompt: AgentRewritePromptRequest.self
         case .agentModelList: AgentModelListRequest.self
         case .agentModelActivate: AgentModelActivateRequest.self
         case .agentSignIn: AgentSignInRequest.self
@@ -160,6 +209,29 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .gitRemoteRemove: GitRemoteRemoveRequest.self
         case .gitResetPreview: GitResetPreviewRequest.self
         case .gitResetToRemote: GitResetToRemoteRequest.self
+        case .gitBranches: GitBranchesRequest.self
+        case .gitBranchCreate: GitBranchCreateRequest.self
+        case .gitBranchCheckout: GitBranchCheckoutRequest.self
+        case .gitBranchDelete: GitBranchDeleteRequest.self
+        case .gitBranchRename: GitBranchRenameRequest.self
+        case .gitMerge: GitMergeRequest.self
+        case .gitMergeKeepOurs: GitMergeKeepOursRequest.self
+        case .gitMergeAbort: GitMergeAbortRequest.self
+        case .gitTagCreate: GitTagCreateRequest.self
+        case .gitTagDelete: GitTagDeleteRequest.self
+        case .gitLog: GitLogRequest.self
+        case .gitCommitDetail: GitCommitDetailRequest.self
+        case .gitCommitFileDiff: GitCommitFileDiffRequest.self
+        case .gitFileVersions: GitFileVersionsRequest.self
+        case .gitRestore: GitRestoreRequest.self
+        case .gitDeletePaths: GitDeletePathsRequest.self
+        case .gitIgnoreAppend: GitIgnoreAppendRequest.self
+        case .gitReset: GitResetRequest.self
+        case .gitStashList: GitStashListRequest.self
+        case .gitStashSave: GitStashSaveRequest.self
+        case .gitStashApply: GitStashApplyRequest.self
+        case .gitStashDrop: GitStashDropRequest.self
+        case .gitStashClear: GitStashClearRequest.self
         case .gitBranchList: GitBranchListRequest.self
         case .gitBranchSwitch: GitBranchSwitchRequest.self
         case .distributionRepositoryList: DistributionRepositoryListRequest.self

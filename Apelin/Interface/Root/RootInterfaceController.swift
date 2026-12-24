@@ -23,6 +23,7 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
     @objc private dynamic lazy var sidebarNavigation = UINavigationController(rootViewController: sidebar)
     @objc private dynamic lazy var chatController = ChatController().then { page in
         page.runtime = chatRuntime
+        page.onNewChat = { [weak self] in self?.sidebar.startNewChat() }
         page.onDelete = { [weak self, weak page] id in self?.sidebar.delete(id, from: .moreMenu, presenter: page) }
         page.onSelectHistoryChat = { [weak self] chat in self?.sidebar.select(chat) }
     }

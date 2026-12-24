@@ -10,6 +10,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private(set) var chat: ChatSummary?
     var runtime: ChatRuntime!
     @objc dynamic var onDelete: ((UUID) -> Void)?
+    var onNewChat: (() -> Void)?
     var onSelectHistoryChat: ((ChatSummary) -> Void)?
 
     private let titleView = ChatTitleView()
@@ -63,9 +64,14 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             guard let self, let more, let chat else { completion([]); return }
             ChatActions.menu(
                 for: chat, runtime: runtime, from: self, anchor: more,
+                onNewChat: { [weak self] in self?.onNewChat?() },
+                onOpenGit: { [weak self] in self?.openGit() },
                 onPrepareDistribution: { [weak self] in self?.sendPrompt($0) },
                 onDelete: { [weak self] in self?.onDelete?($0) },
-                completion: { items in completion([self.workflowMenu(chat.id, project: chat.projectName)] + items) },
+                completion: { items in
+                    let team = UIAction(title: String(localized: "Team"), image: UIImage(systemName: "person.3")) { [weak self] _ in self?.showTeam() }
+                    completion(items + [team, self.workflowMenu(chat.id, project: chat.projectName)])
+                },
             )
         }])
         more.accessibilityLabel = String(localized: "More")
@@ -96,6 +102,15 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         composer.modelBar.onModelTapped = { [weak self] in self?.presentModelPicker() }
         composer.modelBar.onEffortTapped = { [weak self] in self?.presentEffortPicker() }
         composer.modelBar.onTierTapped = { [weak self] in self?.presentTierPicker() }
+        composer.contextPanel.onChanged = { [weak self] in self?.composer.modelBar.refreshUsage() }
+        composer.contextPanel.onCompact = { [weak self] in
+            guard let self, let id = chat?.id, runtime.canCompact(id) else { return }
+            composer.contextExpanded = false
+            Task { @MainActor in
+                await ChatActions.compact(id, runtime: self.runtime, from: self)
+                self.refreshRuntime()
+            }
+        }
         composer.modelBar.onContextTapped = { [weak self] in self?.presentCompressionController() }
 
         let center = NotificationCenter.default
@@ -293,6 +308,91 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         topBlur.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: min(view.bounds.height, view.safeAreaInsets.top + 20))
     }
 
+    private func openGit() {
+        guard let name = chat?.projectName else {
+            presentNotice(title: "No Project", message: String(localized: "Open a project conversation to view Git."))
+            return
+        }
+        guard presentedViewController == nil else { return }
+        presentPageFullScreen(GitController(projectName: name, modelSelection: ComposerModelSelection.current))
+    }
+
+    private func showTeam() {
+        guard let chat else { return }
+        let page = ComposerChoiceController(title: String(localized: "Team"))
+        let refresh = { [weak self, weak page] in
+            guard let self, let page else { return }
+            self.loadTeam(chat, into: page)
+        }
+        page.onRetry = refresh
+        page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .refresh, primaryAction: UIAction { _ in refresh() })
+        page.navigationItem.rightBarButtonItem?.accessibilityLabel = String(localized: "Reload")
+        refresh()
+        page.showChoices(from: self)
+    }
+
+    private func loadTeam(_ chat: ChatSummary, into page: ComposerChoiceController) {
+        guard page.navigationItem.rightBarButtonItem?.isEnabled == true else { return }
+        let candidates = runtime.summaries.filter { $0.projectName == chat.projectName }
+        let byID = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0) })
+        var root = chat
+        var seen = Set<UUID>()
+        while seen.insert(root.id).inserted, let parent = root.parentChatID, let ancestor = byID[parent] {
+            root = ancestor
+        }
+        let children = Dictionary(grouping: candidates, by: { $0.parentChatID })
+        var members = [root]
+        seen = [root.id]
+        var cursor = 0
+        while cursor < members.count {
+            for child in children[members[cursor].id] ?? [] where seen.insert(child.id).inserted {
+                members.append(child)
+            }
+            cursor += 1
+        }
+        guard members.count > 1 else {
+            page.update(sections: [FormSection("empty", rows: [.value("none", title: String(localized: "No Team Yet"))])])
+            return
+        }
+        let sessions = members.map { runtime.records[$0.id]?.sessionID }
+        let ids = Set(sessions.compactMap { $0 })
+        let store = TodoStore(root: DataFolder.app.root)
+        page.navigationItem.rightBarButtonItem?.isEnabled = false
+        page.update(sections: [], loading: true)
+        Task { [weak self, weak page] in
+            let snapshot = await Task.detached(priority: .userInitiated) { try store.snapshot(for: ids) }.result
+            guard let self, let page else { return }
+            page.navigationItem.rightBarButtonItem?.isEnabled = true
+            let lists = try? snapshot.get()
+            let sections = zip(members, sessions).map { member, session in
+                let key = member.id.uuidString
+                let running = member.isWorking || self.runtime.records[member.id]?.isSending == true
+                var rows = [ComposerChoiceController.choose(key, title: member.displayTitle,
+                    subtitle: running ? String(localized: "Running") : String(localized: "Idle"),
+                    selected: member.id == chat.id, from: page) { [weak self] in
+                        self?.onSelectHistoryChat?(member)
+                    }]
+                if let session, let list = lists?[session] {
+                    for (index, item) in list.items.enumerated() where item.sessionID == session {
+                        let state = switch item.status {
+                        case .pending: String(localized: "Not started")
+                        case .inProgress: String(localized: "In progress")
+                        case .completed: String(localized: "Done")
+                        case .blocked: String(localized: "Blocked")
+                        }
+                        rows.append(.value(key + ":\(index)", title: item.title, detail: state, style: .subtitle, textLines: 0, detailLines: 0))
+                    }
+                } else {
+                    rows.append(.value(key + ":missing", title: String(localized: "Unavailable")))
+                }
+                // A task status is not an independent verification receipt.
+                return FormSection(key, footer: String(localized: "No independent verification"), rows: rows)
+            }
+            if case let .failure(error) = snapshot { page.update(sections: sections, failure: error.localizedDescription) }
+            else { page.update(sections: sections) }
+        }
+    }
+
     func use(_ chat: ChatSummary) {
         loadViewIfNeeded()
         let previous = self.chat
@@ -303,6 +403,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         composer.setRunMode(ComposerModeStore.mode(for: chat.id))
         composer.modelBar.workflowButton.menu = UIMenu(children: [workflowOptions(chat.id, project: chat.projectName, quick: true)])
         refreshWorkflowMode()
+        if previous?.id != chat.id { composer.contextExpanded = false }
         refreshTodo(for: chat.id)
         branchPicker.show(chat.projectName, isOpening: true)
         title = chat.displayTitle
@@ -366,6 +467,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         titleView.setTitle(summary.displayTitle, animated: view.window != nil)
         let transcript = runtime.transcript(chat.id)
         composer.modelBar.setContextUsage(transcript.contextUsage, compacting: transcript.isCompacting)
+        if composer.contextExpanded {
+            composer.contextPanel.update(transcript.contextUsage, canCompact: runtime.canCompact(chat.id), compacting: transcript.isCompacting)
+        }
         refreshTodo(for: chat.id)
         if messages != transcript.messages {
             let items = transcript.messages
@@ -498,6 +602,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     @objc private dynamic func updateModelSelection() {
         let selection = ComposerModelSelection.current
         composer.modelBar.setModelName(selection?.model)
+        composer.modelBar.modelButton.iconView.image = selection?.provider.icon ?? UIImage(systemName: "cpu")
         composer.modelBar.setEfforts(selection?.supportedEfforts ?? [], selected: selection?.effort)
         composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
     }
@@ -570,6 +675,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                     ComposerChoiceController.choose(
                         "model.\(index).\(model)",
                         title: model,
+                        image: account.provider.icon.map { .rendered($0, id: account.provider.rawValue) },
                         selected: account.provider == selected?.provider && model == selected?.model,
                         from: page,
                     ) {
@@ -589,7 +695,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             guard let self, let page, self.chat?.id == chat.id else { return }
             self.loadModelChoices(into: page, for: chat.id)
         }
-        presentPageAsFormSheet(page)
+        page.showChoices(from: self)
         if let cached = AccountCatalogCache.shared.cachedAccounts, modelSections(from: cached, into: page) {
             AccountCatalogCache.shared.warmUp()
             return
@@ -638,7 +744,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 ComposerModelPreferences.effort = effort
             }
         })])
-        presentPageAsFormSheet(page)
+        page.showChoices(from: self)
     }
 
     private func presentTierPicker() {
@@ -659,30 +765,15 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 ComposerModelPreferences.tier = tier
             }
         })])
-        presentPageAsFormSheet(page)
+        page.showChoices(from: self)
     }
 
     @objc private dynamic func presentCompressionController() {
         guard let chat, presentedViewController == nil else { return }
+        composer.contextExpanded.toggle()
+        guard composer.contextExpanded else { return }
         let transcript = runtime.transcript(chat.id)
-        let page = ComposerCompressionController(
-            usage: transcript.contextUsage,
-            canCompact: runtime.canCompact(chat.id),
-            compacting: transcript.isCompacting,
-        )
-        page.onChanged = { [weak self] in
-            self?.composer.modelBar.refreshUsage()
-        }
-        let id = chat.id
-        page.onCompact = { [weak self] in
-            guard let self else { return }
-            Task { @MainActor in
-                do { _ = try await self.runtime.compact(id) }
-                catch { self.presentNotice(title: "Unable to Compact", message: error.readableMessage) }
-                self.refreshRuntime()
-            }
-        }
-        presentPageAsFormSheet(page)
+        composer.contextPanel.update(transcript.contextUsage, canCompact: runtime.canCompact(chat.id), compacting: transcript.isCompacting)
     }
 
     private func previewAttachments(_ attachments: [ComposerAttachment], selectedID: UUID) {
@@ -1008,7 +1099,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let issues = status?.phase == "decision" ? status?.issues ?? [] : []
         var selected = Set<Int>()
         let replace = String(localized: "Replace Workflow Models")
-        func command(_ action: WorkflowAction, _ title: String, change: Bool = false) -> UIAction {
+        func command(_ action: WorkflowAction, _ title: String, change: Bool = false) -> UIKit.UIAction {
             let stages = change || action == .start ? configured : models
             var request = WorkflowRequest(action: action, design: stages[0], implementation: stages[1], review: stages[2])
             request.revision = status?.revision

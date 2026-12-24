@@ -9,6 +9,8 @@ import UIKit
 class ComposerView: ComposerSectionView {
     let approvalSection = ComposerApprovalSection()
     let modelBar = ComposerModelBar()
+    let contextPanel = ComposerContextPanel(frame: .zero)
+    var contextExpanded = false { didSet { setNeedsLayout() } }
     let todoPanel = ComposerTodoPanel()
     let spacing: CGFloat = 10
     weak var delegate: Delegate?
@@ -40,7 +42,7 @@ class ComposerView: ComposerSectionView {
         fittingHeightConstraint.priority = .defaultHigh
         fittingHeightConstraint.isActive = true
 
-        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, dropContainer].forEach(addSubview)
+        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, contextPanel, dropContainer].forEach(addSubview)
         for view in [cardView, dropContainer] {
             view.layer.cornerRadius = ComposerMetrics.Radius.ground
             view.layer.cornerCurve = .continuous
@@ -121,6 +123,12 @@ class ComposerView: ComposerSectionView {
             todoPanel.isHidden = true
         }
 
+        contextPanel.isHidden = presenting || !contextExpanded
+        if !contextPanel.isHidden {
+            let height = contextPanel.height(for: width)
+            contextPanel.frame = CGRect(x: spacing, y: y, width: width, height: height)
+            y += height + spacing
+        }
         let cardTop = y
         let horizontal: CGFloat = 14
         let vertical: CGFloat = 8

@@ -5,18 +5,61 @@ import UIKit
 
 /// Settings ▸ Other ▸ ClawBot: both channels' connections and conversation settings.
 /// The host polls sign-ins and saves each channel's settings as they change.
-final class ChannelController: FormTableController {
-    private enum Section: Hashable, CaseIterable {
-        case weChat
-        case qq
-        case commands
+final class ChannelController: UIViewController {
+    private let selectionKey = "ClawBot.selectedChannel"
+    private let settings = ChannelSettingsTable()
 
-        var kind: ChannelKind? {
-            switch self {
-            case .weChat: .weChatClawBot
-            case .qq: .qqClawBot
-            case .commands: nil
-            }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = String(localized: "ClawBot")
+        navigationItem.backButtonDisplayMode = .minimal
+        view.backgroundColor = .systemGroupedBackground
+        let picker = UISegmentedControl(items: [
+            String(localized: "WeChat ClawBot").replacingOccurrences(of: "ClawBot", with: "CLAWBOT"),
+            String(localized: "QQ ClawBot").replacingOccurrences(of: "ClawBot", with: "CLAWBOT"),
+        ])
+        let isQQ = UserDefaults.standard.string(forKey: selectionKey) == ChannelKind.qqClawBot.rawValue
+        picker.selectedSegmentIndex = isQQ ? 1 : 0
+        settings.selectedKind = isQQ ? .qqClawBot : .weChatClawBot
+        picker.addAction(UIAction { [weak self, weak picker] _ in
+            guard let self, let picker else { return }
+            let kind: ChannelKind = picker.selectedSegmentIndex == 1 ? .qqClawBot : .weChatClawBot
+            UserDefaults.standard.set(kind.rawValue, forKey: selectionKey)
+            settings.select(kind)
+        }, for: .valueChanged)
+        view.addSubview(picker)
+        addChild(settings)
+        view.addSubview(settings.view)
+        picker.translatesAutoresizingMaskIntoConstraints = false
+        settings.view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            picker.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+            picker.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
+            picker.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
+            settings.view.topAnchor.constraint(equalTo: picker.bottomAnchor, constant: 4),
+            settings.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            settings.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            settings.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+        settings.didMove(toParent: self)
+    }
+}
+
+private final class ChannelSettingsTable: FormTableController {
+    var selectedKind: ChannelKind = .weChatClawBot
+
+    func select(_ kind: ChannelKind) {
+        guard selectedKind != kind else { return }
+        selectedKind = kind
+        let refresh = { [self] in
+            updateRows(animated: false)
+            tableView.setContentOffset(CGPoint(x: 0, y: -tableView.adjustedContentInset.top), animated: false)
+            tableView.layoutIfNeeded()
+        }
+        if UIAccessibility.isReduceMotionEnabled {
+            refresh()
+        } else {
+            UIView.transition(with: tableView, duration: 0.18, options: [.transitionCrossDissolve, .beginFromCurrentState], animations: refresh)
         }
     }
 
@@ -47,9 +90,7 @@ final class ChannelController: FormTableController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = String(localized: "ClawBot")
-        navigationItem.backButtonDisplayMode = .minimal
-        updateRows()
+        updateRows(animated: false)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -78,7 +119,7 @@ final class ChannelController: FormTableController {
 
     private func startPolling() {
         stopPolling()
-        polls = Section.allCases.compactMap(\.kind).map { kind in
+        polls = [ChannelKind.weChatClawBot, .qqClawBot].map { kind in
             Task { [weak self] in
                 while !Task.isCancelled, self != nil {
                     await self?.load(kind)
@@ -104,52 +145,30 @@ final class ChannelController: FormTableController {
     private func apply(_ state: ChannelState, for kind: ChannelKind) {
         guard state.kind == kind, state != states[kind] else { return }
         states[kind] = state
-        updateRows()
+        if kind == selectedKind { updateRows() }
     }
 
-    private func updateRows() {
-        apply(Section.allCases.map { section in
-            let state = section.kind.flatMap { states[$0] }
-            let rows = section == .commands ? [commandsRow()] : channelRows(state)
-            return FormSection(sectionTitle(section), header: sectionHeader(section), footer: sectionFooter(section), rows: rows)
-        })
+    private func updateRows(animated: Bool? = nil) {
+        let rows = channelRows(states[selectedKind], kind: selectedKind)
+        apply([
+            FormSection(selectedKind.rawValue, footer: channelFooter, rows: rows),
+            FormSection("commands", header: String(localized: "WeChat and QQ Commands"), rows: [commandsRow()]),
+        ], animatingDifferences: animated)
     }
 
-    private func sectionTitle(_ section: Section) -> String {
-        switch section {
-        case .weChat: "weChat"
-        case .qq: "qq"
-        case .commands: "commands"
-        }
-    }
-
-    private func sectionHeader(_ section: Section) -> String? {
-        switch section {
-        case .weChat: String(localized: "WeChat ClawBot")
-        case .qq: String(localized: "QQ ClawBot")
-        case .commands: String(localized: "WeChat and QQ Commands")
-        }
-    }
-
-    private func sectionFooter(_ section: Section) -> String? {
-        switch section {
-        case .weChat:
+    private var channelFooter: String {
+        if selectedKind == .weChatClawBot {
             return String(localized: """
             A message from WeChat runs as a conversation in the project you choose, and what that turn writes is \
             answered in WeChat. An approval it needs reaches WeChat too; only a command as root is the exception, \
             and that one is approved here with your passcode.
             """)
-        case .qq:
-            return String(localized: "QQ supports private text messages and replies. Confirm requests that need approval in Apelin.")
-        case .commands:
-            return nil
         }
+        return String(localized: "QQ supports private text messages and replies. Confirm requests that need approval in Apelin.")
     }
 
-    private func channelRows(_ state: ChannelState?) -> [FormRow] {
-        guard let state else {
-            return [.value("status", title: rowTitle(.status), detail: String(localized: "Connecting…"), style: .value1, systemImage: "dot.radiowaves.left.and.right", detailColor: .secondaryLabel)]
-        }
+    private func channelRows(_ loaded: ChannelState?, kind: ChannelKind) -> [FormRow] {
+        let state = loaded ?? ChannelState(kind: kind)
         var rows: [Row] = [.status]
         if state.qrContent != nil { rows.append(.scan) }
         if state.kind == .qqClawBot {
@@ -170,17 +189,22 @@ final class ChannelController: FormTableController {
         rows.append(.project)
         if state.kind == .qqClawBot { rows.append(.qqUnpairedDMs) }
         rows.append(.approvalMode)
-        return rows.map { formRow($0, state: state) }
+        return rows.map { row in
+            if row == .status, loaded == nil {
+                return .waiting("\(kind.rawValue).status", text: String(localized: "Connecting…"))
+            }
+            return formRow(row, state: state)
+        }
     }
 
     private func formRow(_ row: Row, state: ChannelState) -> FormRow {
         let kind = state.kind
         switch row {
         case .status:
-            return .value("status", title: rowTitle(.status), detail: statusDetail(state), style: .value1, systemImage: "dot.radiowaves.left.and.right", detailColor: .secondaryLabel)
+            return .value("\(kind.rawValue).status", title: rowTitle(.status), detail: statusDetail(state), style: .value1, systemImage: "dot.radiowaves.left.and.right", detailColor: .secondaryLabel)
         case .enabled:
             return .value(
-                "enabled", title: rowTitle(.enabled), style: .value1, systemImage: "power",
+                "\(kind.rawValue).enabled", title: rowTitle(.enabled), style: .value1, systemImage: "power",
                 toggle: state.enabled, onToggle: { [weak self] enabled in
                     guard enabled != state.enabled else { return }
                     self?.change(kind) {
@@ -191,50 +215,50 @@ final class ChannelController: FormTableController {
         case .scan:
             return qrRow(state)
         case .code:
-            return .action("code", title: rowTitle(.code)) { [weak self] in self?.askForNumber() }
+            return .action("\(kind.rawValue).code", title: rowTitle(.code)) { [weak self] in self?.askForNumber() }
         case .signIn:
             return .value(
-                "signIn", title: rowTitle(.signIn), style: .value1, textColor: .tintColor,
+                "\(kind.rawValue).signIn", title: rowTitle(.signIn), style: .value1, textColor: .tintColor,
                 onSelect: { [weak self] in
                     self?.change(kind) { try await ApelinService.app.channelSignIn(kind: kind) }
                 },
             )
         case .manualSignIn:
-            return .action("manualSignIn", title: rowTitle(.manualSignIn)) { [weak self] in self?.askForQQCredentials() }
+            return .action("\(kind.rawValue).manualSignIn", title: rowTitle(.manualSignIn)) { [weak self] in self?.askForQQCredentials() }
         case .pair:
             return .value(
-                "pair", title: rowTitle(.pair), style: .value1, textColor: .tintColor, onSelect: { [weak self] in
+                "\(kind.rawValue).pair", title: rowTitle(.pair), style: .value1, textColor: .tintColor, onSelect: { [weak self] in
                     if let command = self?.states[kind]?.qqPairingCommand { self?.showQQPairing(command) }
                 },
             )
         case .qqOpenID:
             return .value(
-                "qqOpenID", title: rowTitle(.qqOpenID), detail: state.qqOpenID, style: .value1, systemImage: "person.text.rectangle",
+                "\(kind.rawValue).qqOpenID", title: rowTitle(.qqOpenID), detail: state.qqOpenID, style: .value1, systemImage: "person.text.rectangle",
                 accessory: .disclosureIndicator, copyText: state.qqOpenID, onSelect: { [weak self] in
                     if let openID = self?.states[kind]?.qqOpenID { self?.showQQOpenID(openID) }
                 },
             )
         case .qqUnpairedDMs:
             return .value(
-                "qqUnpairedDMs", title: rowTitle(.qqUnpairedDMs), detail: unpairedDMTitle(state.qqAllowsUnpairedDMs == true),
+                "\(kind.rawValue).qqUnpairedDMs", title: rowTitle(.qqUnpairedDMs), detail: unpairedDMTitle(state.qqAllowsUnpairedDMs == true),
                 style: .value1, systemImage: "person.badge.shield.checkmark", accessory: .disclosureIndicator, onSelect: { [weak self] in
                     self?.chooseUnpairedDMs()
                 },
             )
         case .signOut:
-            return .action("signOut", title: rowTitle(.signOut), destructive: true) { [weak self] in
+            return .action("\(kind.rawValue).signOut", title: rowTitle(.signOut), destructive: true) { [weak self] in
                 self?.change(kind) { try await ApelinService.app.channelSignOut(kind: kind) }
             }
         case .project:
             return .value(
-                "project", title: rowTitle(.project), detail: state.projectName ?? String(localized: "General Chat"),
+                "\(kind.rawValue).project", title: rowTitle(.project), detail: state.projectName ?? String(localized: "General Chat"),
                 style: .value1, systemImage: "folder", accessory: .disclosureIndicator, onSelect: { [weak self] in
                     self?.chooseProject(for: kind)
                 },
             )
         case .approvalMode:
             return .value(
-                "approvalMode", title: rowTitle(.approvalMode), detail: AgentPermissions.title(for: state.approvalMode),
+                "\(kind.rawValue).approvalMode", title: rowTitle(.approvalMode), detail: AgentPermissions.title(for: state.approvalMode),
                 style: .value1, systemImage: "lock.shield", accessory: .disclosureIndicator, onSelect: { [weak self] in
                     self?.chooseApprovalMode(for: kind)
                 },
@@ -247,10 +271,10 @@ final class ChannelController: FormTableController {
     private func qrRow(_ state: ChannelState) -> FormRow {
         let kind = state.kind
         guard let qr = state.qrContent, let image = Self.qrImage(qr) else {
-            return .waiting("scan", text: String(localized: "Starting…"))
+            return .waiting("\(kind.rawValue).scan", text: String(localized: "Starting…"))
         }
         let cell = Self.makeQRCell(image: image, title: qrTitle(for: kind))
-        return .view("scan", cell: cell, tag: qr, selectable: true, onSelect: { [weak self] in
+        return .view("\(kind.rawValue).scan", cell: cell, tag: qr, selectable: true, onSelect: { [weak self] in
             guard let self, let qr = self.states[kind]?.qrContent, let image = Self.qrImage(qr) else { return }
             let page = QRCodeController(image: image, codeTitle: self.qrTitle(for: kind))
             self.present(UINavigationController(rootViewController: page), animated: true)
@@ -260,13 +284,13 @@ final class ChannelController: FormTableController {
     private func commandsRow() -> FormRow {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         var configuration = UIListContentConfiguration.cell()
-        configuration.text = Self.commandGuide
+        configuration.text = commandGuide
         configuration.textProperties.numberOfLines = 0
         configuration.textProperties.font = .preferredFont(forTextStyle: .footnote)
         configuration.textProperties.color = .secondaryLabel
         cell.contentConfiguration = configuration
         cell.selectionStyle = .none
-        return .view("commands", cell: cell)
+        return .view("commands", cell: cell, tag: selectedKind.rawValue)
     }
 
     private static func makeQRCell(image: UIImage, title: String) -> UITableViewCell {
@@ -330,7 +354,7 @@ final class ChannelController: FormTableController {
         }
     }
 
-    private static var commandGuide: String {
+    private var commandGuide: String {
         let shared = String(localized: "/help — Show help in WeChat and QQ.")
         let commands = String(localized: """
         /sessions — list conversations
@@ -341,6 +365,7 @@ final class ChannelController: FormTableController {
         /effort <lo|mid|hi> — set reasoning effort
         /send <path> — send a file from the conversation’s project
         """)
+        guard selectedKind == .qqClawBot else { return shared + "\n\n" + commands }
         let qq = String(localized: "QQ: These commands require a paired account. /sessions lists only that account’s QQ conversations. /send accepts project-relative files up to 3 MiB.")
         return shared + "\n\n" + commands + "\n\n" + qq
     }

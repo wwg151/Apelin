@@ -4,6 +4,7 @@ import Foundation
 
 public struct GitError: Error, CustomStringConvertible, Sendable, Equatable {
     public enum Kind: String, Sendable, Equatable {
+        case dirtyTree, tracked, notTracked
         case cancelled, notFound, invalid, conflict, notFastForward, rejected
         case remoteChanged, localChanged, headChanged, uncommitted, authenticationFailed, failed
     }

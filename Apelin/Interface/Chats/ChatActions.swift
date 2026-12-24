@@ -8,10 +8,13 @@ import UIKit
 enum ChatActions {
     static func menu(
         for chat: ChatSummary, runtime: ChatRuntime, from presenter: UIViewController, anchor: UIBarButtonItem,
+        onNewChat: @escaping () -> Void, onOpenGit: @escaping () -> Void,
         onPrepareDistribution: @escaping (String) -> Void, onDelete: @escaping (UUID) -> Void,
         completion: @escaping ([UIMenuElement]) -> Void,
     ) {
+        let git = UIKit.UIAction(title: String(localized: "Open Git"), image: UIImage(systemName: "arrow.triangle.branch")) { _ in onOpenGit() }
         let chatActions = [
+            UIKit.UIAction(title: String(localized: "New Conversation"), image: UIImage(systemName: "square.and.pencil")) { _ in onNewChat() },
             renameAction(for: chat.id, runtime: runtime, from: presenter),
             compactAction(for: chat.id, runtime: runtime, from: presenter),
         ]
@@ -22,10 +25,9 @@ enum ChatActions {
             let folders = ProjectActions.folderActions(from: presenter, failureTitle: "Unable to Open Folder") {
                 ProjectActions.FolderTarget(directory: try ProjectActions.temporaryDirectory(of: chat.id), projectRoot: nil)
             }
-            let instructions = ConversationInstructionsController.menuAction(projectID: nil, projectFolder: nil, from: presenter)
             completion([
-                UIMenu(options: .displayInline, children: chatActions + [instructions]),
-                UIMenu(options: .displayInline, children: folders),
+                UIMenu(options: .displayInline, children: chatActions),
+                UIMenu(options: .displayInline, children: [git] + folders),
                 deletion,
             ])
             return
@@ -37,7 +39,7 @@ enum ChatActions {
                 projectName: projectName, from: presenter, anchor: anchor,
                 distributionBlocker: (project?.buildMethod ?? .missingDescription).shortBlocker,
                 chatActions: chatActions,
-                instructions: ConversationInstructionsController.menuAction(projectID: project?.projectID, projectFolder: projectName, from: presenter),
+                leadingFolderActions: [git],
                 onPrepareDistribution: onPrepareDistribution,
             )
             completion(projectActions.children + [deletion])
@@ -45,7 +47,7 @@ enum ChatActions {
     }
 
     private static func renameAction(for id: UUID, runtime: ChatRuntime, from presenter: UIViewController) -> UIKit.UIAction {
-        UIKit.UIAction(title: String(localized: "Rename…"), image: UIImage(systemName: "character.cursor.ibeam")) { [weak presenter, weak runtime] _ in
+        UIKit.UIAction(title: String(localized: "Rename Conversation"), image: UIImage(systemName: "character.cursor.ibeam")) { [weak presenter, weak runtime] _ in
             guard let presenter, let runtime, let chat = runtime.records[id]?.summary else { return }
             presenter.present(AlertInputViewController(
                 title: "Rename Chat", message: "Choose a name for this chat. Your agent will no longer rename it.",
@@ -72,7 +74,7 @@ enum ChatActions {
         }
     }
 
-    private static func compact(_ id: UUID, runtime: ChatRuntime, from presenter: UIViewController) async {
+    static func compact(_ id: UUID, runtime: ChatRuntime, from presenter: UIViewController) async {
         let result: AgentCompactionResult
         do {
             result = try await ProgressCard.run(

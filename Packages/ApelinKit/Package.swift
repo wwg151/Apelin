@@ -56,6 +56,7 @@ let package = Package(
             name: "ApelinGit",
             dependencies: [
                 "ApelinCore",
+                "ApelinProtocol",
                 "ApelinGitOptions",
                 .product(name: "GitKit", package: "libgit2.xcframework"),
             ],
