@@ -41,7 +41,14 @@ final class GitResetServiceTests: XCTestCase {
         XCTAssertTrue(result["commit"]?.stringValue == shown.remoteCommit && result["projectFile"]?.stringValue == "repositoryWithProjectID" && result["backupBranch"]?.stringValue?.hasPrefix("apelin-backup/") == true)
         XCTAssertTrue(try f.read(root, "apelin-project.json") == GitServiceFixture.manifest(id: localID) && ProjectLocator(layout: f.home.layout).locate(localID).root.path == root.path)
         XCTAssertTrue(try FileManager.default.contents(atPath: root.appendingPathComponent("Mine.m").path) == nil && f.read(root, "Sources/Tweak.m") == "// theirs\n")
-        XCTAssertEqual(try f.status(localID), GitStatusResponse(branch: "main", head: shown.remoteCommit, entries: [GitStatusEntry(path: "apelin-project.json", index: " ", worktree: "M")]))
+        var expectedStatus = GitStatusResponse(branch: "main", head: shown.remoteCommit, entries: [GitStatusEntry(path: "apelin-project.json", index: " ", worktree: "M")])
+        expectedStatus.isDetached = false
+        expectedStatus.upstream = "origin/main"
+        expectedStatus.ahead = 0
+        expectedStatus.behind = 0
+        expectedStatus.hasIdentity = false
+        expectedStatus.mergeInProgress = false
+        XCTAssertEqual(try f.status(localID), expectedStatus)
 
         // Remote without a manifest keeps the project's own excluded.
         let plainID = "2c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"

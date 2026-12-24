@@ -128,14 +128,22 @@ final class GitRemoteServiceTests: XCTestCase {
         XCTAssertEqual(try f.cloneInto(id, url: url, reporter: log.reporter), .object(["branch": .string("main"), "commit": .string(first), "projectID": .string(id), "projectFile": .string("project")]))
         XCTAssertTrue(log.events.first?.0 == "stage" && log.events.first?.1?["stage"]?.stringValue == "fetching" && log.events.filter { $0.0 == "progress" }.allSatisfy { $0.1?["stage"]?.stringValue == "fetching" })
         let exclude = try f.read(root, ".git/info/exclude")
-        XCTAssertTrue(try f.status(id) == GitStatusResponse(branch: "main", head: first, entries: []) && GitService.apelinFiles.allSatisfy { exclude.contains($0 + "\n") })
+        var clonedStatus = GitStatusResponse(branch: "main", head: first, entries: [])
+        clonedStatus.isDetached = false
+        clonedStatus.upstream = "origin/main"
+        clonedStatus.ahead = 0
+        clonedStatus.behind = 0
+        clonedStatus.hasIdentity = false
+        clonedStatus.mergeInProgress = false
+        XCTAssertEqual(try f.status(id), clonedStatus)
+        XCTAssertTrue(GitService.apelinFiles.allSatisfy { exclude.contains($0 + "\n") })
         assertApelinError(.conflict) { try f.git.checkCloneInto(GitCloneIntoRequest(projectID: id, url: url)) }
 
         // Fetch, pull, push & cancellation on the cloned workspace.
-        XCTAssertEqual(try f.git.pull(f.git.preparePull(GitPullRequest(projectID: id)), reporter: .silent), .object(["branch": .string("main"), "from": .string(first), "to": .string(first), "upToDate": .bool(true)]))
+        XCTAssertEqual(try f.git.pull(f.git.preparePull(GitPullRequest(projectID: id)), reporter: .silent), .object(["branch": .string("main"), "from": .string(first), "to": .string(first), "upToDate": .bool(true), "outcome": .string("upToDate")]))
         let second = try f.commit(["README": "two\n"], in: seed, message: "Second", push: true)
         XCTAssertEqual(try f.git.fetch(f.git.prepareFetch(GitFetchRequest(projectID: id)), reporter: .silent), .object(["remote": .string("origin"), "updated": .array([.object(["ref": .string("refs/remotes/origin/main"), "from": .string(first), "to": .string(second)])])]))
-        XCTAssertEqual(try f.git.pull(f.git.preparePull(GitPullRequest(projectID: id)), reporter: .silent), .object(["branch": .string("main"), "from": .string(first), "to": .string(second), "upToDate": .bool(false)]))
+        XCTAssertEqual(try f.git.pull(f.git.preparePull(GitPullRequest(projectID: id)), reporter: .silent), .object(["branch": .string("main"), "from": .string(first), "to": .string(second), "upToDate": .bool(false), "outcome": .string("fastForward")]))
         XCTAssertEqual(try f.read(root, "README"), "two\n")
 
         let third = try f.commit(["main.c": "int x;\n"], in: GitRepository(at: root), message: "Third")

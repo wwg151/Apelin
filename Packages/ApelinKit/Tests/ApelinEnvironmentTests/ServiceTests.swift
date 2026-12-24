@@ -227,7 +227,7 @@ final class ConsoleScriptTests: XCTestCase {
     func testScriptsDecode() throws {
         let scripts = (0 ..< 5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }.appendingPathComponent("Documents/Console/scripts")
         let names = try FileManager.default.contentsOfDirectory(atPath: scripts.path).filter { name in ["i2-", "r1-", "t1-", "t2-"].contains { name.hasPrefix($0) } && name.hasSuffix(".json") }
-        XCTAssertEqual(Set(names), ["i2-sdk-import.json", "i2-git.json", "i2-git-commit.json", "i2-git-remote.json", "r1-resume-build.json", "r1-resume-sdk-import.json", "t1-toolchain-setup.json", "t2-toolchain-remove.json"])
+        XCTAssertEqual(Set(names), ["i2-sdk-import.json", "i2-git.json", "i2-git-commit.json", "i2-git-remote.json", "i2-git-browse.json", "i2-git-message.json", "r1-resume-build.json", "r1-resume-sdk-import.json", "t1-toolchain-setup.json", "t2-toolchain-remove.json"])
         for name in names {
             let script = try JSONCoding.decode(JSONValue.self, from: Data(contentsOf: scripts.appendingPathComponent(name)))
             guard case let .array(steps)? = script["steps"] else { return XCTFail("\(name) has no steps") }

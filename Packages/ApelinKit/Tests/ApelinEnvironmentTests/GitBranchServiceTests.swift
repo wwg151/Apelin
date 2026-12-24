@@ -46,6 +46,7 @@ final class GitBranchServiceTests: XCTestCase {
         _ = try GitRepository.create(at: child)
         try f.write(first, "sample", "first")
         try f.write(second, "sample", "second")
+        try f.write(child, "sample", "nested")
         let root = GitWorkspaceScope.id(collision)
         let scoped = GitWorkspaceScope.id(collision, repository: "Nested")
         for id in [scoped, root] {
@@ -81,7 +82,11 @@ final class GitBranchServiceTests: XCTestCase {
         XCTAssertEqual(made, GitBranchSwitchResponse(branch: "fix/one", head: login))
         list = try await decodeReply(worker, GitBranchListRequest(projectID: id))
         XCTAssertEqual(list, GitBranchListResponse(branch: "fix/one", head: login, branches: ["feature/login", "fix/one", "main"], remotes: [origin]))
-        XCTAssertEqual(try f.status(id), GitStatusResponse(branch: "fix/one", head: login))
+        var expectedStatus = GitStatusResponse(branch: "fix/one", head: login)
+        expectedStatus.isDetached = false
+        expectedStatus.hasIdentity = false
+        expectedStatus.mergeInProgress = false
+        XCTAssertEqual(try f.status(id), expectedStatus)
         XCTAssertEqual(try ProjectManifestIdentity.projectID(in: Data(f.read(root, manifest).utf8)), id)
 
         try f.write(root, "README", "mine\n")
