@@ -6,8 +6,8 @@ import UIKit
 class ComposerInputView: ComposerSectionView, UITextViewDelegate {
     let textView = TextEditorView()
     private let font = UIFont.preferredFont(forTextStyle: .body)
-    private let maxTextHeight: CGFloat = 200
-    private let verticalPadding: CGFloat = 8
+    private let maxTextHeight = ComposerMetrics.Input.maxHeight
+    private let inset = ComposerMetrics.Input.inset
     private let placeholderLabel = UILabel()
     @objc dynamic var showsExpandedProcess = false {
         didSet {
@@ -72,7 +72,7 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let top = verticalPadding
+        let top = inset.top
         let textWidth = bounds.width
         textView.frame = CGRect(x: 0, y: top, width: textWidth, height: textHeight)
         placeholderLabel.frame = textView.frame
@@ -110,7 +110,7 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
         let height = ceil(min(max(measured, font.lineHeight), maxTextHeight))
         guard height != textHeight else { return }
         textHeight = height
-        preferredHeight = height + verticalPadding * 2
+        preferredHeight = max(height + inset.top + inset.bottom, ComposerMetrics.Input.minHeight)
         setNeedsLayout()
         if animated {
             doWithAnimation { [weak self] in self?.superview?.layoutIfNeeded() }

@@ -131,9 +131,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
             make.centerX.equalTo(safe)
             make.width.lessThanOrEqualTo(750)
-            make.leading.greaterThanOrEqualTo(safe)
-            make.trailing.lessThanOrEqualTo(safe)
-            make.width.equalTo(safe).priority(.low)
+            make.leading.greaterThanOrEqualTo(safe).offset(16)
+            make.trailing.lessThanOrEqualTo(safe).offset(-16)
+            make.width.equalTo(safe).offset(-32).priority(.low)
         }
         composerBackground.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview()

@@ -16,6 +16,13 @@ enum ComposerMetrics {
         static let ground: CGFloat = 20
     }
 
+    enum Input {
+        /// The text band and the model row beneath it share one card.
+        static let minHeight: CGFloat = 68
+        static let maxHeight: CGFloat = 260
+        static let inset = UIEdgeInsets(top: 10, left: 16, bottom: 6, right: 16)
+    }
+
     enum Send {
         static let diameter: CGFloat = 36
         static let iconSize: CGFloat = 18

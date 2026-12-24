@@ -199,32 +199,35 @@ class ComposerView: ComposerSectionView {
         }
 
         let cardTop = y
-        let horizontal: CGFloat = 14
-        let vertical: CGFloat = 8
+        let horizontal = ComposerMetrics.Input.inset.left
+        let bottomRoom = ComposerMetrics.Input.inset.bottom
         if presenting {
             let height = approvalSection.preferredHeight
             cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: height)
             approvalSection.frame = cardView.frame.insetBy(dx: ChatMarkdownView.blockSpacing, dy: 0)
             dropContainer.frame = cardView.frame
         } else {
-            var innerY = cardTop + vertical
+            var innerY = cardTop
             let innerWidth = max(0, width - horizontal * 2)
             if attachmentsBar.preferredHeight > 0 {
                 attachmentsBar.isHidden = false
-                attachmentsBar.frame = directionalFrame(CGRect(x: spacing + horizontal, y: innerY, width: innerWidth, height: attachmentsBar.preferredHeight))
-                innerY = attachmentsBar.frame.maxY + 6
+                attachmentsBar.frame = directionalFrame(CGRect(x: spacing, y: innerY, width: width, height: attachmentsBar.preferredHeight))
+                innerY = attachmentsBar.frame.maxY + spacing
             } else {
                 attachmentsBar.isHidden = true
             }
             inputEditor.frame = directionalFrame(CGRect(x: spacing + horizontal, y: innerY, width: innerWidth, height: inputEditor.preferredHeight))
             innerY = inputEditor.frame.maxY
             if modelBar.preferredHeight > 0 {
-                innerY += 4
-                modelBar.frame = directionalFrame(CGRect(x: spacing + horizontal, y: innerY, width: innerWidth, height: modelBar.preferredHeight))
-                innerY = modelBar.frame.maxY
+                modelBar.frame = directionalFrame(CGRect(
+                    x: spacing + horizontal,
+                    y: innerY - bottomRoom,
+                    width: innerWidth,
+                    height: modelBar.preferredHeight,
+                ))
+                innerY = modelBar.frame.maxY + bottomRoom
             }
-            let cardBottom = innerY + vertical
-            cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: cardBottom - cardTop)
+            cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: innerY - cardTop)
             dropContainer.frame = cardView.frame
         }
 
