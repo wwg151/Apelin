@@ -90,15 +90,26 @@ final class ComposerModelBar: ComposerSectionView {
         setControl(effortButton, visible: false)
         setControl(tierButton, visible: false)
         setControl(branchButton, visible: false)
-        setModelName(nil)
+        setModel(nil, model: nil)
         updateSendButton()
         setVisible(true)
     }
 
-    @objc dynamic func setModelName(_ name: String?) {
+    /// The mark of the model that will answer, ported from Luros: whose model
+    /// the name says it is, and the provider's own where the name says nothing
+    /// — its artwork, or a plain symbol for a provider the bundle has none for.
+    @objc dynamic func setModel(_ provider: AgentProvider?, accountName: String? = nil, model: String?) {
         updateControls { [self] in
+            let mark = model.flatMap(ModelBrand.brand(for:))?.icon ?? provider?.icon
+            if let mark {
+                modelButton.iconView.image = mark.withRenderingMode(.alwaysOriginal)
+            } else {
+                modelButton.iconView.image = UIImage(systemName: "cpu")?.withRenderingMode(.alwaysTemplate)
+            }
             modelButton.accessibilityLabel = String(localized: "Select Model")
-            modelButton.accessibilityValue = name
+            modelButton.accessibilityValue = [accountName ?? provider?.displayName, model]
+                .compactMap { $0 }
+                .joined(separator: ", ")
         }
     }
 

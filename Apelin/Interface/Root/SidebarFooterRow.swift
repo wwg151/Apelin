@@ -11,8 +11,8 @@ final class SidebarFooterRow: UIControl {
     init(symbol: String, title: String, action: @escaping () -> Void) {
         self.action = action
         super.init(frame: .zero)
-        backgroundColor = .secondarySystemBackground
-        layer.cornerRadius = 14
+        backgroundColor = UIAccessibility.isReduceTransparencyEnabled ? .secondarySystemGroupedBackground : .secondarySystemFill
+        layer.cornerRadius = 12
         layer.cornerCurve = .continuous
         clipsToBounds = true
 
@@ -61,5 +61,10 @@ final class SidebarFooterRow: UIControl {
 
     override var isHighlighted: Bool {
         didSet { alpha = isHighlighted ? 0.6 : 1 }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        backgroundColor = UIAccessibility.isReduceTransparencyEnabled ? .secondarySystemGroupedBackground : .secondarySystemFill
     }
 }

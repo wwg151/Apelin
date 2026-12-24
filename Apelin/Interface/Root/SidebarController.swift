@@ -79,17 +79,6 @@ final class SidebarController: UIViewController {
         )
     }
 
-    private lazy var newProjectButton = UIButton(configuration: {
-        var config = UIButton.Configuration.plain()
-        config.title = String(localized: "New Project")
-        config.image = UIImage(systemName: "folder.badge.plus")
-        config.imagePadding = 5
-        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .regular)
-        config.baseForegroundColor = .label
-        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
-        return config
-    }(), primaryAction: UIAction { [weak self] _ in self?.openNewProject() })
-
     private let content = UIView()
 
     private lazy var settingsRow = SidebarFooterRow(
@@ -113,29 +102,20 @@ final class SidebarController: UIViewController {
         }
 
         view.addSubview(tabs)
-        view.addSubview(newProjectButton)
         view.addSubview(content)
         view.addSubview(settingsRow)
 
-        newProjectButton.setContentCompressionResistancePriority(.required, for: .horizontal)
-        newProjectButton.setContentHuggingPriority(.required, for: .horizontal)
         tabs.snp.makeConstraints { make in
             make.top.equalTo(view.safeAreaLayoutGuide).offset(10)
-            make.leading.equalTo(view).offset(16)
-            make.height.equalTo(36)
-            make.trailing.equalTo(newProjectButton.snp.leading).offset(-6)
-        }
-        newProjectButton.snp.makeConstraints { make in
-            make.centerY.equalTo(tabs)
-            make.trailing.equalTo(view).offset(-12)
-            make.height.equalTo(36)
+            make.leading.trailing.equalTo(view).inset(16)
+            make.height.equalTo(42)
         }
         settingsRow.snp.makeConstraints { make in
             make.leading.trailing.equalTo(view).inset(16)
             make.bottom.equalTo(view.safeAreaLayoutGuide).inset(10)
         }
         content.snp.makeConstraints { make in
-            make.top.equalTo(tabs.snp.bottom).offset(10)
+            make.top.equalTo(tabs.snp.bottom).offset(12)
             make.leading.trailing.equalTo(view)
             make.bottom.equalTo(settingsRow.snp.top).offset(-10)
         }

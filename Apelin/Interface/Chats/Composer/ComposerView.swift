@@ -1,4 +1,5 @@
 import ApelinCore
+import ApelinProtocol
 import UIKit
 
 /// The composer at the foot of a conversation: its bands stacked top to
@@ -10,7 +11,14 @@ class ComposerView: ComposerSectionView {
     let approvalSection = ComposerApprovalSection()
     let modelBar = ComposerModelBar()
     let todoPanel = ComposerTodoPanel()
+    /// What the context has left, opened from the ring on the model row. It
+    /// sits above the card and closes on a second tap of the ring, as Luros's
+    /// does.
+    let contextPanel = ComposerContextPanel()
     let spacing: CGFloat = 10
+    /// What the context panel's button asks for.
+    var onCompactContext: (() -> Void)?
+    private var isLayingOut = false
     weak var delegate: Delegate?
 
     private let inputEditor = ComposerInputView()
@@ -40,7 +48,7 @@ class ComposerView: ComposerSectionView {
         fittingHeightConstraint.priority = .defaultHigh
         fittingHeightConstraint.isActive = true
 
-        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, dropContainer].forEach(addSubview)
+        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, contextPanel, dropContainer].forEach(addSubview)
         for view in [cardView, dropContainer] {
             view.layer.cornerRadius = ComposerMetrics.Radius.ground
             view.layer.cornerCurve = .continuous
@@ -90,8 +98,37 @@ class ComposerView: ComposerSectionView {
             controlPanel.toggle()
         }
         modelBar.onSendTapped = { [weak self] in self?.submitValues() }
+        modelBar.onContextTapped = { [weak self] in self?.toggleContextPanel() }
+        contextPanel.onCompact = { [weak self] in self?.onCompactContext?() }
         inputEditor.hasAttachments = !currentDraft.attachments.isEmpty
         subviewHeightDidChange()
+    }
+
+    /// Opens or folds the context banner, telling the composer to lay out the
+    /// height it takes.
+    @objc dynamic func toggleContextPanel() {
+        contextPanel.setWidth(max(0, bounds.width - spacing * 2))
+        contextPanel.setExpanded(!contextPanel.isExpanded)
+        setNeedsLayout()
+    }
+
+    func setContext(_ usage: ChatContextUsage?, compactable: Bool, compacting: Bool) {
+        contextPanel.set(
+            usedTokens: usage?.tokens ?? 0,
+            limitTokens: usage?.window ?? 0,
+            compactable: compactable,
+            compacting: compacting,
+        )
+    }
+
+    /// During a layout pass a changed subview height only asks for another
+    /// one, so measuring the banner cannot re-enter the layout it is part of.
+    @objc override dynamic func subviewHeightDidChange() {
+        if isLayingOut {
+            setNeedsLayout()
+        } else {
+            super.subviewHeightDidChange()
+        }
     }
 
     @objc override dynamic func preferredHeightDidChange() {
@@ -103,6 +140,8 @@ class ComposerView: ComposerSectionView {
     }
 
     override func layoutSubviews() {
+        isLayingOut = true
+        defer { isLayingOut = false }
         super.layoutSubviews()
         let presenting = approvalSection.isPresentingRequest
         for band in [attachmentsBar, inputEditor, modelBar] {
@@ -119,6 +158,15 @@ class ComposerView: ComposerSectionView {
             y = todoPanel.frame.maxY + spacing
         } else {
             todoPanel.isHidden = true
+        }
+
+        contextPanel.isHidden = presenting || !contextPanel.isExpanded
+        if !presenting, contextPanel.isExpanded {
+            contextPanel.setWidth(width)
+            if contextPanel.preferredHeight > 0 {
+                contextPanel.frame = directionalFrame(CGRect(x: spacing, y: y, width: width, height: contextPanel.preferredHeight))
+                y = contextPanel.frame.maxY + spacing
+            }
         }
 
         let cardTop = y
@@ -166,6 +214,7 @@ class ComposerView: ComposerSectionView {
         if message != nil {
             inputEditor.endEditing(true)
             controlPanel.close()
+            contextPanel.setExpanded(false)
         }
         approvalSection.show(message)
         todoPanel.holdFolded(message != nil)

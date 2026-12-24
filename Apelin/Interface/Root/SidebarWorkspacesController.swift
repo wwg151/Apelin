@@ -26,6 +26,23 @@ final class SidebarWorkspacesController: UIViewController {
     private var current: ProjectSummary?
     private var chats: [ChatSummary] = []
 
+    /// The way to make another workspace: at the top right of this page,
+    /// under the tabs, as Luros has it.
+    private lazy var newButton: UIButton = {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = String(localized: "New Project")
+        configuration.image = UIImage(systemName: "plus")
+        configuration.imagePadding = 6
+        configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 8)
+        let button = UIButton(configuration: configuration)
+        button.titleLabel?.font = UIFont.preferredFont(forTextStyle: .subheadline)
+        button.setContentHuggingPriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.addAction(UIAction { [weak self] _ in self?.onCreate?() }, for: .touchUpInside)
+        return button
+    }()
+
     private let tableView = FirstFillTableView(frame: .zero, style: .insetGrouped).then {
         $0.backgroundColor = .clear
         $0.register(UITableViewCell.self, forCellReuseIdentifier: "workspace")
@@ -41,12 +58,18 @@ final class SidebarWorkspacesController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        view.addSubview(newButton)
         view.addSubview(tableView)
+        newButton.snp.makeConstraints { make in
+            make.top.equalToSuperview().offset(4)
+            make.trailing.equalToSuperview().offset(-16)
+            make.height.equalTo(28)
+        }
         tableView.delegate = self
-        tableView.snp.makeConstraints { $0.edges.equalToSuperview() }
-        let top = UIView()
-        top.backgroundColor = .clear
-        tableView.tableHeaderView = top
+        tableView.snp.makeConstraints { make in
+            make.top.equalTo(newButton.snp.bottom).offset(4)
+            make.leading.trailing.bottom.equalToSuperview()
+        }
         applySnapshot()
     }
 

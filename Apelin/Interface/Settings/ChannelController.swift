@@ -36,6 +36,7 @@ final class ChannelController: FormTableController {
         case commands
     }
 
+    private static let selectedChannelKey = "clawBot.selectedChannel"
     private var selectedSection: Section = .weChat
     private lazy var channelPicker: UISegmentedControl = {
         let control = UISegmentedControl(items: [
@@ -45,12 +46,46 @@ final class ChannelController: FormTableController {
         control.selectedSegmentIndex = 0
         control.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            selectedSection = channelPicker.selectedSegmentIndex == 1 ? .qq : .weChat
-            tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: -tableView.adjustedContentInset.top), animated: false)
-            updateRows(animatingDifferences: false)
+            selectChannel(channelPicker.selectedSegmentIndex == 1 ? .qq : .weChat)
         }, for: .valueChanged)
         return control
     }()
+
+    private func selectChannel(_ section: Section) {
+        guard section != selectedSection else { return }
+        selectedSection = section
+        UserDefaults.standard.set(section == .qq ? "qq" : "weChat", forKey: Self.selectedChannelKey)
+        tableView.setContentOffset(CGPoint(x: tableView.contentOffset.x, y: -tableView.adjustedContentInset.top), animated: false)
+        pinChannelPicker()
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            updateRows(animatingDifferences: false)
+            return
+        }
+        UIView.transition(with: tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { [weak self] in
+            self?.updateRows(animatingDifferences: false)
+        }
+    }
+
+    /// The picker stays at the top while the settings below scroll under it.
+    private func pinChannelPicker() {
+        guard let header = tableView.tableHeaderView else { return }
+        if tableView.bounds.width > 0, abs(header.frame.width - tableView.bounds.width) > 0.5 {
+            var frame = header.frame
+            frame.size.width = tableView.bounds.width
+            header.frame = frame
+        }
+        let y = tableView.contentOffset.y + tableView.adjustedContentInset.top
+        if header.frame.origin.y != y {
+            var frame = header.frame
+            frame.origin.y = y
+            header.frame = frame
+        }
+        tableView.bringSubviewToFront(header)
+    }
+
+    override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        pinChannelPicker()
+    }
 
     private var states: [ChannelKind: ChannelState] = [:]
     private var changing: Set<ChannelKind> = []
@@ -67,6 +102,7 @@ final class ChannelController: FormTableController {
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.backButtonDisplayMode = .minimal
         let header = UIView(frame: CGRect(x: 0, y: 0, width: tableView.bounds.width, height: 52))
+        header.backgroundColor = .systemGroupedBackground
         let margins = header.layoutMarginsGuide
         channelPicker.translatesAutoresizingMaskIntoConstraints = false
         header.addSubview(channelPicker)
@@ -76,12 +112,18 @@ final class ChannelController: FormTableController {
             channelPicker.centerYAnchor.constraint(equalTo: header.centerYAnchor),
         ])
         tableView.tableHeaderView = header
+        tableView.bringSubviewToFront(header)
+        if UserDefaults.standard.string(forKey: Self.selectedChannelKey) == "qq" {
+            selectedSection = .qq
+            channelPicker.selectedSegmentIndex = 1
+        }
         updateRows()
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         tableView.tableHeaderView?.directionalLayoutMargins = tableView.directionalLayoutMargins
+        pinChannelPicker()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -222,7 +264,7 @@ final class ChannelController: FormTableController {
             return .action("code", title: rowTitle(.code)) { [weak self] in self?.askForNumber() }
         case .signIn:
             return .value(
-                "signIn", title: rowTitle(.signIn), style: .value1, accessory: .disclosureIndicator,
+                "signIn", title: rowTitle(.signIn, kind: state.kind), style: .value1, accessory: .disclosureIndicator,
                 onSelect: { [weak self] in
                     self?.change(kind) { try await ApelinService.app.channelSignIn(kind: kind) }
                 },
@@ -231,7 +273,7 @@ final class ChannelController: FormTableController {
             return .action("manualSignIn", title: rowTitle(.manualSignIn)) { [weak self] in self?.askForQQCredentials() }
         case .pair:
             return .value(
-                "pair", title: rowTitle(.pair), style: .value1, textColor: .tintColor, onSelect: { [weak self] in
+                "pair", title: rowTitle(.pair), style: .value1, textColor: .tintColor, accessory: .disclosureIndicator, onSelect: { [weak self] in
                     if let command = self?.states[kind]?.qqPairingCommand { self?.showQQPairing(command) }
                 },
             )
@@ -342,13 +384,13 @@ final class ChannelController: FormTableController {
         }
     }
 
-    private func rowTitle(_ row: Row) -> String {
+    private func rowTitle(_ row: Row, kind: ChannelKind? = nil) -> String {
         switch row {
         case .status: String(localized: "Connection Status")
         case .enabled: String(localized: "Enabled")
         case .scan, .commands: ""
         case .code: String(localized: "Enter the number WeChat shows")
-        case .signIn: String(localized: "Sign In")
+        case .signIn: kind == .weChatClawBot ? String(localized: "Scan to Sign In") : String(localized: "Sign In")
         case .manualSignIn: String(localized: "Connect with AppID and AppSecret")
         case .pair: String(localized: "Pair QQ account")
         case .qqOpenID: String(localized: "QQ OpenID")
