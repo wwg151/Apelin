@@ -12,30 +12,24 @@ import UIKit
 final class ComposerModelBar: ComposerSectionView {
     let modePill = ComposerModePill()
     let gitButton = ComposerIconButton(symbolName: "arrow.triangle.branch", label: String(localized: "Git"))
-    let workflowButton = UIButton(type: .system)
+    let workflowButton = UIButton(type: .custom)
 
     static func workflowIcon(_ multi: Bool) -> UIImage? {
-        let colors: [UIColor] = multi ? [.systemBlue, .systemPurple, .systemOrange] : [.systemBlue]
-        return UIImage(systemName: multi ? "person.3.fill" : "person.fill",
-                       withConfiguration: UIImage.SymbolConfiguration(paletteColors: colors))?
-            .withRenderingMode(.alwaysOriginal)
+        // Paint each person independently, even on systems with single-layer symbols.
+        guard let person = UIImage(systemName: "person.fill") else { return nil }
+        return UIGraphicsImageRenderer(size: CGSize(width: 28, height: 22)).image { _ in
+            if multi {
+                person.withTintColor(.systemPurple, renderingMode: .alwaysOriginal)
+                    .draw(in: CGRect(x: 12, y: 2, width: 16, height: 16))
+            }
+            person.withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
+                .draw(in: CGRect(x: multi ? 0 : 4, y: multi ? 4 : 1, width: multi ? 18 : 20, height: multi ? 18 : 20))
+        }.withRenderingMode(.alwaysOriginal)
     }
 
-    /// The mark beside the workflow icon: one character so the row keeps its
-    /// room, while VoiceOver reads the full mode name.
-    private var workflowTitle = ""
-
     func setWorkflowMode(_ collaborative: Bool) {
-        let title = collaborative ? String(localized: "Multi") : String(localized: "Single")
-        let spoken = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
-        workflowTitle = title
         workflowButton.setImage(Self.workflowIcon(collaborative), for: .normal)
-        workflowButton.setTitle(title, for: .normal)
-        workflowButton.accessibilityLabel = spoken
-        workflowButton.tintColor = collaborative ? .tintColor : .secondaryLabel
-        workflowButton.setTitleColor(workflowButton.tintColor, for: .normal)
-        workflowButton.backgroundColor = collaborative ? UIColor.tintColor.withAlphaComponent(0.12) : .clear
-        setNeedsLayout()
+        workflowButton.accessibilityLabel = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
     }
     let modelButton = ComposerIconButton(symbolName: "cpu", label: String(localized: "Select Model"))
     private let effortButton = ComposerIconButton(symbolName: "sparkles", label: String(localized: "Reasoning Effort"))
@@ -77,8 +71,6 @@ final class ComposerModelBar: ComposerSectionView {
         gitButton.iconInset = 5
         addSubview(workflowButton)
         workflowButton.showsMenuAsPrimaryAction = true
-        workflowButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
-        workflowButton.layer.cornerRadius = 16
         setWorkflowMode(false)
         modePill.onChange = { [weak self] mode in
             self?.setNeedsLayout()
@@ -271,17 +263,19 @@ final class ComposerModelBar: ComposerSectionView {
         addButton.iconInset = (addSize - ComposerMetrics.Send.iconSize) / 2
         // Reserve the workflow button before laying out optional controls.
         let end = addFrame.minX - spacing
-        let title = workflowTitle
-        let expanded = ceil((title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium)]).width) + 38
-        let width = expanded
+        let width: CGFloat = 32
         workflowButton.frame = directionalFrame(CGRect(x: end - width, y: (bounds.height - 32) / 2, width: width, height: 32))
         let gitFrame = CGRect(x: end - width - spacing - 32, y: (bounds.height - 32) / 2, width: 32, height: 32)
         gitButton.frame = directionalFrame(gitFrame)
         let maxRight = gitFrame.minX - spacing
 
-        // Reserve the ring before fitting optional controls, but keep its reading order.
+        // Fit the model and effort before reserving the ring on narrow rows.
         let ringSize = ComposerUsageButton.size
-        let showsUsage = !usageButton.isHidden
+        let pillMinimum: CGFloat = 42
+        let gap = ComposerMetrics.Spacing.sm
+        let iconCount: CGFloat = efforts.isEmpty ? 1 : 2
+        let requiredGaps = gap + (iconCount - 1) * spacing
+        let showsUsage = !usageButton.isHidden && maxRight >= pillMinimum + requiredGaps + 24 * iconCount + spacing + ringSize
         let beforeRing = maxRight - (showsUsage ? ringSize + spacing : 0)
         var limit = beforeRing
         var x: CGFloat = 0
@@ -305,10 +299,8 @@ final class ComposerModelBar: ComposerSectionView {
         // do, which model answers, how hard it thinks, how fast, how full the
         // context is and whether it compacts itself.
         let pillSize = modePill.intrinsicContentSize
-        let iconSize: CGFloat = 32
-        let preferredIcons = iconSize + (efforts.isEmpty ? 0 : iconSize + spacing)
-        let pillBudget = beforeRing - ComposerMetrics.Spacing.sm
-        let pillWidth = min(pillSize.width, max(0, pillBudget), max(42, pillBudget - preferredIcons))
+        let iconSize = min(32, max(24, floor((beforeRing - pillMinimum - requiredGaps) / iconCount)))
+        let pillWidth = min(pillSize.width, max(0, beforeRing - requiredGaps - iconCount * iconSize))
         modePill.frame = directionalFrame(CGRect(
             x: x,
             y: (bounds.height - pillSize.height) / 2,

@@ -1273,16 +1273,22 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             let modes = [false, true].map { multi in
                 UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
                          image: ComposerModelBar.workflowIcon(multi),
-                         attributes: locked ? .disabled : [], state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
+                         attributes: locked ? .disabled : (multi ? .keepsMenuPresented : []), state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
                     guard let self, self.canChangeWorkflow(id) else { return }
                     var next = self.workflowSettings(project)
                     next.modelMode = multi ? .multi : .single
                     next.save(key)
                     self.refreshWorkflowMode()
+                    if multi {
+                        self.composer.modelBar.workflowButton.contextMenuInteraction?.updateVisibleMenu { [weak self] menu in
+                            guard let self, self.chat?.id == id else { return menu }
+                            return menu.replacingChildren(self.workflowItems(id, project: project, choices: choices, quick: true))
+                        }
+                    }
                 }
             }
-            let stages = configure("", key, active).children.dropFirst()
-            let roleChoices = active.enabled && active.modelMode == .multi ? Array(stages) : []
+            // Choosing stage models is independent of enabling automatic routing.
+            let roleChoices = Array(configure("", key, active).children.dropFirst())
             return [workflowMenu(id, project: project),
                     UIMenu(options: .displayInline, children: modes),
                     UIMenu(options: .displayInline, children: roleChoices)]
