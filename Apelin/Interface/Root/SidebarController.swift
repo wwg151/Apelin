@@ -210,9 +210,11 @@ final class SidebarController: UIViewController {
         sessions.select(summary)
     }
 
-    /// Kept as the name Apelin's root calls.
+    /// Restoration and deep links must open the detail even when the row
+    /// is already highlighted. Only a user pick should dismiss the drawer.
     func select(_ summary: ChatSummary) {
         highlight(summary)
+        onSelect?(summary, false)
     }
 
     var selectedChat: ChatSummary? {
