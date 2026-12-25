@@ -46,6 +46,15 @@ func checkWorkflowComposer() throws {
     switched.modelMode = .multi
     switched.save(project: "one", defaults: defaults)
     check(settings("one").resolvedStages(single: c) == [a, b, c])
+    let damaged = Data("{".utf8)
+    defaults.set(damaged, forKey: "workflow.project.broken")
+    check(settings("broken").modelMode == .single)
+    check(defaults.data(forKey: "workflow.project.broken") == damaged)
+    multiSettings.save(project: "broken", defaults: defaults)
+    check(settings("broken").stages == [a, b, c])
+    check(defaults.dictionaryRepresentation().contains { key, value in
+        key.hasPrefix("workflow.unreadable.broken.") && (value as? Data) == damaged
+    })
     let encodedLegacy = try JSONEncoder().encode(multiSettings)
     var legacyObject = try JSONSerialization.jsonObject(with: encodedLegacy) as! [String: Any]
     legacyObject["enabled"] = false

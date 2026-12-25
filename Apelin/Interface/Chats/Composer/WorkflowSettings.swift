@@ -33,11 +33,19 @@ struct WorkflowSettings: Codable {
 
     func save(project: String, defaults: UserDefaults = .standard) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        defaults.set(data, forKey: "workflow.project." + project)
+        let key = "workflow.project." + project
+        if let original = defaults.object(forKey: key) {
+            let previous = (original as? Data).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
+            if previous?.stages.count != 3 {
+                defaults.set(original, forKey: "workflow.unreadable.\(project).\(UUID().uuidString)")
+            }
+        }
+        defaults.set(data, forKey: key)
         NotificationCenter.default.post(name: Self.didChange, object: project)
     }
 
     static func effective(_ project: String?, defaults: UserDefaults = .standard) -> Self {
+        // persisted-read: read-only fallback; save preserves the unreadable project preference before replacement.
         guard let project, let data = defaults.data(forKey: "workflow.project." + project),
               let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
         guard value.stages.count == 3 else { return Self(modelMode: value.modelMode) }
