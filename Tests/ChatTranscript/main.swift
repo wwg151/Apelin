@@ -128,6 +128,13 @@ private func checkCoreTranscript() throws {
     check(transcript(nextRun).messages.last?.receivedTokens == nil && transcript(nextRun + [received(11, 3)]).messages.last?.receivedTokens == 3 && transcript(Array(running.prefix(3))).messages.last?.receivedTokens == nil)
     check(transcript(running).messages.map(\.id) == transcript(running.filter { $0.kind != "received" }).messages.map(\.id))
 
+    // Progress state/tool-result events must keep the same turn active until a
+    // terminal state or finished event arrives.
+    let stateProgress = [prompt(20, "Keep working"), event(21, "messageStarted"), stateEvent(22, .running), toolCall(23, "p", "file_list"), toolResult(24, "p", "done")]
+    check(transcript(stateProgress).isWorking && transcript(stateProgress).messages.last?.role.isThinking == true)
+    check(transcript(stateProgress + [stateEvent(25, .succeeded)]).isWorking == false)
+    check(transcript(stateProgress + [event(25, "finished")]).isWorking == false)
+
     let replying = patched + [event(8, "messageStarted"), textEvent(9, "text", "Done: the hook is on."), received(10, 1400)]
     let settlingRows = transcript(replying).messages
     let summaryAbove = settlingRows[settlingRows.count - 2]

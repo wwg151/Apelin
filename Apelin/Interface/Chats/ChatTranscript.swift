@@ -115,6 +115,10 @@ struct ChatTranscript {
             case "reconnecting", "waitingForNetwork":
                 recovery = event.kind == "reconnecting" ? .reconnecting : .waitingForNetwork
             case "thinking", "toolCallPreparing":
+                // Activity events are authoritative that the turn is still alive. This
+                // matters when a runtime update cleared the summary between a tool
+                // result and the next reasoning chunk.
+                isWorking = true
                 if thinking == nil {
                     startThinking(id: id, at: event.time)
                 }
@@ -122,6 +126,7 @@ struct ChatTranscript {
                     rows[thinking.index].text += text
                 }
             case "text", "message":
+                isWorking = true
                 finishThinking(at: event.time)
                 guard !text.isEmpty else { break }
                 unanswered = nil
@@ -132,6 +137,7 @@ struct ChatTranscript {
                 rows[assistant!].text = event.kind == "message" ? text : rows[assistant!].text + text
                 if event.kind == "message" { stampReply(at: event.time) }
             case "toolCall":
+                isWorking = true
                 if thinking == nil, Self.standInAnchor(after: rows, unanswered: unanswered) != nil {
                     startThinking(id: id, at: event.time)
                 }
@@ -149,6 +155,9 @@ struct ChatTranscript {
                 }
                 add(row)
             case "toolResult":
+                // A tool result belongs to the still-open turn. Keep the activity
+                // row alive even if an interleaved runtime snapshot cleared it.
+                isWorking = true
                 if let toolID = payload?["id"]?.stringValue, let index = toolRows[toolID] {
                     let output = payload?["output"]?.stringValue ?? ""
                     rows[index].detail += "\n\n" + output
@@ -209,14 +218,26 @@ struct ChatTranscript {
                 if let usage = ChatContextUsage(payload) {
                     contextUsage = usage
                 }
-            case "finished",
-                 TaskEvent.stateKind where Self.endsTask(event):
+            case TaskEvent.stateKind:
+                guard let state = payload?["state"]?.stringValue.flatMap(TaskState.init(rawValue)) else { break }
+                if state.isTerminal {
+                    finishThinking(at: event.time)
+                    if turnStart != nil || turnUsage != nil { stampReply(at: event.time) }
+                    turnStart = nil
+                    turnUsage = nil
+                    isCompacting = false
+                    (isWorking, receivedTokens) = (false, nil)
+                } else {
+                    // queued/running/waitingForApproval are progress updates, not
+                    // an end marker. They must not close the current activity row.
+                    isWorking = true
+                }
+            case "finished":
                 finishThinking(at: event.time)
                 if turnStart != nil || turnUsage != nil { stampReply(at: event.time) }
                 turnStart = nil
                 turnUsage = nil
-                assistant = event.kind == "finished" ? nil : assistant
-                isCompacting = event.kind == "finished" ? isCompacting : false
+                assistant = nil
                 (isWorking, receivedTokens) = (false, nil)
             case "compactionStarted":
                 isCompacting = true
