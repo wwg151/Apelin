@@ -51,7 +51,7 @@ final class ChatMessageRow: ListRowView {
     var onPreview: ((ComposerAttachment) -> Void)?
     var onPreviewImages: (([ComposerAttachment], UUID) -> Void)?
     @objc dynamic var onCopy: (() -> Void)?
-    @objc dynamic var onEditAndResend: (() -> Void)?
+    @objc dynamic var onRewind: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -68,11 +68,11 @@ final class ChatMessageRow: ListRowView {
         label.isSelectable = true
         label.delegate = ChatSelectionMenu.delegate
         label.isAccessibilityElement = true
-        Self.configureActionButton(copyButton, symbol: "doc.on.doc", label: String(localized: "Copy Message")) { [weak self] in
+        Self.configureActionButton(copyButton, symbol: "doc.on.doc", label: String(localized: "Copy")) { [weak self] in
             self?.onCopy?()
         }
-        Self.configureActionButton(editButton, symbol: "arrow.uturn.backward", label: String(localized: "Edit and Resend")) { [weak self] in
-            self?.onEditAndResend?()
+        Self.configureActionButton(editButton, symbol: "arrow.uturn.backward", label: String(localized: "Checkpoint & Rewind")) { [weak self] in
+            self?.onRewind?()
         }
         Self.configureActionButton(moreButton, symbol: "ellipsis", label: String(localized: "More")) { [weak self] in
             self?.onMore?()
@@ -106,9 +106,9 @@ final class ChatMessageRow: ListRowView {
     private static func configureActionButton(_ button: UIButton, symbol: String, label: String, action: @escaping () -> Void) {
         var config = UIButton.Configuration.plain()
         config.image = UIImage(systemName: symbol)
-        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .caption1, scale: .medium)
         config.baseForegroundColor = .secondaryLabel
-        config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 6)
+        config.contentInsets = .zero
         button.configuration = config
         button.accessibilityLabel = label
         button.isHidden = true
@@ -120,6 +120,26 @@ final class ChatMessageRow: ListRowView {
         fatalError("Use init(frame:)")
     }
 
+    private var copyReset: DispatchWorkItem?
+
+    func showCopied(for id: UUID) {
+        guard shownID == id else { return }
+        copyReset?.cancel()
+        copyButton.configuration?.image = UIImage(systemName: "checkmark")
+        copyButton.accessibilityLabel = String(localized: "Copied")
+        let reset = DispatchWorkItem { [weak self] in self?.clearCopyFeedback() }
+        copyReset = reset
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: reset)
+    }
+
+    private func clearCopyFeedback() {
+        guard let reset = copyReset else { return }
+        reset.cancel()
+        copyReset = nil
+        copyButton.configuration?.image = UIImage(systemName: "doc.on.doc")
+        copyButton.accessibilityLabel = String(localized: "Copy")
+    }
+
     override func prepareForReuse() {
         super.prepareForReuse()
         label.clearSelection()
@@ -128,6 +148,7 @@ final class ChatMessageRow: ListRowView {
         bubble.isHidden = true
         senderLabel.text = nil
         senderLabel.isHidden = true
+        clearCopyFeedback()
         shownID = nil
         finishesStreamWhenStill = false
         markdownView.reset()
@@ -150,11 +171,12 @@ final class ChatMessageRow: ListRowView {
         onPreview = nil
         onPreviewImages = nil
         onCopy = nil
-        onEditAndResend = nil
+        onRewind = nil
     }
 
     func show(_ message: ChatMessage, isStreaming: Bool = false) {
         let isSameMessage = shownID == message.id
+        if !isSameMessage { clearCopyFeedback() }
         isUser = message.role == .user
         label.attributedText = Self.attributedText(message.text)
         label.accessibilityLabel = message.text

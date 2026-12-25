@@ -293,10 +293,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 row.onPreviewImages = { [weak self] in self?.previewAttachments($0, selectedID: $1) }
                 row.onMore = { [weak self, weak row, id = message.id] in
                     guard let self, row?.window != nil, chat?.id == chatID else { return }
-                    presentMessageMenu(for: id)
+                    presentMessageMenu(for: id, row: row)
                 }
-                row.onCopy = { [weak self] in self?.copyMessage(message) }
-                row.onEditAndResend = { [weak self] in self?.editAndResend(message) }
+                row.onCopy = { [weak self, weak row] in
+                    guard let self, chat?.id == chatID else { return }
+                    copyMessage(message, row: row)
+                }
+                row.onRewind = { [weak self, id = message.id] in
+                    guard let self, chat?.id == chatID else { return }
+                    presentRewind(for: id)
+                }
             }
         }
         view.insertSubview(messageList, at: 0)
@@ -688,29 +694,66 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
-    private func presentMessageMenu(for id: UUID) {
+    private func messagePreview(_ message: ChatMessage) -> String {
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? String(localized: "Attachment") : String(text.prefix(300))
+    }
+
+    private func presentRewind(for id: UUID) {
+        guard presentedViewController == nil, let chat,
+              let message = messages.first(where: { $0.id == id }), message.role == .user else { return }
+        let noCode = String(localized: "No code was saved before this message.")
+        var actions: [MessageActionSheet.Action] = [
+            .init(title: String(localized: "Restore Code and Conversation"), subtitle: noCode,
+                  symbol: "arrow.counterclockwise"),
+            .init(title: String(localized: "Restore Conversation Only"),
+                  subtitle: String(localized: "Keeps the code as it is and takes the chat back to before this message."),
+                  symbol: "text.bubble"),
+            .init(title: String(localized: "Restore Code Only"), subtitle: noCode,
+                  symbol: "chevron.left.forwardslash.chevron.right"),
+        ]
+        if !chat.isWorking { actions.append(resendAction(message, chatID: chat.id)) }
+        let sheet = MessageActionSheet(title: String(localized: "Checkpoint & Rewind"),
+                                       preview: messagePreview(message), actions: actions)
+        MessageActionSheet.present(sheet, from: self)
+    }
+
+    private func resendAction(_ message: ChatMessage, chatID: UUID) -> MessageActionSheet.Action {
+        .init(title: String(localized: "Edit and Resend"), symbol: "pencil") { [weak self] in
+            guard let self, self.chat?.id == chatID, self.chat?.isWorking == false else { return }
+            editAndResend(message)
+        }
+    }
+
+    private func presentMessageMenu(for id: UUID, row: ChatMessageRow?) {
         guard presentedViewController == nil, let chat,
               let message = messages.first(where: { $0.id == id }), !message.text.isEmpty else { return }
         let chatID = chat.id
         var actions: [MessageActionSheet.Action] = []
-        if message.role == .user, !chat.isWorking {
-            actions.append(.init(title: String(localized: "Edit and Resend"), symbol: "pencil") { [weak self] in
-                guard let self, self.chat?.id == chatID, self.chat?.isWorking == false else { return }
-                editAndResend(message)
-            })
+        if !chat.isWorking {
+            if message.role == .user {
+                actions.append(resendAction(message, chatID: chatID))
+            } else {
+                actions.append(.init(title: String(localized: "Edit Message"), symbol: "pencil"))
+            }
         }
-        actions.append(.init(title: String(localized: "Copy Message"), symbol: "doc.on.doc") { [weak self] in
-            self?.copyMessage(message)
+        actions.append(.init(title: String(localized: "Copy Text"), symbol: "doc.on.doc") { [weak self, weak row] in
+            guard let self, self.chat?.id == chatID else { return }
+            copyMessage(message, row: row)
         })
-        let preview = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let sheet = MessageActionSheet(title: String(localized: "More"), preview: String(preview.prefix(300)), actions: actions)
+        actions.append(.init(title: String(localized: "Fork from Here"), symbol: "arrow.triangle.branch"))
+        if !chat.isWorking {
+            actions.append(.init(title: String(localized: "Delete Message"), symbol: "trash", destructive: true))
+        }
+        let sheet = MessageActionSheet(title: String(localized: "More"), preview: messagePreview(message), actions: actions)
         MessageActionSheet.present(sheet, from: self)
     }
 
-    private func copyMessage(_ message: ChatMessage) {
+    private func copyMessage(_ message: ChatMessage, row: ChatMessageRow?) {
         guard !message.text.isEmpty else { return }
         UIPasteboard.general.string = message.text
-        SPIndicator.present(title: String(localized: "Copied"), preset: .done, haptic: .success)
+        row?.showCopied(for: message.id)
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Copied"))
     }
 
     private func editAndResend(_ message: ChatMessage) {

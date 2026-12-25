@@ -5,8 +5,11 @@ import UIKit
 final class MessageActionSheet: UIViewController {
     struct Action {
         var title: String
+        var subtitle: String? = nil
         var symbol: String
-        var handler: () -> Void
+        var destructive = false
+        // A missing history operation must never look actionable.
+        var handler: (() -> Void)? = nil
     }
 
     private let heading: String
@@ -80,14 +83,25 @@ final class MessageActionSheet: UIViewController {
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)
         configuration.titleAlignment = .leading
         configuration.titleLineBreakMode = .byWordWrapping
-        configuration.baseForegroundColor = .label
+        configuration.subtitleLineBreakMode = .byWordWrapping
+        let color: UIColor = action.handler == nil ? .tertiaryLabel : (action.destructive ? .systemRed : .label)
+        configuration.baseForegroundColor = color
         configuration.attributedTitle = AttributedString(action.title, attributes: AttributeContainer([
             .font: UIFont.preferredFont(forTextStyle: .body),
-            .foregroundColor: UIColor.label,
+            .foregroundColor: color,
         ]))
+        if let subtitle = action.subtitle {
+            configuration.attributedSubtitle = AttributedString(subtitle, attributes: AttributeContainer([
+                .font: UIFont.preferredFont(forTextStyle: .footnote),
+                .foregroundColor: UIColor.secondaryLabel,
+            ]))
+        }
         let button = UIButton(configuration: configuration)
         button.contentHorizontalAlignment = .leading
-        let handler = action.handler
+        guard let handler = action.handler else {
+            button.isEnabled = false
+            return button
+        }
         button.addAction(UIAction { [weak self] _ in
             self?.dismiss(animated: true) { handler() }
         }, for: .touchUpInside)
