@@ -574,7 +574,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             let models = status.choices
             var action = WorkflowRequest(action: .approve, design: models.design, implementation: models.implementation, review: models.review)
             action.revision = status.revision
-            submitMessage(ComposerDraft(text: String(localized: "Approve") + " · " + ComposerMode.plan.pillTitle), workflow: action) {}
+            submitMessage(ComposerDraft(text: String(localized: "Approve") + " " + ComposerMode.plan.pillTitle), workflow: action) {}
             return
         }
         var ownerVerified: Bool?
@@ -600,7 +600,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
            let status = runtime.workflowStatus(id), status.phase == "approval",
            UserDefaults.standard.string(forKey: "workflow.dismissed." + id.uuidString) != status.revision.uuidString {
             let models = status.choices
-            let detail = [String(localized: "Approve") + " · " + ComposerMode.plan.pillTitle,
+            let detail = [String(localized: "Approve") + " " + ComposerMode.plan.pillTitle,
                           ComposerMode.build.pillTitle + ": " + models.implementation.provider.displayName + " / " + models.implementation.model,
                           String(localized: "Review") + ": " + models.review.provider.displayName + " / " + models.review.model,
                           String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")].joined(separator: "\n")
@@ -1369,7 +1369,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         var operations: [(WorkflowAction, String)] = []
         switch status.phase {
         case "approval":
-            operations = [(.approve, String(localized: "Approve") + " · " + ComposerMode.plan.pillTitle), (.revise, String(localized: "Edit") + " · " + ComposerMode.plan.pillTitle)]
+            operations = [(.approve, String(localized: "Approve") + " " + ComposerMode.plan.pillTitle), (.revise, String(localized: "Edit") + " " + ComposerMode.plan.pillTitle)]
         case "decision":
             for index in issues.indices {
                 items.append(UIKit.UIAction(title: issues[index], attributes: .keepsMenuPresented) { row in
