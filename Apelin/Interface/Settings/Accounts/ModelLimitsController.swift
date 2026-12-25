@@ -134,9 +134,12 @@ final class ModelLimitsController: FormTableController {
     private func choiceRow(tiers isTier: Bool) -> FormRow {
         let title = isTier ? String(localized: "Service Tiers") : String(localized: "Reasoning Efforts")
         let selected = isTier ? options.tiers.map(\.rawValue) : options.efforts.map(\.rawValue)
-        let known = (isTier ? tiers.map(\.rawValue) : efforts.map(\.rawValue)).joined(separator: ", ")
-        let fallback = known.isEmpty ? String(localized: "Automatic") : String(localized: "Automatic (\(known))")
-        return .value(isTier ? "tiers" : "efforts", title: title, detail: selected.isEmpty ? fallback : selected.joined(separator: ", "),
+        let available = isTier ? tiers.map(\.rawValue) : efforts.map(\.rawValue)
+        let names = (selected.isEmpty ? available : selected).map {
+            ParameterOptionsController.optionTitle($0, isTier: isTier)
+        }.joined(separator: ", ")
+        let detail = selected.isEmpty && !names.isEmpty ? String(localized: "Automatic (\(names))") : names
+        return .value(isTier ? "tiers" : "efforts", title: title, detail: detail.isEmpty ? String(localized: "Automatic") : detail,
                       systemImage: glyph, detailColor: .secondaryLabel, textLines: 0, detailLines: 0, accessory: .disclosureIndicator, onSelect: { [weak self] in
             guard let self else { return }
             let picker = ParameterOptionsController()
@@ -233,10 +236,19 @@ private final class ParameterOptionsController: FormTableController {
         refresh()
     }
 
+    static func optionTitle(_ value: String, isTier: Bool) -> String {
+        if isTier {
+            guard let tier = AgentServiceTier(rawValue: value) else { return value }
+            return tier == .priority ? String(localized: "Priority") : ComposerModelBar.title(for: tier)
+        }
+        guard let effort = AgentReasoningEffort(rawValue: value) else { return value }
+        return ComposerModelBar.title(for: effort)
+    }
+
     private func refresh() {
         let values = isTier ? AgentServiceTier.allCases.map(\.rawValue) : AgentReasoningEffort.allCases.map(\.rawValue)
         let rows: [FormRow] = values.map { value in
-            .checkmark(value, title: isTier ? value.capitalized : value, selected: selected.contains(value)) { [weak self] in
+            .checkmark(value, title: Self.optionTitle(value, isTier: isTier), selected: selected.contains(value)) { [weak self] in
                 guard let self else { return }
                 if !selected.insert(value).inserted { selected.remove(value) }
                 changed?(selected)
