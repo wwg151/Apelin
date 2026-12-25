@@ -2,7 +2,6 @@ import ApelinCore
 import ApelinProtocol
 import Darwin
 import Foundation
-import UniformTypeIdentifiers
 
 /// Owns chat history, drafts and live sessions independently of the selected page.
 @MainActor
@@ -426,8 +425,10 @@ final class ChatRuntime {
         let url = URL(fileURLWithPath: path)
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
               size <= ComposerBehavior.maxAttachmentBytes, let data = try? Data(contentsOf: url) else { return nil }
-        let isText = item.mimeType.hasPrefix("text/") || UTType(mimeType: item.mimeType)?.conforms(to: .text) == true
-        let file = ComposerAttachment(name: item.name, data: data, text: isText ? String(decoding: data.prefix(8192), as: UTF8.self) : nil, isImage: item.mimeType.hasPrefix("image/"))
+        guard data.count <= ComposerBehavior.maxAttachmentBytes else { return nil }
+        let file = item.mimeType.hasPrefix("image/") && ComposerAttachment.verifiedImageMIMEType(data) != nil
+            ? ComposerAttachment(name: item.name, data: data, isImage: true)
+            : ComposerAttachment.document(name: item.name, data: data)
         attachmentCache[path] = file
         return file
     }
@@ -509,10 +510,7 @@ final class ChatRuntime {
             try file.data.write(to: url, options: .atomic)
             let fd = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
             guard fd >= 0 else { throw POSIXError(.EIO) }
-            let mime = file.isImage
-                ? (file.data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg")
-                : (UTType(filenameExtension: (file.name as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream")
-            inputs.append(AgentInputAttachment(descriptor: DescriptorSlot(index: descriptors.count), name: file.name, mimeType: mime, video: part.video))
+            inputs.append(AgentInputAttachment(descriptor: DescriptorSlot(index: descriptors.count), name: file.name, mimeType: file.wireMIMEType, video: part.video))
             descriptors.append(OwnedDescriptor(adopting: fd))
         }
         let s = choice.single

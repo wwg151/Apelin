@@ -1,5 +1,4 @@
 import UIKit
-import UniformTypeIdentifiers
 
 /// Image album and document cards shared by user and assistant message rows.
 final class MessageAttachmentsView: UIView {
@@ -169,10 +168,10 @@ private final class MessagePictureTile: UIButton {
     }
 }
 
-private extension ComposerAttachment {
+extension ComposerAttachment {
     /// Also a video the agent showed, which has no frames of its own.
     var playsVideo: Bool {
-        video != nil || (text == nil && UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .movie) == true)
+        video != nil || (!isImage && format.mimeType.hasPrefix("video/"))
     }
 }
 
@@ -180,7 +179,13 @@ private final class MessageDocumentCard: UIControl {
     let item: ComposerAttachment
     private let name = UILabel()
     private let excerpt = UILabel()
+    private let thumbnail = UIImageView()
+    private static let thumbnailSide: CGFloat = 44
     private static let padding: CGFloat = 12
+
+    private static func thumbnailWidth(_ image: UIImage?, available: CGFloat) -> CGFloat {
+        image != nil && available >= 180 ? thumbnailSide + padding : 0
+    }
     private static let sizingExcerpt = UILabel()
 
     init(item: ComposerAttachment) {
@@ -199,6 +204,10 @@ private final class MessageDocumentCard: UIControl {
         excerpt.textColor = .secondaryLabel
         excerpt.numberOfLines = 3
         excerpt.text = Self.previewText(item)
+        thumbnail.image = MessageAttachmentPreviews.shared.thumbnail(for: item)
+        thumbnail.contentMode = .scaleAspectFit
+        thumbnail.isAccessibilityElement = false
+        addSubview(thumbnail)
         for label in [name, excerpt] {
             label.isUserInteractionEnabled = false
             addSubview(label)
@@ -206,6 +215,7 @@ private final class MessageDocumentCard: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = item.name
+        accessibilityValue = item.fileDetails
         accessibilityHint = String(localized: "Opens the attachment preview.")
         updateBorder()
     }
@@ -222,9 +232,14 @@ private final class MessageDocumentCard: UIControl {
     override func layoutSubviews() {
         super.layoutSubviews()
         let content = bounds.insetBy(dx: Self.padding, dy: Self.padding)
+        let reserved = Self.thumbnailWidth(thumbnail.image, available: bounds.width)
+        let side = min(Self.thumbnailSide, max(0, content.height))
+        thumbnail.isHidden = reserved == 0
+        thumbnail.frame = directionalFrame(CGRect(x: content.minX, y: content.minY, width: side, height: side))
+        let x = content.minX + reserved, width = max(0, content.width - reserved)
         let headerHeight = ceil(name.font.lineHeight)
-        name.frame = CGRect(x: content.minX, y: content.minY, width: content.width, height: headerHeight)
-        excerpt.frame = CGRect(x: content.minX, y: content.minY + headerHeight + 8, width: content.width, height: max(0, content.height - headerHeight - 8))
+        name.frame = directionalFrame(CGRect(x: x, y: content.minY, width: width, height: headerHeight))
+        excerpt.frame = directionalFrame(CGRect(x: x, y: content.minY + headerHeight + 8, width: width, height: max(0, content.height - headerHeight - 8)))
     }
 
     static func size(for item: ComposerAttachment, maxWidth: CGFloat, maxHeight: CGFloat) -> CGSize {
@@ -232,19 +247,25 @@ private final class MessageDocumentCard: UIControl {
         let nameFont = UIFont.systemFont(ofSize: excerptFont.pointSize, weight: .semibold)
         let preview = previewText(item)
         let nameWidth = (item.name as NSString).size(withAttributes: [.font: nameFont]).width
-        let textWidth = ((preview ?? "") as NSString).size(withAttributes: [.font: excerptFont]).width
-        let width = max(1, min(350, maxWidth, ceil(max(nameWidth, textWidth)) + padding * 2))
+        let textWidth = (preview as NSString).size(withAttributes: [.font: excerptFont]).width
+        let reserved = thumbnailWidth(MessageAttachmentPreviews.shared.thumbnail(for: item), available: maxWidth)
+        let naturalWidth = ceil(max(nameWidth, textWidth)) + padding * 2 + reserved
+        let width = min(350, max(1, maxWidth), max(reserved > 0 ? 180 : 1, naturalWidth))
         let header = ceil(nameFont.lineHeight)
-        guard let preview, !preview.isEmpty else { return CGSize(width: width, height: min(maxHeight, padding * 2 + header)) }
         sizingExcerpt.font = excerptFont
         sizingExcerpt.numberOfLines = 3
         sizingExcerpt.text = preview
-        let textHeight = ceil(sizingExcerpt.sizeThatFits(CGSize(width: max(1, width - padding * 2), height: .greatestFiniteMagnitude)).height)
-        return CGSize(width: width, height: min(maxHeight, padding * 2 + header + 8 + textHeight))
+        let textHeight = ceil(sizingExcerpt.sizeThatFits(CGSize(width: max(1, width - padding * 2 - reserved), height: .greatestFiniteMagnitude)).height)
+        let height = max(reserved > 0 ? thumbnailSide : 0, header + 8 + textHeight)
+        return CGSize(width: width, height: min(maxHeight, padding * 2 + height))
     }
 
-    private static func previewText(_ item: ComposerAttachment) -> String? {
-        item.text.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(220)).split(separator: "\n", omittingEmptySubsequences: true).joined(separator: "\n") }
+    private static func previewText(_ item: ComposerAttachment) -> String {
+        let snippet = item.text.map { String($0.prefix(220)).trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n", omittingEmptySubsequences: true).joined(separator: "\n") }
+        let details = item.fileDetails
+        guard let snippet, !snippet.isEmpty else { return details }
+        return details + "\n" + snippet
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

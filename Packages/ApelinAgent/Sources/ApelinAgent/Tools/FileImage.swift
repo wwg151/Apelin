@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 /// Decodes, downscales, and re-encodes an image (PNG if transparent, else JPEG) for model tool results.
 struct FileImage: Sendable {
@@ -22,6 +23,26 @@ struct FileImage: Sendable {
         guard let source = CGImageSourceCreateWithData(head as CFData, nil),
               let type = CGImageSourceGetType(source) else { return nil }
         return formats[type as String]
+    }
+
+    /// A header alone is not enough to send the original bytes as an image.
+    static func verifiedMIMEType(_ data: Data) -> String? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithData(data as CFData, options),
+              let identifier = CGImageSourceGetType(source), let type = UTType(identifier as String),
+              type.conforms(to: .image), let mime = type.preferredMIMEType, mime.hasPrefix("image/"),
+              CGImageSourceGetCount(source) > 0 else { return nil }
+        let index = CGImageSourceGetPrimaryImageIndex(source)
+        guard index < CGImageSourceGetCount(source), let size = facts(source, index),
+              size.width > 0, size.height > 0, size.width <= maxSourcePixels / size.height else { return nil }
+        let thumbnail = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 32,
+            kCGImageSourceShouldCacheImmediately: true,
+        ] as CFDictionary
+        guard CGImageSourceCreateThumbnailAtIndex(source, index, thumbnail) != nil,
+              CGImageSourceGetStatusAtIndex(source, index) == .statusComplete else { return nil }
+        return mime
     }
 
     static func read(_ data: Data, frame: Int?, name: String) throws -> FileImage? {

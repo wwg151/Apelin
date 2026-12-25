@@ -40,6 +40,10 @@ enum VideoSource {
         guard let path = CanonicalPath.resolve(url.path) else {
             throw ApelinError(.badRequest, String(localized: "The selected file could not be read."))
         }
+        let source = URL(fileURLWithPath: path)
+        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw ApelinError(.badRequest, String(localized: "The selected file could not be read."))
+        }
         let own = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
         let copy = own.appendingPathComponent(url.lastPathComponent)

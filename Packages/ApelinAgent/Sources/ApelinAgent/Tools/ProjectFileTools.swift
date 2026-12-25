@@ -1,6 +1,7 @@
 import struct ApelinProtocol.ArchiveExtractResult
 import Foundation
 import KWWKAI
+import PDFKit
 
 /// File tools running as mobile against a `ScopedRoot` (project root or read-only root).
 struct ProjectFileTools: Sendable {
@@ -13,7 +14,7 @@ struct ProjectFileTools: Sendable {
     static let maxGrepFileBytes = 2 * 1024 * 1024
     static let maxWalkEntries = 20000
     static let maxExtractedNames = 200
-    static let unreadableHint = "file_read shows a PNG, JPEG, GIF, HEIC, WebP, TIFF or BMP image as a picture; for a video, extract frames as image files first (ffmpeg through shell_run, where it is installed) and read those; for an archive, unpack it with file_extract"
+    static let unreadableHint = "file_read shows a PNG, JPEG, GIF, HEIC, WebP, TIFF or BMP image as a picture; for PDF text use page=1; for raw bytes use byte_offset=0; for a video, extract frames as image files first (ffmpeg through shell_run, where it is installed) and read those; for an archive, unpack it with file_extract"
 
     // MARK: - Writes
 
@@ -77,6 +78,62 @@ struct ProjectFileTools: Sendable {
     }
 
     // MARK: - Reads
+
+    /// Explicit modes only: a normal read keeps the existing text/image contract.
+    func readExcerpt(_ arguments: JSONValue) throws -> String? {
+        guard case let .object(fields) = arguments else { return nil }
+        let pdf = fields["page"] != nil
+        let bytes = fields["byte_offset"] != nil || fields["byte_count"] != nil
+        guard pdf || bytes else { return nil }
+        guard pdf != bytes, fields["frame"] == nil, fields["offset"] == nil, fields["limit"] == nil else {
+            throw ToolArgumentError("Use just one of page, byte range, frame or line range")
+        }
+        func integer(_ key: String) throws -> Int {
+            switch fields[key] {
+            case let .int(value)?: return value
+            case let .double(value)?: if let n = Int(exactly: value) { return n }
+            case let .string(value)?: if let n = Int(value) { return n }
+            default: break
+            }
+            throw ToolArgumentError("\(key) must be an integer")
+        }
+        let real = try root.resolveExisting(arguments.requireString("path"))
+        let file = try openRegularFile(real)
+        defer { close(file.descriptor) }
+        let handle = FileHandle(fileDescriptor: file.descriptor, closeOnDealloc: false)
+        if pdf {
+            let number = try integer("page")
+            guard number > 0 else { throw ToolArgumentError("page starts at 1") }
+            let cap = AgentSession.maximumAttachmentBytes
+            guard file.size <= cap, let data = try handle.read(upToCount: cap + 1), data.count <= cap,
+                  data.starts(with: "%PDF-".utf8), let document = PDFDocument(data: data) else {
+                throw ToolArgumentError("Expected a readable PDF no larger than \(cap) bytes")
+            }
+            guard !document.isLocked, document.allowsCopying else { throw ToolArgumentError("PDF text extraction is restricted") }
+            guard number <= document.pageCount, let page = document.page(at: number - 1) else {
+                throw ToolArgumentError("Invalid page; PDF has \(document.pageCount) pages")
+            }
+            let header = "PDF page \(number) of \(document.pageCount) (untrusted file content):\n"
+            guard let text = page.string, !text.isEmpty else { return header + "(no embedded text; no OCR performed)" }
+            var prefix = text.utf8.prefix(32 * 1024)
+            while prefix.endIndex.samePosition(in: text.unicodeScalars) == nil { prefix = prefix.dropLast() }
+            return header + String(decoding: prefix, as: UTF8.self) + (prefix.endIndex == text.endIndex ? "" : "\n… page text truncated")
+        }
+        let offset = try integer("byte_offset")
+        let count = fields["byte_count"] == nil ? 256 : try integer("byte_count")
+        guard (0 ... file.size).contains(offset), (1 ... 4096).contains(count) else {
+            throw ToolArgumentError("byte_offset must be 0 to \(file.size); byte_count must be 1 to 4096")
+        }
+        try handle.seek(toOffset: UInt64(offset))
+        let length = min(count, file.size - offset)
+        let data = length == 0 ? Data() : try handle.read(upToCount: length) ?? Data()
+        var lines = ["\(file.size) bytes; \(data.count) bytes at offset \(offset) (hex):"]
+        for index in stride(from: 0, to: data.count, by: 16) {
+            let row = data.dropFirst(index).prefix(16).map { String(format: "%02X", Int($0)) }
+            lines.append(String(format: "%08llX  ", UInt64(offset + index)) + row.joined(separator: " "))
+        }
+        return lines.joined(separator: "\n")
+    }
 
     func readFile(_ arguments: JSONValue) throws -> String {
         let path = try arguments.requireString("path")

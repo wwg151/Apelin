@@ -78,7 +78,7 @@ extension AgentToolName {
         case .fileWrite: "Create a file or replace its whole content, inside the project."
         case .fileEdit: "Replace an exact snippet of a project file with new text; returns a diff. The snippet must occur exactly once unless replace_all is set."
         case .fileCreate: "Create a new project file; fails if it already exists."
-        case .fileRead: "Read a project file, optionally a range of lines. An image (PNG, JPEG, GIF, HEIC, WebP, TIFF or BMP), such as an attached one, comes back as a picture you can see, scaled down; frame picks one frame of an animated image. Also reads, never writes, Apelin's development extensions and the registered SDKs by absolute path."
+        case .fileRead: "Read a project file, optionally a range of lines. Use page for PDF text or byte_offset for a bounded hex dump of any file. An image (PNG, JPEG, GIF, HEIC, WebP, TIFF or BMP), such as an attached one, comes back as a picture you can see, scaled down; frame picks one frame of an animated image. Also reads, never writes, Apelin's development extensions and the registered SDKs by absolute path."
         case .fileList: "List a project folder, or by absolute path a folder of Apelin's development extensions or the registered SDKs."
         case .fileGrep: "Search project files with a regular expression, or by absolute path those of Apelin's development extensions or the registered SDKs."
         case .fileFind: "Find project files whose names match a glob, or by absolute path those of Apelin's development extensions or the registered SDKs."
@@ -441,6 +441,9 @@ extension AgentToolName {
                 "path": Schema.string("Path relative to the project root, or an absolute path inside the development extensions or SDKs folder # Environment names."),
                 "offset": Schema.integer("First line to return, 1-based."),
                 "limit": Schema.integer("Number of lines to return."),
+                "page": Schema.integer("Extract text from one PDF page (1-based, up to 32 KiB, no OCR). Use alone with path."),
+                "byte_offset": Schema.integer("Read raw bytes as hex, starting at this 0-based offset. Do not combine with page, frame or line ranges."),
+                "byte_count": Schema.integer("With byte_offset, read 1 to 4096 bytes. Default 256."),
                 "frame": Schema.integer("For an image with several frames, such as an animated GIF, the 0-based frame to show. Default: its primary image, the first frame of an animation."),
             ], required: ["path"])
         case .fileShow:

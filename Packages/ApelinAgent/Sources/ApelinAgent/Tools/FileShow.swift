@@ -1,9 +1,9 @@
 import struct ApelinProtocol.AgentAttachment
 import enum ApelinProtocol.AgentToolName
+import struct ApelinProtocol.AttachmentFormat
 import Foundation
 import KWWKAgent
 import KWWKAI
-import UniformTypeIdentifiers
 
 /// `file_show` attachment snapshot encoding, MIME detection, and `Attachments/` persistence.
 enum FileShow {
@@ -36,11 +36,7 @@ enum FileShow {
     }
 
     static func mimeType(of name: String, data: Data) -> String {
-        let type = UTType(filenameExtension: (name as NSString).pathExtension)
-        if let mimeType = type?.preferredMIMEType {
-            return mimeType
-        }
-        return (type?.conforms(to: .text) == true || !data.prefix(8192).contains(0)) ? "text/plain" : "application/octet-stream"
+        FileImage.verifiedMIMEType(data) ?? AttachmentFormat.inspect(data, name: name).mimeType
     }
 
     static func saveAttachment(_ data: Data, name: String, mimeType: String? = nil, in root: ScopedRoot) throws -> AgentAttachment {

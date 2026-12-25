@@ -928,7 +928,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func previewAttachments(_ attachments: [ComposerAttachment], selectedID: UUID) {
-        do { try present(ComposerAttachmentPreview(attachments: attachments, selectedID: selectedID), animated: true) }
+        do { try present(ComposerAttachmentPreview.viewer(for: attachments, selectedID: selectedID), animated: true) }
         catch { presentNotice(title: "Unable to Preview Attachment", message: error.readableMessage) }
     }
 
@@ -1142,6 +1142,13 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
         guard let chat else { completion(); return }
+        // Complete synchronously so an oversized restored draft stays in the editor.
+        guard draft.attachments.count <= AgentPromptRequest.maximumAttachments,
+              draft.attachments.allSatisfy({ $0.data.count <= ComposerBehavior.maxAttachmentBytes }) else {
+            completion()
+            presentNotice(title: "Unable to Send Message", message: String(localized: "Send up to 8 files, each no larger than 32 MB."))
+            return
+        }
         switch submissionSettings(chat, draft).route(active: workflowActive(chat.id)) {
         case .blocked:
             completion()
@@ -1488,11 +1495,22 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     func onComposerImport(_ action: ComposerImportAction) {
         guard let chat, presentedViewController == nil else { return }
         let draftID = composer.draft.id
+        var reportedLimit = false
         let importer = ComposerAttachmentImport(presenter: self) { [weak self] item in
             guard let self else { return }
-            if self.chat?.id == chat.id, composer.draft.id == draftID {
+            let active = self.chat?.id == chat.id && composer.draft.id == draftID
+            guard var draft = active ? composer.draft : runtime.records[chat.id]?.draft, draft.id == draftID else { return }
+            guard draft.attachments.count < AgentPromptRequest.maximumAttachments,
+                  item.data.count <= ComposerBehavior.maxAttachmentBytes else {
+                if !reportedLimit {
+                    reportedLimit = true
+                    presentErrorIndicator(title: String(localized: "Unable to Import File"), message: String(localized: "Send up to 8 files, each no larger than 32 MB."), haptic: .warning)
+                }
+                return
+            }
+            if active {
                 composer.insertAttachment(item)
-            } else if var draft = runtime.records[chat.id]?.draft, draft.id == draftID {
+            } else {
                 draft.attachments.append(item)
                 runtime.saveDraft(draft, for: chat.id)
             }

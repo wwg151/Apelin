@@ -96,11 +96,14 @@ private final class AttachmentCell: UICollectionViewCell {
         let picture = item.pictureData
         imageView.image = picture.flatMap(UIImage.init(data:))
         playMark.isHidden = item.video == nil || picture == nil
+        nameLabel.lineBreakMode = .byTruncatingMiddle
         nameLabel.text = picture != nil ? nil : item.name
-        textLabel.text = picture != nil ? nil
-            : item.text.map { String($0.replacingOccurrences(of: "\n", with: " ").prefix(500)) }
-            ?? ByteCountFormatter.string(fromByteCount: Int64(item.data.count), countStyle: .file)
+        let details = picture == nil ? item.fileDetails : nil
+        let snippet = item.text.map { String($0.prefix(220)).replacingOccurrences(of: "\n", with: " ") }
+        textLabel.numberOfLines = 3
+        textLabel.text = details.map { [$0, snippet].compactMap { $0 }.joined(separator: "\n") }
         accessibilityLabel = item.pictureLabel
+        accessibilityValue = details
         setNeedsLayout()
     }
 
