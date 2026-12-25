@@ -25,7 +25,7 @@ struct GitFileItem {
 struct GitDirectoryItem {
     let path: String
     let children: [GitEntry]
-    let expanded: Bool
+    var expanded: Bool
 }
 
 /// The status page: what the working tree holds, the commit button, the four
@@ -199,12 +199,46 @@ final class GitStatusPage: UIViewController, GitPage {
                     items.append(.file(file, position: .single))
                 }
                 for directory in untrackedDirs {
-                    items.append(.directory(directory, position: .single))
+                    items.append(.directory(directory, position: directory.expanded ? .first : .single))
+                    if directory.expanded {
+                        items.append(contentsOf: childRows(for: directory))
+                    }
                 }
             }
         }
         self.items = items
         table.reloadData()
+    }
+
+    private func childRows(for directory: GitDirectoryItem) -> [Item] {
+        directory.children.enumerated().map { index, entry in
+            let file = GitFileItem(entry: entry, code: "?", staged: false, conflicted: false)
+            return .file(file, position: index == directory.children.count - 1 ? .last : .middle)
+        }
+    }
+
+    private func toggleDirectory(_ directory: GitDirectoryItem, at indexPath: IndexPath) {
+        guard !directory.children.isEmpty else { return }
+        var updated = directory
+        updated.expanded.toggle()
+        let position: GitGroupPosition = updated.expanded ? .first : .single
+        let start = indexPath.row + 1
+        let range = start ..< (start + updated.children.count)
+        let paths = range.map { IndexPath(row: $0, section: indexPath.section) }
+        UIView.performWithoutAnimation {
+            items[indexPath.row] = .directory(updated, position: position)
+            let cell = table.cellForRow(at: indexPath) as? GitDirCell
+            cell?.updateDisclosure(updated, position: position)
+            if updated.expanded {
+                expandedDirs.insert(updated.path)
+                items.insert(contentsOf: childRows(for: updated), at: start)
+                table.insertRows(at: paths, with: .none)
+            } else {
+                expandedDirs.remove(updated.path)
+                items.removeSubrange(range)
+                table.deleteRows(at: paths, with: .none)
+            }
+        }
     }
 
     private func appendFiles(_ files: [GitFileItem], to items: inout [Item]) {
@@ -705,15 +739,6 @@ extension GitStatusPage: UITableViewDataSource, UITableViewDelegate {
                 directory: directory,
                 position: position,
                 busy: busy,
-                onToggle: { [weak self] in
-                    guard let self else { return }
-                    if self.expandedDirs.contains(directory.path) {
-                        self.expandedDirs.remove(directory.path)
-                    } else {
-                        self.expandedDirs.insert(directory.path)
-                    }
-                    self.applySession()
-                },
                 onStage: { [weak self] in
                     self?.stage(directory.children.map(\.path))
                 },
@@ -732,12 +757,7 @@ extension GitStatusPage: UITableViewDataSource, UITableViewDelegate {
         case let .file(file, _):
             openDiff(path: file.entry.path, staged: file.staged)
         case let .directory(directory, _):
-            if expandedDirs.contains(directory.path) {
-                expandedDirs.remove(directory.path)
-            } else {
-                expandedDirs.insert(directory.path)
-            }
-            applySession()
+            toggleDirectory(directory, at: indexPath)
         default:
             break
         }
@@ -1200,11 +1220,13 @@ private final class GitDirCell: UITableViewCell {
     private let chevron = UIImageView()
     private let action = UIButton(type: .system)
     private let separator = UIView()
-    private var onToggle: (() -> Void)?
     private var onStage: (() -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
+        selectionStyle = .none
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
         contentView.addSubview(card)
         card.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(16)
@@ -1264,25 +1286,27 @@ private final class GitDirCell: UITableViewCell {
         directory: GitDirectoryItem,
         position: GitGroupPosition,
         busy: Bool,
-        onToggle: @escaping () -> Void,
         onStage: @escaping () -> Void,
     ) {
-        self.onToggle = onToggle
         self.onStage = onStage
         chipHost.subviews.forEach { $0.removeFromSuperview() }
         let badge = GitStatusChip(code: "?")
         chipHost.addSubview(badge)
         badge.snp.makeConstraints { make in make.edges.equalToSuperview() }
         pathLabel.text = directory.path
+        action.isEnabled = !busy
+        updateDisclosure(directory, position: position)
+        isAccessibilityElement = false
+        accessibilityElements = [badge, pathLabel, count, chevron, action]
+    }
+
+    func updateDisclosure(_ directory: GitDirectoryItem, position: GitGroupPosition) {
         count.text = directory.expanded ? "\(directory.children.count)" : nil
         chevron.image = GitIcon.image(
             directory.expanded ? GitIcon.Name.chevronDown : GitIcon.Name.chevronRight, pointSize: 16,
         )
-        action.isEnabled = !busy
         separator.isHidden = position == .last || position == .single
         GitCellCard.apply(to: card, position: position)
-        isAccessibilityElement = false
-        accessibilityElements = [badge, pathLabel, count, chevron, action]
     }
 }
 
