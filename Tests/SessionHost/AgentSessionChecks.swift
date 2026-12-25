@@ -107,7 +107,7 @@ func agentConversationChecks() async throws {
         check(fromApp.fromSessionID == nil && fromApp.approvalMode == .full && fromApp.model == "gpt" && fromApp.promptInjection == "Always answer in Chinese.", "appPrompt strips only forged sender")
 
         let injected = await env.session("c-injected")
-        check(AgentConversationRules.childOpen(AgentOpenRequest(prompt: "go"), opener: injected, target: project).promptInjection == nil, "an opener with no injected instructions passes none on")
+        try check(AgentConversationRules.childOpen(AgentOpenRequest(prompt: "go"), opener: injected, target: project).promptInjection == nil, "an opener with no injected instructions passes none on")
         await table.setPromptInjection("Always answer in Chinese.", session: injected.sessionID)
         let updated = await table.entry(injected.sessionID)
         if let updated = updated {
