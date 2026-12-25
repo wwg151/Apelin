@@ -5,7 +5,7 @@ import UIKit
 final class DetailNavigator: UINavigationController {
     override func viewDidLoad() {
         super.viewDidLoad()
-        viewControllers = [NothingSelectedController()]
+        view.backgroundColor = .pageBackground
         navigationBar.prefersLargeTitles = false
     }
 

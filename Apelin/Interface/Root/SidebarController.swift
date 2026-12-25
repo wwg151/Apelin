@@ -197,23 +197,21 @@ final class SidebarController: UIViewController {
 
     // MARK: - What the root asks for
 
-    /// Shows `summary`'s workspace with that conversation picked.
-    func highlight(_ summary: ChatSummary) {
-        page = .sessions
-        guard selectedID != summary.id || project?.name != summary.projectName else { return }
+    /// Remember the open chat for workspace actions without revealing a row.
+    func restoreSelection(_ summary: ChatSummary) {
         if project?.name != summary.projectName {
             project = summary.projectName.map { name in
                 projects.first { $0.name == name } ?? ProjectSummary(name: name, kind: .workspace, displayName: name, projectID: nil)
             }
         }
         selectedID = summary.id
-        sessions.select(summary)
     }
 
-    /// Restoration and deep links must open the detail even when the row
-    /// is already highlighted. Only a user pick should dismiss the drawer.
+    /// An explicit link also reveals its destination in the sessions list.
     func select(_ summary: ChatSummary) {
-        highlight(summary)
+        page = .sessions
+        restoreSelection(summary)
+        sessions.select(summary)
         onSelect?(summary, false)
     }
 

@@ -99,11 +99,15 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
         }
         if let saved = Self.savedChatID, let summary = chatRuntime.records[saved]?.summary {
             restoredChat = true
-            sidebar.select(summary)
+            // The detail owns restoration. No row, snapshot or sidebar callback is required.
+            open(summary, picked: false)
+            sidebar.restoreSelection(summary)
         } else if sidebar.hasLoadedProjects {
             restoredChat = true
             if isDrawer || traitCollection.userInterfaceIdiom == .phone || opensChatAfterWelcome {
                 sidebar.startNewChat(picked: false)
+            } else if navigator.viewControllers.isEmpty {
+                navigator.show(NothingSelectedController())
             }
         }
     }
@@ -112,7 +116,12 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
         super.viewDidLoad()
         view.backgroundColor = .panelBackground
         AccountCatalogCache.shared.warmUp()
-        Task { await chatRuntime.load(keeping: Self.savedChatID) }
+        let saved = Self.savedChatID
+        // When restoring, the conversation itself should be the first page.
+        if Preferences.launch != .lastConversation || saved == nil || WelcomeFlow.shouldPresent {
+            navigator.viewControllers = [NothingSelectedController()]
+        }
+        Task { await chatRuntime.load(keeping: saved) }
         for (name, action) in [
             (UIApplication.willEnterForegroundNotification, #selector(enteredForeground)),
             (UIApplication.didEnterBackgroundNotification, #selector(enteredBackground)),
