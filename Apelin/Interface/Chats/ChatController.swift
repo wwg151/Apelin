@@ -30,7 +30,21 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private var messages: [ChatMessage] = []
     @objc private dynamic var turnMessage: UUID?
     @objc private dynamic var followedTurn: UUID?
-    private var turnPace = TurnFollowing.Pace()
+    private var latestMessageDisplayLink: CADisplayLink?
+    private var isHoldingLatestMessage = false
+
+    @MainActor
+    private final class LatestMessageFrameTarget: NSObject {
+        weak var controller: ChatController?
+
+        @objc func advance(_ link: CADisplayLink) {
+            guard let controller else {
+                link.invalidate()
+                return
+            }
+            controller.advanceLatestMessage(link)
+        }
+    }
     private var shownApproval: ChatMessage?
     @objc private dynamic var checkingOwner: UUID?
     @objc private dynamic var stoppableChat: UUID?
@@ -41,7 +55,11 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     @objc private dynamic var typesOnAppear = false
     private var unsent: [UUID: (messages: Int, attachmentsLeftOut: Int)] = [:]
     @objc private dynamic var needsInitialScroll = false
-    @objc private dynamic var holdsLatestMessage = false
+    @objc private dynamic var holdsLatestMessage = false {
+        didSet {
+            if !holdsLatestMessage { stopLatestMessageMotion() }
+        }
+    }
     private var readingPlace: (row: ChatMessage.ID, fraction: CGFloat)?
     @objc private dynamic var lastLayoutWidth: CGFloat = 0
     /// A row being unfolded or folded: its anchor is held while the list lays
@@ -163,6 +181,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
 
         let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(refreshWorkflowMode), name: WorkflowSettings.didChange, object: nil)
         center.addObserver(self, selector: #selector(updateModelSelection), name: .composerModelSelectionChanged, object: nil)
         center.addObserver(self, selector: #selector(updateModelSelection), name: .apelinAccountNamesChanged, object: nil)
         center.addObserver(self, selector: #selector(enabledModelsChanged), name: .enabledModelsChanged, object: nil)
@@ -239,7 +258,18 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         messageList.keyboardDismissMode = .interactive
         messageList.delegate = self
         messageList.rows {
-            ListRow(ChatActivityRow.self).when(\.role.isActivity).height { ChatActivityRow.height(for: $0, width: $1.width) }.configure { [weak self] row, message, _ in
+            ListRow(ChatTurnHeaderRow.self).when(\.isTurnHeader).height {
+                ChatTurnHeaderRow.height(for: $0, width: $1.width)
+            }.configure { [weak self] row, message, _ in
+                row.show(message)
+                row.onToggle = { [weak self] in
+                    guard let self else { return }
+                    resizeProcess(anchoredAt: message.id) {
+                        self.showTranscript(self.messages, animated: false)
+                    }
+                }
+            }
+            ListRow(ChatActivityRow.self).when { !$0.isTurnHeader && $0.role.isActivity }.height { ChatActivityRow.height(for: $0, width: $1.width) }.configure { [weak self] row, message, _ in
                 row.onThoughtScrollChange = { [weak self] thought in self?.thoughtScrollFollowingChanged(thought) }
                 row.show(message)
                 // The steps were folded or unfolded: the row is measured
@@ -438,10 +468,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 view.setNeedsLayout()
             }
         }
-        messages = runtime.transcript(chat.id).messages
+        messages = runtime.transcript(chat.id).turnRows
         turnMessage = TurnFollowing.turnMessage(in: messages)
         followedTurn = runtime.records[chat.id]?.summary.isWorking == true ? turnMessage : nil
-        turnPace = TurnFollowing.Pace()
         showTranscript(messages)
         refreshRuntime()
         messageList.scrollToBottom(animated: false)
@@ -473,8 +502,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             compacting: transcript.isCompacting,
         )
         refreshTodo(for: chat.id)
-        if messages != transcript.messages {
-            let items = transcript.messages
+        // Streaming usually changes the last row; compare it before the entire history.
+        let items = transcript.turnRows
+        if messages.count != items.count || !messages.reversed().elementsEqual(items.reversed()) {
             let readsPanel = isReadingPanel || visiblePausedThought != nil
             if readsPanel {
                 if followedTurn != nil || holdsLatestMessage {
@@ -485,28 +515,18 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
             let revealsCompaction = !readsPanel && followedTurn == nil && distanceFromLatestMessage <= 2
                 && items.last?.role == .compaction && items.last?.id != messages.last?.id
+            // Measure before applying rows: a new line moves the bottom away from the reader.
+            let heldLatest = !readsPanel && (holdsLatestMessage || distanceFromLatestMessage <= 2)
             messages = items
             let message = TurnFollowing.turnMessage(in: items)
             if message != turnMessage {
-                (turnMessage, followedTurn, turnPace) = (message, readsPanel ? nil : message, TurnFollowing.Pace())
-            }
-            if let followedTurn {
-                turnPace.observe(tokens: TurnFollowing.replyTokens(in: items, after: followedTurn), at: CACurrentMediaTime())
+                (turnMessage, followedTurn) = (message, readsPanel ? nil : message)
             }
             showTranscript(items)
-            if let followed = followedTurn, !messageList.isTracking, !messageList.isDecelerating,
-               !isReadingPanel, visiblePausedThought == nil {
-                let animated = !isSwitchingChat && !needsInitialScroll && !UIAccessibility.isReduceMotionEnabled
-                let move = TurnFollowing.move(
-                    pace: turnPace, offset: messageList.contentOffset.y, latest: messageList.maximumContentOffset.y,
-                    messageTop: messageList.rectForRow(with: followed).minY, topInset: max(messageList.adjustedContentInset.top, topBlur.frame.maxY),
-                )
-                switch move {
-                case .latest: messageList.scrollToBottom(animated: animated)
-                case let .stop(offset):
-                    followedTurn = nil
-                    messageList.setContentOffset(CGPoint(x: messageList.contentOffset.x, y: offset), animated: animated)
-                }
+            if followedTurn != nil, heldLatest, canScrollToLatest {
+                holdsLatestMessage = true
+                readingPlace = nil
+                scrollToLatest()
             }
             if revealsCompaction {
                 revealLatestMessage()
@@ -655,8 +675,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     @objc dynamic private func refreshExpandedProcess() {
         func isOpen(_ row: ChatMessage) -> Bool {
-            if case .thinking = row.role {
-                return ChatTraceExpansion.isExpanded(turn: row.id)
+            if let turn = row.turnMessageID {
+                return ChatTraceExpansion.isExpanded(turn: turn)
             }
             return ChatTraceExpansion.isExpanded(thought: row.id)
                 || ChatTraceExpansion.isExpanded(call: row.id)
@@ -667,10 +687,11 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     private func showTranscript(_ items: [ChatMessage], animated: Bool = true) {
         refreshExpandedProcess()
-        if let page = tracePage, let message = items.first(where: { $0.id == page.messageID }) {
+        let visible = ChatProcessPresentation.rows(items) { ChatTraceExpansion.isExpanded(turn: $0) }
+        if let page = tracePage, let message = visible.first(where: { $0.id == page.messageID }) {
             page.show(message)
         }
-        messageList.apply(items.filter { !$0.role.isApproval }, animated: animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled)
+        messageList.apply(visible, animated: animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled)
         syncApproval(in: items)
     }
 
@@ -687,8 +708,58 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
     }
 
+    private var canScrollToLatest: Bool {
+        !isHoldingLatestMessage && !isResizingProcess && !messageList.isTracking
+            && !messageList.isDragging && !messageList.isDecelerating
+            && !isReadingPanel && visiblePausedThought == nil
+    }
+
+    private func stopLatestMessageMotion() {
+        latestMessageDisplayLink?.invalidate()
+        latestMessageDisplayLink = nil
+    }
+
+    private func advanceLatestMessage(_ link: CADisplayLink) {
+        guard latestMessageDisplayLink === link else {
+            link.invalidate()
+            return
+        }
+        guard holdsLatestMessage, canScrollToLatest, messageList.window != nil,
+              distanceFromLatestMessage > 0.5 else {
+            stopLatestMessageMotion()
+            return
+        }
+        let offset = messageList.contentOffset
+        let remaining = distanceFromLatestMessage
+        let frame = min(max(link.targetTimestamp - link.timestamp, 1.0 / 120), 1.0 / 30)
+        // Ease towards the current end, keeping new text within 24 points after a burst.
+        let eased = remaining * CGFloat(1 - exp(-frame / 0.040))
+        let step = UIAccessibility.isReduceMotionEnabled || remaining <= 1 ? remaining
+            : max(0.5, eased, remaining - 24)
+        isHoldingLatestMessage = true
+        messageList.setContentOffset(CGPoint(x: offset.x, y: offset.y + step), animated: false)
+        isHoldingLatestMessage = false
+        if distanceFromLatestMessage <= 0.5 || abs(messageList.contentOffset.y - offset.y) < 0.01 {
+            stopLatestMessageMotion()
+        }
+    }
+
     @objc private dynamic func scrollToLatest() {
-        guard !messageList.isTracking, !messageList.isDecelerating else { return }
+        guard canScrollToLatest, distanceFromLatestMessage > 0.5 else { return }
+        if holdsLatestMessage, UIView.inheritedAnimationDuration == 0, !UIAccessibility.isReduceMotionEnabled,
+           !needsInitialScroll, !isSwitchingChat, messageList.window != nil,
+           latestMessageDisplayLink != nil || (followedTurn != nil && chat?.isWorking == true) {
+            guard latestMessageDisplayLink == nil else { return }
+            let target = LatestMessageFrameTarget()
+            target.controller = self
+            let link = CADisplayLink(target: target, selector: #selector(LatestMessageFrameTarget.advance(_:)))
+            latestMessageDisplayLink = link
+            link.add(to: .main, forMode: .common)
+            return
+        }
+        stopLatestMessageMotion()
+        isHoldingLatestMessage = true
+        defer { isHoldingLatestMessage = false }
         // Direct `contentOffset` rides inherited composer/sidebar animations; `scrollToBottom` skips them.
         if UIView.inheritedAnimationDuration > 0 {
             messageList.contentOffset = messageList.maximumContentOffset
@@ -823,7 +894,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func configureModelChoice() {
-        guard let chat, let record = runtime.records[chat.id], !record.summary.isWorking, !record.isSending,
+        guard let chat, workflowSettings(chat.projectName).modelMode == .single,
+              let record = runtime.records[chat.id], !record.summary.isWorking, !record.isSending,
               let sessionID = record.sessionID, record.task != nil else { return }
         let choice = ChatModelChoice()
         guard let provider = choice.provider, let model = choice.model else { return }
@@ -1166,7 +1238,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let settings = workflowSettings(chat.projectName)
         if !settings.enabled, chat.projectName != nil, draft.attachments.isEmpty,
            ComposerModeStore.mode(for: chat.id) == .plan, ChatModelChoice().single != nil {
-            return WorkflowSettings(enabled: true, modelMode: .single)
+            return WorkflowSettings(singlePlan: true)
         }
         return settings
     }
@@ -1193,6 +1265,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         let editor = composer.draft
         let settings = submissionSettings(chat, draft)
+        let openingMode = settings.modelMode
         let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
         let modelNotice = settings.modelMode == .single
             ? String(localized: "Choose an available chat model before starting the workflow.")
@@ -1206,7 +1279,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             let settings = page.submissionSettings(chat, draft)
             let currentSingle = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
             let live = page.composer.draft
-            return page.canChangeWorkflow(chat.id) && settings.matches(
+            return page.canChangeWorkflow(chat.id) && settings.modelMode == openingMode && settings.matches(
                 stages, single: currentSingle, editor: editor, live: live, revision: revision, current: page.runtime.workflowStatus(chat.id)?.revision,
             )
         }
@@ -1275,7 +1348,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private var displayedCollaboration: Bool?
-    private func refreshWorkflowMode() {
+    @objc private func refreshWorkflowMode() {
         guard let chat else { return }
         let multi = workflowSettings(chat.projectName).modelMode == .multi
         guard displayedCollaboration != multi else { return }
@@ -1302,72 +1375,46 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func workflowItems(_ id: UUID, project: String?, choices: [WorkflowModel], quick: Bool) -> [UIMenuElement] {
-        let globalKey = "workflow.global"
-        let global = WorkflowSettings.load(globalKey) ?? WorkflowSettings()
-        let projectKey = project.map { "workflow.project." + $0 }
-        let local = projectKey.flatMap { WorkflowSettings.load($0) }
-        let active = local ?? global
+        let active = workflowSettings(project)
         let labels = [ComposerMode.plan.pillTitle, ComposerMode.build.pillTitle, String(localized: "Review")]
         let describe: (WorkflowModel) -> String = { $0.provider.displayName + " / " + $0.model }
-        let locked = workflowActive(id) || runtime.records[id]?.summary.isWorking == true
-        func configure(_ title: String, _ key: String, _ settings: WorkflowSettings) -> UIMenu {
-            var rows: [UIMenuElement] = [UIKit.UIAction(title: String(localized: "Enabled"), attributes: locked ? .disabled : [], state: settings.enabled ? .on : .off) { [weak self] action in
-                guard let self, self.canChangeWorkflow(id) else { return }
-                var next = WorkflowSettings.load(key) ?? settings
-                next.enabled.toggle()
-                next.save(key)
-                self.refreshWorkflowMode()
-                action.state = next.enabled ? .on : .off
-            }]
-            if settings.modelMode == .multi {
-                for i in labels.indices {
-                    let models = choices.map { choice in
-                        let current = settings.stages[i]
-                        let selected = current?.provider == choice.provider && current?.model == choice.model
-                        return UIKit.UIAction(title: describe(choice), state: selected ? .on : .off) { _ in
-                            var next = WorkflowSettings.load(key) ?? settings
-                            next.stages[i] = choice
-                            next.save(key)
-                        }
+        let locked = project == nil || !canChangeWorkflow(id)
+        let modes = [false, true].map { multi in
+            UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
+                           image: ComposerModelBar.workflowIcon(multi),
+                           attributes: locked ? .disabled : (quick && multi ? .keepsMenuPresented : []),
+                           state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
+                guard let self, let project, self.canChangeWorkflow(id) else { return }
+                var next = self.workflowSettings(project)
+                next.modelMode = multi ? .multi : .single
+                next.save(project: project)
+                if quick && multi {
+                    self.composer.modelBar.workflowButton.contextMenuInteraction?.updateVisibleMenu { [weak self] menu in
+                        guard let self, self.chat?.id == id else { return menu }
+                        return menu.replacingChildren(self.workflowItems(id, project: project, choices: choices, quick: true))
                     }
-                    rows.append(UIMenu(title: labels[i], subtitle: settings.stages[i].map(describe), children: models))
                 }
             }
-            return UIMenu(title: title, children: rows)
         }
-        var items: [UIMenuElement] = [configure(String(localized: "Global"), globalKey, global)]
-        if let projectKey {
-            items.append(configure(String(localized: "Project"), projectKey, active))
-            items.append(UIKit.UIAction(title: String(localized: "Use Global Settings"), attributes: locked ? .disabled : [], state: local == nil ? .on : .off) { [weak self] _ in
-                guard let self, self.canChangeWorkflow(id) else { return }
-                UserDefaults.standard.removeObject(forKey: projectKey)
-                self.refreshWorkflowMode()
-            })
+        var items: [UIMenuElement] = [UIMenu(options: .displayInline, children: modes)]
+        if active.modelMode == .multi, let project {
+            for i in labels.indices {
+                let models = choices.map { choice in
+                    UIKit.UIAction(title: describe(choice), attributes: locked ? .disabled : [],
+                                   state: active.stages[i] == choice ? .on : .off) { [weak self] _ in
+                        guard let self, self.canChangeWorkflow(id) else { return }
+                        var next = self.workflowSettings(project)
+                        guard next.modelMode == .multi else { return }
+                        next.stages[i] = choice
+                        next.save(project: project)
+                    }
+                }
+                items.append(UIMenu(title: labels[i], subtitle: active.stages[i].map(describe), children: models))
+            }
         }
-        let key = projectKey ?? globalKey
         if quick {
-            let modes = [false, true].map { multi in
-                UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
-                         image: ComposerModelBar.workflowIcon(multi),
-                         attributes: locked ? .disabled : (multi ? .keepsMenuPresented : []), state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
-                    guard let self, self.canChangeWorkflow(id) else { return }
-                    var next = self.workflowSettings(project)
-                    next.modelMode = multi ? .multi : .single
-                    next.save(key)
-                    self.refreshWorkflowMode()
-                    if multi {
-                        self.composer.modelBar.workflowButton.contextMenuInteraction?.updateVisibleMenu { [weak self] menu in
-                            guard let self, self.chat?.id == id else { return menu }
-                            return menu.replacingChildren(self.workflowItems(id, project: project, choices: choices, quick: true))
-                        }
-                    }
-                }
-            }
-            // Choosing stage models is independent of enabling automatic routing.
-            let roleChoices = Array(configure("", key, active).children.dropFirst())
-            return [workflowMenu(id, project: project),
-                    UIMenu(options: .displayInline, children: modes),
-                    UIMenu(options: .displayInline, children: roleChoices)]
+            if project != nil || workflowActive(id) { items.append(workflowMenu(id, project: project)) }
+            return items
         }
         let status = runtime.workflowStatus(id)
         let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }

@@ -14,6 +14,9 @@ struct ChatRecord: Codable, Sendable {
     var sending: [ComposerDraft]?
     /// Tracks a reopened session's history replay so `take` reads past duplicates.
     var replay: SessionReplay?
+    /// A confirmed stop without a terminal event. Replayed duplicates don't start a new turn.
+    var stoppedAtEventCount: Int?
+    var stoppedWithoutEnd: Bool { stoppedAtEventCount == events.count }
 }
 
 /// Lightweight per-chat metadata cached in `Chats/index.json` so app launch does not decode every history file.
@@ -230,8 +233,11 @@ extension ChatRecord {
 
     @discardableResult
     mutating func takeMissedEnd(_ end: TaskEvent?, at seq: EventSeq) -> Bool {
-        summary.isWorking = false
-        guard let end, end.seq == seq, ChatTranscript.endsTask(end), events.last != end else { return false }
+        summary.isWorking = isSending
+        guard let end, end.seq == seq, ChatTranscript.endsTask(end), events.last != end else {
+            stoppedAtEventCount = events.count
+            return false
+        }
         replay = nil
         events.append(end)
         return true

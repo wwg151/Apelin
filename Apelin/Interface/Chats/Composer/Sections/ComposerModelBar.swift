@@ -28,6 +28,8 @@ final class ComposerModelBar: ComposerSectionView {
     }
 
     func setWorkflowMode(_ collaborative: Bool) {
+        modelButton.isEnabled = !collaborative
+        modelButton.iconView.alpha = collaborative ? 0.35 : 1
         workflowButton.setImage(Self.workflowIcon(collaborative), for: .normal)
         workflowButton.accessibilityLabel = collaborative ? String(localized: "Multi-Model") : String(localized: "Single Model")
     }

@@ -62,13 +62,15 @@ struct ChatTranscript {
 
     mutating func append(
         _ events: some Collection<TaskEvent>, sending: [ComposerDraft] = [], conversationTitle: (String) -> String? = { _ in nil },
-        now: Date? = nil, attachment: (AgentAttachment) -> ComposerAttachment?,
+        now: Date? = nil, stoppedWithoutEnd: Bool = false, attachment: (AgentAttachment) -> ComposerAttachment?,
     ) {
         // Key by event position because reopened sessions restart seq numbering (`ChatRecord.reopen`).
         for (index, event) in zip(eventCount..., events) {
             let payload = event.payload
             let text = payload?["text"]?.stringValue ?? ""
             let id = Self.rowID("event:\(index)")
+            // Session progress isn't reply activity. Preserve rollback, recovery and quiet time.
+            if event.kind == TaskEvent.stateKind && !Self.endsTask(event) { continue }
             lastEventTime = event.time
             attempt = Self.endsAttempt.contains(event.kind) ? nil : attempt
             recovery = Self.endsRecovery.contains(event.kind) ? nil : recovery
@@ -80,9 +82,11 @@ struct ChatTranscript {
                 queued.removeAll { $0.id == messageID }
                 if firstRows[messageID] == nil {
                     var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
-                    if turnStart == nil || (event.kind == "prompt" && !isWorking) {
+                    message.continuesTurn = event.kind == "steer" && turnStart != nil
+                    if !message.continuesTurn {
                         turnStart = event.time
                         turnUsage = nil
+                        receivedTokens = nil
                     }
                     message.sentAt = event.time
                     message.sender = Self.sourceLine(payload?["source"]?.stringValue)
@@ -115,6 +119,10 @@ struct ChatTranscript {
             case "reconnecting", "waitingForNetwork":
                 recovery = event.kind == "reconnecting" ? .reconnecting : .waitingForNetwork
             case "thinking", "toolCallPreparing":
+                // Activity events are authoritative that the turn is still alive. This
+                // matters when a runtime update cleared the summary between a tool
+                // result and the next reasoning chunk.
+                isWorking = true
                 if thinking == nil {
                     startThinking(id: id, at: event.time)
                 }
@@ -122,6 +130,7 @@ struct ChatTranscript {
                     rows[thinking.index].text += text
                 }
             case "text", "message":
+                isWorking = true
                 finishThinking(at: event.time)
                 guard !text.isEmpty else { break }
                 unanswered = nil
@@ -132,6 +141,7 @@ struct ChatTranscript {
                 rows[assistant!].text = event.kind == "message" ? text : rows[assistant!].text + text
                 if event.kind == "message" { stampReply(at: event.time) }
             case "toolCall":
+                isWorking = true
                 if thinking == nil, Self.standInAnchor(after: rows, unanswered: unanswered) != nil {
                     startThinking(id: id, at: event.time)
                 }
@@ -149,6 +159,9 @@ struct ChatTranscript {
                 }
                 add(row)
             case "toolResult":
+                // A tool result belongs to the still-open turn. Keep the activity
+                // row alive even if an interleaved runtime snapshot cleared it.
+                isWorking = true
                 if let toolID = payload?["id"]?.stringValue, let index = toolRows[toolID] {
                     let output = payload?["output"]?.stringValue ?? ""
                     rows[index].detail += "\n\n" + output
@@ -209,15 +222,9 @@ struct ChatTranscript {
                 if let usage = ChatContextUsage(payload) {
                     contextUsage = usage
                 }
-            case "finished",
-                 TaskEvent.stateKind where Self.endsTask(event):
-                finishThinking(at: event.time)
-                if turnStart != nil || turnUsage != nil { stampReply(at: event.time) }
-                turnStart = nil
-                turnUsage = nil
-                assistant = event.kind == "finished" ? nil : assistant
-                isCompacting = event.kind == "finished" ? isCompacting : false
-                (isWorking, receivedTokens) = (false, nil)
+            case TaskEvent.stateKind, "finished":
+                if event.kind == TaskEvent.stateKind { isCompacting = false }
+                endTurn(at: event.time)
             case "compactionStarted":
                 isCompacting = true
             case "compactionFinished":
@@ -230,7 +237,22 @@ struct ChatTranscript {
             }
         }
         eventCount += events.count
+        if stoppedWithoutEnd, isActive {
+            isCompacting = false
+            attempt = nil
+            recovery = nil
+            endTurn(at: lastEventTime ?? now ?? Date())
+        }
         show(sending: sending, now: now)
+    }
+
+    private mutating func endTurn(at date: Date) {
+        finishThinking(at: date)
+        if turnStart != nil || turnUsage != nil { stampReply(at: date) }
+        turnStart = nil
+        turnUsage = nil
+        assistant = nil
+        (isWorking, receivedTokens) = (false, nil)
     }
 
     private mutating func show(sending: [ComposerDraft], now: Date?) {
@@ -500,6 +522,51 @@ struct ChatTranscript {
             return project.isEmpty ? String(localized: "Create a project") : String(localized: "Create \(project)")
         }
     }
+
+    /// Project separately so the event fold, queue and reply statistics keep
+    /// their original rows. A draft and its echo share the same disclosure.
+    var turnRows: [ChatMessage] {
+        let active = isWorking || messages.last(where: { !$0.isQueued })?.role.isThinking == true
+        return Self.groupTurns(messages, running: active, tokens: receivedTokens, settles: assistant != nil)
+    }
+
+    static func groupTurns(_ items: [ChatMessage], running: Bool, tokens: Int?, settles: Bool) -> [ChatMessage] {
+        let last = items.lastIndex(where: \.startsTurn)
+        var result: [ChatMessage] = []
+        var index = 0
+        while index < items.count {
+            let user = items[index]
+            result.append(user)
+            index += 1
+            guard user.startsTurn else { continue }
+            let live = running && index - 1 == last
+            let end = items[index...].firstIndex { $0.startsTurn || $0.isQueued } ?? items.endIndex
+            let members = items[index..<end]
+            if live || members.contains(where: { $0.role.isActivity }) {
+                var header = ChatMessage(id: rowID("turn:\(user.id)"), role: .thinking(seconds: live ? nil : 0, tools: 0), text: "")
+                header.turnMessageID = user.id
+                header.turnRunning = live
+                if live {
+                    let legacy = tokens == nil ? members.last(where: { $0.receivedTokens != nil }) : nil
+                    header.receivedTokens = tokens ?? legacy?.receivedTokens
+                    header.receivedSettles = legacy?.receivedSettles ?? settles
+                }
+                result.append(header)
+            }
+            for var member in members {
+                if member.role.isActivity {
+                    member.turnMessageID = user.id
+                    member.receivedTokens = nil
+                    member.receivedSettles = false
+                }
+                result.append(member)
+            }
+            index = end
+        }
+        return result
+    }
+
+    static func processID(_ turn: UUID) -> UUID { rowID("process:\(turn)") }
 
     private static func rowID(_ value: String) -> UUID {
         let b = Array(SHA256.hash(data: Data(value.utf8)).prefix(16))

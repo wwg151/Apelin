@@ -231,6 +231,14 @@ func checkReplayEnd() {
 
     var refused = swallowed
     check(!refused.takeMissedEnd(stateEvent(lost.seq.rawValue, .running), at: lost.seq) && !refused.takeMissedEnd(end(history.count, .interrupted), at: lost.seq) && !refused.takeMissedEnd(nil, at: lost.seq) && refused.events == history && refused.replay != nil && !refused.summary.isWorking)
+    let stopped = cached(refused)
+    check(!stopped.isActive && stopped.quietDeadline == nil && stopped.messages.map(\.id) == shown.messages.map(\.id))
+    cache.remove(refused.summary.id)
+    check(cached(refused).messages == stopped.messages && !cached(refused).isActive)
+    var resumed = refused
+    let another = prompt(lost.seq.rawValue + 1, "Continue", id: UUID())
+    check(resumed.take([another]) == [another] && cached(resumed).isWorking)
+    check(!cached(refused).isActive)
     check(swallowed.takeMissedEnd(lost, at: lost.seq) && swallowed.events == history + [lost] && swallowed.replay == nil && swallowed.cursor == lost.seq)
     let converged = cached(swallowed)
     check(!converged.isWorking && !swallowed.summary.isWorking && converged.messages.map(\.id) == shown.messages.map(\.id) && converged.messages == transcript(swallowed.events).messages)

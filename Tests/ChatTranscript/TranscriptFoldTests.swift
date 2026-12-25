@@ -2,7 +2,41 @@ import ApelinCore
 import ApelinProtocol
 import Foundation
 
+private func checkTurnPresentation() {
+    let user = ChatMessage(role: .user, text: "Start")
+    let reply = ChatMessage(role: .assistant, text: "Reply")
+    let first = ChatMessage(role: .thinking(seconds: 1, tools: 0), text: "First")
+    var latest = ChatMessage(role: .thinking(seconds: nil, tools: 0), text: "Next")
+    latest.receivedTokens = 17
+    var queued = ChatMessage(role: .user, text: "Later")
+    queued.isQueued = true
+    var steer = ChatMessage(role: .user, text: "Continue")
+    steer.continuesTurn = true
+    let steered = ChatTranscript.groupTurns([user, first, steer, latest], running: true, tokens: 42, settles: false)
+    check(steered.filter(\.isTurnHeader).map(\.turnMessageID) == [user.id])
+    check(ChatProcessPresentation.rows(steered) { _ in false }.map(\.text) == ["Start", "", "Next", "Continue"])
+    let parts = [user, first, reply, latest, queued]
+    let live = ChatTranscript.groupTurns(parts, running: true, tokens: 42, settles: true)
+    let closed = ChatProcessPresentation.rows(live) { _ in false }
+    check(closed.count == 5 && closed[1].turnRunning == true && closed[2].foldsProcessSteps)
+    check(closed.map(\.text) == ["Start", "", "Next", "Reply", "Later"])
+    check(closed.compactMap(\.receivedTokens) == [42] && closed[1].receivedSettles)
+    let open = ChatProcessPresentation.rows(live) { $0 == user.id }
+    check(open.map(\.id) == [user.id, closed[1].id, first.id, reply.id, latest.id, queued.id])
+    check(open.compactMap(\.receivedTokens) == [42])
+    let old = ChatTranscript.groupTurns(parts, running: true, tokens: nil, settles: false)
+    check(old.compactMap(\.receivedTokens) == [17])
+    let done = ChatTranscript.groupTurns([user, first, reply], running: false, tokens: nil, settles: false)
+    check(ChatProcessPresentation.rows(done) { _ in false }.map(\.id) == [user.id, closed[1].id, reply.id])
+    check(done[1].turnRunning == false && done[1].receivedTokens == nil)
+    for width: CGFloat in [0, 12, 48, 320] {
+        let slots = ChatHeaderLayout(width: width, stateWidth: 200, showsTokens: true)
+        check(slots.tokensX + slots.tokensWidth <= slots.chevronX)
+    }
+}
+
 func checkTranscriptFold() {
+    checkTurnPresentation()
     checkPayloadReaders()
     var states = 0, mask: UInt16 = 0
     for seed in UInt64(1) ... 64 {

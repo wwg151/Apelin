@@ -700,20 +700,20 @@ final class ChatRuntime {
                             if event == nil {
                                 event = await (try? ApelinService.app.attach(task, afterSeq: EventSeq(end.rawValue - 1), waitMilliseconds: 0).events.first)
                             }
-                            if records[id]?.task == task {
+                            if !Task.isCancelled, records[id]?.task == task {
                                 records[id]?.takeMissedEnd(event, at: end)
-                                if records[id]?.isSending == true {
-                                    records[id]?.summary.isWorking = true
-                                }
-                                changed(id)
+                                changed(id, urgent: true)
                             }
+                        } else if runsTurn, batch.lastSeq == .start {
+                            records[id]?.takeMissedEnd(nil, at: .start)
+                            changed(id, urgent: true)
                         }
                         return
                     }
                 } catch let error as ApelinError where error.code == .notFound {
-                    let isSending = records[id]?.isSending == true
-                    records[id]?.summary.isWorking = isSending
-                    changed(id)
+                    guard !Task.isCancelled, records[id]?.task == task else { return }
+                    records[id]?.takeMissedEnd(nil, at: cursor)
+                    changed(id, urgent: true)
                     return
                 } catch is CancellationError { return }
                 catch { try? await Task.sleep(for: .seconds(2)) }

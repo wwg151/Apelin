@@ -21,7 +21,9 @@ struct ChatTranscriptCache {
         }
         var built: Entry
         let previousShown: [ChatMessage]?
-        if titlesHold, let kept = entry, kept.transcript.eventCount <= record.events.count {
+        // A late real end must stamp the original reply, just as a cold replay would.
+        if titlesHold, let kept = entry, kept.transcript.eventCount <= record.events.count,
+           !kept.stoppedWithoutEnd || record.stoppedWithoutEnd {
             entry = nil // uniquely owned so `catchUp` mutates rows in place
             built = kept
             previousShown = nil
@@ -57,6 +59,7 @@ struct ChatTranscriptCache {
         }
 
         var transcript = ChatTranscript()
+        var stoppedWithoutEnd = false
         var builtAt: Date
         var sending: [Sent]
         var senderTitles: [String: String?] = [:]
@@ -64,6 +67,7 @@ struct ChatTranscriptCache {
         func shows(_ record: ChatRecord, sending: [Sent], now: Date) -> Bool {
             let wentQuiet = transcript.quietDeadline.map { builtAt < $0 && $0 <= now } ?? false
             return transcript.eventCount == record.events.count && self.sending == sending && !wentQuiet
+                && stoppedWithoutEnd == record.stoppedWithoutEnd
         }
 
         mutating func catchUp(
@@ -79,8 +83,9 @@ struct ChatTranscriptCache {
                     looked.updateValue(title, forKey: sessionID)
                     return title
                 },
-                now: now, attachment: attachment,
+                now: now, stoppedWithoutEnd: record.stoppedWithoutEnd, attachment: attachment,
             )
+            stoppedWithoutEnd = record.stoppedWithoutEnd
             if !previous.isEmpty {
                 transcript.messages = ChatTranscriptCache.reusing(previous, in: transcript.messages)
             }

@@ -1,14 +1,7 @@
 import ListViewKit
 import UIKit
 
-/// A summary in the transcript: its line over the steps it holds — a thought
-/// folded to a line that opens into what the model said to itself
-/// (`ChatThoughtRow`), a call as a line that opens into what it was told and
-/// what it answered (`ChatToolCallRow`). Its trace's own page
-/// (`TraceController`) is one long press away. The summary carrying the
-/// output the run has received so far draws the count at the trailing end of
-/// its title line, the title's first line fading out before it; a running
-/// summary's newest call or thought is the line under it.
+/// Draws a stretch of work. Its turn header owns folding and token counts.
 final class ChatActivityRow: ListRowView {
     /// A step inside was folded or unfolded: the list has to measure the row
     /// again.
@@ -17,24 +10,8 @@ final class ChatActivityRow: ListRowView {
     /// The reader asked for the trace's page, where a step is shown whole.
     @objc dynamic var onOpenPage: (() -> Void)?
     private let header = ThinkingStatusLabel()
-    private let disclosure = UIButton(type: .custom)
-    private static let arrowSpace: CGFloat = 20
-
-    private static func canFold(_ message: ChatMessage) -> Bool {
-        isReasoning(message) && !ChatActivityContent.steps(message).isEmpty
-    }
-
-    private static func title(for message: ChatMessage, foldable: Bool) -> String {
-        let title = ChatActivityContent.title(message)
-        return foldable && title.isEmpty ? String(localized: "Thoughts") : title
-    }
-
-    @objc dynamic private func toggleProcess() {
-        guard let message, Self.canFold(message) else { return }
-        ChatTraceExpansion.setExpanded(turn: message.id, !ChatTraceExpansion.isExpanded(turn: message.id))
-        show(message)
-        onToggle?()
-    }
+    private let sourceLabel = UILabel()
+    private static let sizingSource = UILabel()
     /// Holds the title, and while the count shows fades its first line out
     /// before it (`titleMask`), so a long title runs under the count rather
     /// than into it. The title's own mask is its shimmer.
@@ -50,9 +27,9 @@ final class ChatActivityRow: ListRowView {
     private var message: ChatMessage?
     /// The message this row shows: only a change to it animates, never the
     /// row taking another message out of the pool.
-    @objc private dynamic var shownID: UUID?
+    @objc dynamic private var shownID: UUID?
     /// Whether the count is meant to be on screen, while it fades too.
-    @objc private dynamic var showsReceived = false
+    @objc dynamic private var showsReceived = false
     private static let sizingHeader = ThinkingStatusLabel()
     /// Between the title's fade and the count.
     private static let receivedSpacing: CGFloat = 6
@@ -61,6 +38,12 @@ final class ChatActivityRow: ListRowView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        sourceLabel.font = .preferredFont(forTextStyle: .caption1)
+        sourceLabel.adjustsFontForContentSizeCategory = true
+        sourceLabel.textColor = .secondaryLabel
+        sourceLabel.numberOfLines = 0
+        sourceLabel.isHidden = true
+        addSubview(sourceLabel)
         titleView.addSubview(header)
         addSubview(titleView)
         titleFade.colors = Self.opaqueFade
@@ -75,11 +58,6 @@ final class ChatActivityRow: ListRowView {
         expansion.onThoughtScrollChange = { [weak self] thought in self?.onThoughtScrollChange?(thought) }
         expansion.isHidden = true
         addSubview(expansion)
-        disclosure.contentHorizontalAlignment = .leading
-        disclosure.tintColor = .tertiaryLabel
-        disclosure.setPreferredSymbolConfiguration(.init(pointSize: 11, weight: .semibold), forImageIn: .normal)
-        disclosure.addTarget(self, action: #selector(toggleProcess), for: .touchUpInside)
-        addSubview(disclosure)
         let press = UILongPressGestureRecognizer(target: self, action: #selector(openPage(_:)))
         press.delegate = self
         addGestureRecognizer(press)
@@ -98,15 +76,12 @@ final class ChatActivityRow: ListRowView {
         shownID = message.id
         self.message = message
         header.animationIdentity = message.id
-        let foldable = Self.canFold(message)
-        let expanded = ChatTraceExpansion.isExpanded(turn: message.id)
-        let title = Self.title(for: message, foldable: foldable)
-        disclosure.isHidden = !foldable
-        disclosure.setImage(UIImage(systemName: expanded ? "chevron.down" : "chevron.forward"), for: .normal)
-        disclosure.accessibilityLabel = title
-        disclosure.accessibilityHint = expanded ? String(localized: "Collapse") : String(localized: "Expand")
-        header.isAccessibilityElement = !foldable
+        // A folded turn's title and count are the header's line, right after
+        // its state: this row keeps only the call it is on.
+        let title = ChatActivityContent.title(message)
         header.text = title
+        sourceLabel.text = message.sender
+        sourceLabel.isHidden = sourceLabel.text == nil
         isAccessibilityElement = false
         header.accessibilityLabel = title.isEmpty ? nil : title
         var actions: [UIAccessibilityCustomAction] = []
@@ -118,15 +93,20 @@ final class ChatActivityRow: ListRowView {
         }
         header.accessibilityTraits = .staticText
         header.accessibilityCustomActions = actions.isEmpty ? nil : actions
-        disclosure.accessibilityCustomActions = header.accessibilityCustomActions
-        expansion.show(message)
-        expansion.isHidden = !expansion.hasSteps
-        let tokens = message.receivedTokens
+        if message.foldsProcessSteps {
+            // A folded turn draws its whole process as this one line and the
+            // call it is on: the steps under them are what opening the turn's
+            // header is for, and rebuilding them here would be work nobody
+            // sees, on every event of a run.
+            expansion.isHidden = true
+        } else {
+            expansion.show(message)
+            expansion.isHidden = false
+        }
+        let tokens = message.foldsProcessSteps ? nil : message.receivedTokens
         header.accessibilityValue = tokens.map(ReceivedTokensView.spoken)
-        disclosure.accessibilityValue = header.accessibilityValue
-        // The line under the summary is the run's current activity: the
-        // thought it is writing now, else the call it is on. Both wear their
-        // symbol.
+        // The line under the summary is the turn's current activity: the thought
+        // it is writing now, else the call it is on. Both wear their symbol.
         switch ChatActivityContent.line(message) {
         case let .thought(text)?:
             bannerView.show(
@@ -142,7 +122,8 @@ final class ChatActivityRow: ListRowView {
             bannerView.isHidden = true
         }
         header.isThinking = message.role.isThinking
-        showReceived(tokens, settles: message.receivedSettles, animated: isSameMessage && !title.isEmpty)
+        showReceived(tokens, settles: message.receivedSettles,
+                     animated: isSameMessage && !message.foldsProcessSteps && !title.isEmpty)
         setNeedsLayout()
     }
 
@@ -152,6 +133,8 @@ final class ChatActivityRow: ListRowView {
         header.isThinking = false
         header.animationIdentity = nil
         header.text = nil
+        sourceLabel.text = nil
+        sourceLabel.isHidden = true
         header.accessibilityValue = nil
         showsReceived = false
         received.layer.removeAllAnimations()
@@ -166,7 +149,6 @@ final class ChatActivityRow: ListRowView {
         expansion.transform = .identity
         message = nil
         onToggle = nil
-        onThoughtScrollChange = nil
         onOpenPage = nil
     }
 
@@ -175,6 +157,7 @@ final class ChatActivityRow: ListRowView {
         guard let message else { return }
         let insets = ChatMessageRow.insets(for: bounds.width)
         let textWidth = max(1, bounds.width - insets.left - insets.right)
+        let sourceHeight = Self.sourceHeight(message.sender, width: textWidth)
         let titleHeight = Self.titleHeight(for: message, width: textWidth)
         // The list has already fitted the steps to assign this row its bounds.
         // They are the last item: give them the remaining space rather than
@@ -182,17 +165,16 @@ final class ChatActivityRow: ListRowView {
         let hasSteps = !expansion.isHidden && expansion.hasSteps
         let bannerHeight = Self.bannerHeight(for: message, width: textWidth)
         let layout = ChatActivityLayout(
-            source: 0, title: titleHeight,
+            source: sourceHeight, title: titleHeight,
             banner: bannerView.isHidden ? 0 : bannerHeight, steps: hasSteps ? 1 : 0,
-            top: insets.top, bottom: insets.bottom,
+            top: message.activityJoinsPrevious ? 0 : insets.top, bottom: insets.bottom,
         )
+        sourceLabel.font = .preferredFont(forTextStyle: .caption1)
+        sourceLabel.frame = CGRect(x: insets.left, y: layout.sourceY, width: textWidth, height: sourceHeight)
         titleView.isHidden = titleHeight == 0
-        let space = disclosure.isHidden ? 0 : Self.arrowSpace
-        let x = insets.left + (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 0 : space)
-        disclosure.frame = CGRect(x: insets.left, y: layout.titleY, width: textWidth, height: titleHeight)
-        titleView.frame = CGRect(x: x, y: layout.titleY, width: max(1, textWidth - space), height: titleHeight)
+        titleView.frame = CGRect(x: insets.left, y: layout.titleY, width: textWidth, height: titleHeight)
         header.frame = titleView.bounds
-        layoutReceived(in: titleView.frame)
+        layoutReceived(in: CGRect(x: insets.left, y: 0, width: textWidth, height: bounds.height))
         if !bannerView.isHidden {
             let padding = ChatMessageRow.horizontalPadding
             bannerView.frame = CGRect(
@@ -311,19 +293,17 @@ final class ChatActivityRow: ListRowView {
         let insets = ChatMessageRow.insets(for: width)
         let width = max(1, width - insets.left - insets.right)
         return ChatActivityLayout(
-            source: 0,
+            source: sourceHeight(message.sender, width: width),
             title: titleHeight(for: message, width: width),
             banner: bannerHeight(for: message, width: width),
-            steps: ChatTraceSteps.height(for: message, width: width),
-            top: insets.top, bottom: insets.bottom,
+            steps: message.foldsProcessSteps ? 0 : ChatTraceSteps.height(for: message, width: width),
+            top: message.activityJoinsPrevious ? 0 : insets.top, bottom: insets.bottom,
         ).height
     }
 
     private static func titleHeight(for message: ChatMessage, width: CGFloat) -> CGFloat {
-        let foldable = canFold(message)
-        let title = Self.title(for: message, foldable: foldable)
-        let width = max(1, width - (foldable ? arrowSpace : 0))
-        let hasTokens = message.receivedTokens != nil
+        let title = ChatActivityContent.title(message)
+        let hasTokens = !message.foldsProcessSteps && message.receivedTokens != nil
         guard !title.isEmpty || hasTokens else { return 0 }
         sizingHeader.font = .preferredFont(forTextStyle: .body)
         sizingHeader.text = title
@@ -331,6 +311,14 @@ final class ChatActivityRow: ListRowView {
             sizingHeader.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height,
         )
         return max(height, hasTokens ? ceil(sizingHeader.font.lineHeight) : 0)
+    }
+
+    @objc dynamic private static func sourceHeight(_ text: String?, width: CGFloat) -> CGFloat {
+        guard let text else { return 0 }
+        sizingSource.font = .preferredFont(forTextStyle: .caption1)
+        sizingSource.numberOfLines = 0
+        sizingSource.text = text
+        return ceil(sizingSource.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
     }
 
     private static func isReasoning(_ message: ChatMessage) -> Bool {
@@ -341,7 +329,7 @@ final class ChatActivityRow: ListRowView {
     }
 
     /// The trace's own page, where a step is shown whole and copied.
-    @objc dynamic private func openPage(_ recognizer: UILongPressGestureRecognizer) {
+    @objc private func openPage(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began, onOpenPage != nil else { return }
         onOpenPage?()
     }
