@@ -1142,6 +1142,10 @@ actor AgentSession {
             }
             output.endMessage(reported: assistant.usage.output)
             await recordOutput(messageEnded: true)
+            let usage = assistant.usage
+            if usage.input > 0 || usage.output > 0 || usage.cacheRead > 0 || usage.cacheWrite > 0 {
+                await record(.replyUsage(input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite))
+            }
             await record(.messageFinished(text: Self.text(of: assistant.content)))
             if assistant.stopReason == .error {
                 journal.replyFailed(assistant)

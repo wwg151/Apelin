@@ -22,6 +22,7 @@ enum AgentSessionEvent: Sendable, Hashable, Codable {
     case toolCallPreparing
     case messageFinished(text: String)
     case received(tokens: Int)
+    case replyUsage(input: Int, output: Int, cacheRead: Int, cacheWrite: Int)
     /// How full the conversation's context is, as kwwk measures it for
     /// compaction: what it takes now and what the model in force holds.
     case contextUsage(tokens: Int, window: Int)

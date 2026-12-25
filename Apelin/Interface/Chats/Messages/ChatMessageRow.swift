@@ -26,6 +26,9 @@ final class ChatMessageRow: ListRowView {
     private let attachmentsView = MessageAttachmentsView()
     private let copyButton = ActionButton(frame: .zero)
     private let editButton = ActionButton(frame: .zero)
+    private let moreButton = UIButton(type: .system)
+    private let metadata = UILabel()
+    var onShare: ((UIView) -> Void)?
 
     @objc private dynamic var shownID: UUID?
     @objc private dynamic var markdownText: String?
@@ -68,10 +71,16 @@ final class ChatMessageRow: ListRowView {
         Self.configureActionButton(copyButton, symbol: "doc.on.doc", label: String(localized: "Copy Message")) { [weak self] in
             self?.onCopy?()
         }
-        Self.configureActionButton(editButton, symbol: "pencil", label: String(localized: "Edit and Resend")) { [weak self] in
+        Self.configureActionButton(editButton, symbol: "arrow.uturn.backward", label: String(localized: "Edit and Resend")) { [weak self] in
             self?.onEditAndResend?()
         }
-        [bubble, senderLabel, label, markdownView, attachmentsView, copyButton, editButton].forEach(addSubview)
+        Self.configureActionButton(moreButton, symbol: "ellipsis", label: String(localized: "More")) {}
+        moreButton.showsMenuAsPrimaryAction = true
+        metadata.font = .systemFont(ofSize: 12)
+        metadata.textColor = .secondaryLabel
+        metadata.adjustsFontSizeToFitWidth = true
+        metadata.minimumScaleFactor = 0.7
+        [bubble, senderLabel, label, markdownView, attachmentsView, metadata, copyButton, editButton, moreButton].forEach(addSubview)
         markdownView.linkHandler = { [weak self] link, _, _ in
             let url: URL? = switch link {
             case let .url(value): value
@@ -130,6 +139,11 @@ final class ChatMessageRow: ListRowView {
         showsEditAction = false
         copyButton.isHidden = true
         editButton.isHidden = true
+        metadata.attributedText = nil
+        metadata.isHidden = true
+        moreButton.isHidden = true
+        moreButton.menu = nil
+        onShare = nil
         copyButton.alpha = 1
         editButton.alpha = 1
         onAttachmentLayoutChanged = nil
@@ -188,8 +202,21 @@ final class ChatMessageRow: ListRowView {
         let canCopy = !message.text.isEmpty
         copyButton.isHidden = !showsActions || !canCopy
         editButton.isHidden = !showsEditAction
+        moreButton.isHidden = copyButton.isHidden
+        if !moreButton.isHidden, !isSameMessage || moreButton.menu == nil {
+            let share = UIAction(title: String(localized: "Share"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self, id = message.id] _ in
+                guard let self, shownID == id else { return }
+                onShare?(moreButton)
+            }
+            moreButton.menu = UIMenu(children: [share])
+        }
+        metadata.attributedText = Self.footer(for: message)
+        metadata.isHidden = !showsActions || metadata.attributedText?.length == 0
         let targetActionAlpha: CGFloat = (hideDuringStream || waiting) ? 0 : 1
         let applyActionAlpha = { [self] in
+            metadata.alpha = targetActionAlpha
+            moreButton.alpha = targetActionAlpha
+            moreButton.isUserInteractionEnabled = targetActionAlpha > 0
             copyButton.alpha = targetActionAlpha
             editButton.alpha = targetActionAlpha
             copyButton.isUserInteractionEnabled = targetActionAlpha > 0
@@ -201,6 +228,62 @@ final class ChatMessageRow: ListRowView {
             applyActionAlpha()
         }
         setNeedsLayout()
+    }
+
+    private static func footer(for message: ChatMessage) -> NSAttributedString {
+        if let sent = message.sentAt {
+            let today = Calendar.current.isDateInToday(sent)
+            return NSAttributedString(string: sent.formatted(date: today ? .omitted : .abbreviated, time: .shortened))
+        }
+        let result = NSMutableAttributedString(string: "")
+        func append(_ symbol: String, _ text: String) {
+            if result.length > 0 { result.append(NSAttributedString(string: "   ")) }
+            let icon = NSTextAttachment()
+            let config = UIImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+            icon.image = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
+            result.append(NSAttributedString(attachment: icon))
+            result.append(NSAttributedString(string: " " + text))
+        }
+        if let usage = message.turnUsage {
+            let input = usage.input.formatted(.number.notation(.compactName))
+            let output = usage.output.formatted(.number.notation(.compactName))
+            result.append(NSAttributedString(string: "↑\(input) ↓\(output)"))
+            if let rate = usage.hitRate {
+                append("square.stack.3d.up", rate.formatted(.percent.precision(.fractionLength(0))))
+            }
+        }
+        if let seconds = message.turnSeconds {
+            let total = max(1, seconds)
+            let duration: String
+            if total >= 3600 {
+                duration = String(format: "%ld:%02ld:%02ld", total / 3600, total / 60 % 60, total % 60)
+            } else if total >= 60 {
+                duration = String(format: "%ld:%02ld", total / 60, total % 60)
+            } else {
+                duration = "\(total)s"
+            }
+            append("clock", duration)
+        }
+        return result
+    }
+
+    private func layoutFooter(in content: CGRect, y: CGFloat) {
+        let buttons: [UIButton] = [copyButton, editButton, moreButton].filter { !$0.isHidden }
+        let width: CGFloat = 36
+        let controls = width * CGFloat(buttons.count)
+        let gap: CGFloat = metadata.isHidden ? 0 : 6
+        let labelWidth = min(ceil(metadata.intrinsicContentSize.width), max(0, content.width - controls - gap))
+        var x = isUser ? content.maxX - controls - gap - labelWidth + 6 : content.minX
+        if !metadata.isHidden {
+            metadata.frame = directionalFrame(CGRect(x: x, y: y, width: labelWidth, height: Self.actionBarHeight))
+            x += labelWidth + gap
+        } else if !isUser {
+            x -= 6
+        }
+        for button in buttons {
+            button.frame = directionalFrame(CGRect(x: x, y: y, width: width, height: Self.actionBarHeight))
+            x += width
+        }
     }
 
     override func layoutSubviews() {
@@ -218,8 +301,6 @@ final class ChatMessageRow: ListRowView {
             documentWidth: documentWidth, previewHeight: attachmentHeightLimit, displayScale: displayScale,
         )
         let gap = hasText && attachmentHeight > 0 ? ChatMarkdownView.blockSpacing : 0
-        let buttonWidth: CGFloat = 32
-        let buttonSpacing: CGFloat = 8
         if isUser {
             let textHeight = textSize.map { ceil($0.height) + Self.textPadding * 2 } ?? 0
             let senderLine = ceil(UIFont.preferredFont(forTextStyle: .footnote).lineHeight)
@@ -231,14 +312,7 @@ final class ChatMessageRow: ListRowView {
             label.frame = bubble.frame.insetBy(dx: Self.textPadding, dy: Self.textPadding)
             if showsActions {
                 let actionY = top + attachmentHeight + gap + textHeight + Self.actionBarTopSpacing
-                var rightEdge = content.maxX + 6
-                if !editButton.isHidden {
-                    editButton.frame = directionalFrame(CGRect(x: rightEdge - buttonWidth, y: actionY, width: buttonWidth, height: Self.actionBarHeight))
-                    rightEdge -= buttonWidth + buttonSpacing
-                }
-                if !copyButton.isHidden {
-                    copyButton.frame = directionalFrame(CGRect(x: rightEdge - buttonWidth, y: actionY, width: buttonWidth, height: Self.actionBarHeight))
-                }
+                layoutFooter(in: content, y: actionY)
             }
         } else {
             let bodyHeight = max(0, content.height - actionReservation)
@@ -248,7 +322,7 @@ final class ChatMessageRow: ListRowView {
             attachmentsView.frame = CGRect(x: content.minX, y: content.minY + textHeight + gap, width: content.width, height: attachmentHeight)
             if showsActions, !copyButton.isHidden {
                 let actionY = content.minY + textHeight + gap + attachmentHeight + Self.actionBarTopSpacing
-                copyButton.frame = directionalFrame(CGRect(x: content.minX - 6, y: actionY, width: buttonWidth, height: Self.actionBarHeight))
+                layoutFooter(in: content, y: actionY)
             }
         }
     }

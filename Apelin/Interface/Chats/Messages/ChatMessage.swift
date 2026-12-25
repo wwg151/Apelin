@@ -54,6 +54,20 @@ struct ChatMessage: Identifiable, Hashable {
     var runningTools = 0
     var recovery: Recovery?
     var failure: ChatFailure?
+    var sentAt: Date?
+    var turnSeconds: Int?
+    var turnUsage: TurnUsage?
+
+    struct TurnUsage: Hashable {
+        var input = 0
+        var output = 0
+        var read = 0
+
+        var hitRate: Double? {
+            input > 0 ? Double(read) / Double(input) : nil
+        }
+    }
+
     var receivedTokens: Int?
     var receivedSettles = false
     var runsAsRoot = false

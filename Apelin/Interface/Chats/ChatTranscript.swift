@@ -31,6 +31,16 @@ struct ChatTranscript {
     private var callReasons: [String: String] = [:]
     private var unanswered: UUID?
     private var receivedTokens: Int?
+    private var turnStart: Date?
+    private var turnUsage: ChatMessage.TurnUsage?
+
+    private mutating func stampReply(at date: Date) {
+        guard let assistant, rows.indices.contains(assistant), rows[assistant].role == .assistant else { return }
+        rows[assistant].turnUsage = turnUsage
+        if let turnStart, date >= turnStart {
+            rows[assistant].turnSeconds = Int(date.timeIntervalSince(turnStart))
+        }
+    }
     /// Streaming attempt range so `messageDiscarded` rolls back partial rows without duplicating replies.
     private var attempt: (rows: Int, unanswered: UUID?)?
     private var recovery: ChatMessage.Recovery?
@@ -70,6 +80,11 @@ struct ChatTranscript {
                 queued.removeAll { $0.id == messageID }
                 if firstRows[messageID] == nil {
                     var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
+                    if turnStart == nil || (event.kind == "prompt" && !isWorking) {
+                        turnStart = event.time
+                        turnUsage = nil
+                    }
+                    message.sentAt = event.time
                     message.sender = Self.sourceLine(payload?["source"]?.stringValue)
                         ?? payload?["from"]?.stringValue.map { Self.senderLine(conversationTitle($0)) }
                     add(message)
@@ -115,6 +130,7 @@ struct ChatTranscript {
                     add(ChatMessage(id: id, role: .assistant, text: ""))
                 }
                 rows[assistant!].text = event.kind == "message" ? text : rows[assistant!].text + text
+                if event.kind == "message" { stampReply(at: event.time) }
             case "toolCall":
                 if thinking == nil, Self.standInAnchor(after: rows, unanswered: unanswered) != nil {
                     startThinking(id: id, at: event.time)
@@ -171,6 +187,20 @@ struct ChatTranscript {
                 var row = ChatMessage(id: id, role: .assistant, text: message)
                 row.failure = ChatFailure(message: message, reason: payload?["reason"]?.stringValue.map(ApelinError.Reason.init(rawValue:)))
                 add(row)
+            case "replyUsage":
+                func count(_ key: String) -> Int {
+                    guard let value = payload?[key]?.doubleValue, let n = Int(exactly: value), n >= 0, n <= Int.max / 8 else { return 0 }
+                    return n
+                }
+                var total = turnUsage ?? ChatMessage.TurnUsage()
+                let read = count("read")
+                let input = count("input") + read + count("write")
+                let output = count("output")
+                guard total.input <= Int.max - input, total.output <= Int.max - output else { break }
+                total.input += input
+                total.output += output
+                total.read += read
+                turnUsage = total
             case "received":
                 receivedTokens = payload?["tokens"]?.doubleValue.map { Int($0) }
             case "contextUsage":
@@ -182,6 +212,9 @@ struct ChatTranscript {
             case "finished",
                  TaskEvent.stateKind where Self.endsTask(event):
                 finishThinking(at: event.time)
+                if turnStart != nil || turnUsage != nil { stampReply(at: event.time) }
+                turnStart = nil
+                turnUsage = nil
                 assistant = event.kind == "finished" ? nil : assistant
                 isCompacting = event.kind == "finished" ? isCompacting : false
                 (isWorking, receivedTokens) = (false, nil)

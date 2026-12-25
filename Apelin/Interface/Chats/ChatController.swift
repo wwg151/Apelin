@@ -291,6 +291,13 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 }
                 row.onPreview = { [weak self] in self?.onComposerPreviewAttachment($0) }
                 row.onPreviewImages = { [weak self] in self?.previewAttachments($0, selectedID: $1) }
+                row.onShare = { [weak self, weak row] source in
+                    guard let self, let row, row.window != nil, chat?.id == chatID else { return }
+                    let sheet = UIActivityViewController(activityItems: [message.text], applicationActivities: nil)
+                    sheet.popoverPresentationController?.sourceView = source
+                    sheet.popoverPresentationController?.sourceRect = source.bounds
+                    present(sheet, animated: true)
+                }
                 row.onCopy = { [weak self] in self?.copyMessage(message) }
                 row.onEditAndResend = { [weak self] in self?.editAndResend(message) }
             }

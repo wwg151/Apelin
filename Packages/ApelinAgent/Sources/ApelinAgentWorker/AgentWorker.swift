@@ -440,6 +440,11 @@ actor EventRelay {
         case let .thinkingDelta(text): return [("thinking", .object(["text": .string(text)]))]
         case let .messageFinished(text): return [("message", .object(["text": .string(text)]))]
         case let .received(tokens): return [("received", .object(["tokens": .number(Double(tokens))]))]
+        case let .replyUsage(input, output, read, write):
+            return [("replyUsage", .object([
+                "input": .number(Double(input)), "output": .number(Double(output)),
+                "read": .number(Double(read)), "write": .number(Double(write)),
+            ]))]
         case let .contextUsage(tokens, window):
             return [("contextUsage", .object(["tokens": .number(Double(tokens)), "window": .number(Double(window))]))]
         case let .toolCallStarted(call):

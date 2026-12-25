@@ -164,6 +164,17 @@ func checkReopenAndReplay() throws {
     sameTask.reopen(as: reopened.task!)
     check(unknownHistory.take([prompt(1, "Build it", id: sent.id)]).count == 1 && firstTask.take([event(1, "error", ["message": .string("Sign in first")])]).count == 1 && sameTask.events == reopened.events && sameTask.cursor == EventSeq(12))
 
+    let footerEvents = [
+        textEvent(1, "prompt", "First"), event(2, "messageStarted"),
+        event(3, "replyUsage", ["input": .number(20), "read": .number(75), "write": .number(5), "output": .number(8)]),
+        textEvent(4, "message", "Answer"), event(5, "finished"),
+        textEvent(6, "prompt", "Next"), textEvent(7, "message", "Legacy"), event(8, "finished"),
+    ]
+    let footerRows = transcript(footerEvents).messages
+    check(footerRows.first?.sentAt == footerEvents[0].time)
+    let reply = footerRows.first { $0.role == .assistant }
+    check(reply?.turnUsage?.hitRate == 0.75 && reply?.turnUsage?.output == 8)
+    check(reply?.turnSeconds != nil && footerRows.last?.turnUsage == nil)
     let usageReplay = [event(1, "contextUsage", ["tokens": .number(75), "window": .number(100)]), event(2, "finished")]
     check(transcript([]).contextUsage == nil)
     check(transcript(usageReplay).contextUsage?.fraction == 0.75)
