@@ -52,7 +52,10 @@ actor ToolRunner {
     private var buildSources: [String: String] = [:]
     private var packageSources: [String: (digest: String, version: String)] = [:]
 
-    func setWorkflowStage(_ stage: String?) {
+    private var workflowIDs: Set<String>?
+
+    func setWorkflowStage(_ stage: String?, ids: Set<String>? = nil) {
+        workflowIDs = ids
         workflowEpoch &+= 1
         workflowStage = stage
         workflowRecords.removeAll()
@@ -627,7 +630,7 @@ actor ToolRunner {
         guard let todos else { throw ToolDeniedError(message: "Todo storage is unavailable.") }
         let tools = TodoTools(store: todos, sessionID: sessionID)
         do {
-            return try json(name == .todoList ? tools.list() : tools.write(arguments))
+            return try json(name == .todoList ? tools.list() : tools.write(arguments, workflowIDs: workflowIDs))
         } catch let error as TodoStoreError {
             throw ToolArgumentError(error.errorDescription ?? "The todo list could not be saved.")
         }

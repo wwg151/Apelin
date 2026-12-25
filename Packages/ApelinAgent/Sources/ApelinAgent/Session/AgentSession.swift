@@ -734,6 +734,7 @@ actor AgentSession {
                     guard try WorkflowSnapshot.capture(root: root).version == (state.checkpoint ?? state.startingVersion) else {
                         throw ApelinError(.badRequest, "Source changed; inspect before continuing / 源码有变化，请核对再续做")
                     }
+                    state.refreshSteps(store: TodoStore(root: configuration.dataRoot.url), session: configuration.id)
                     startedImplementation = true
                 }
                 var batch: String?
@@ -749,15 +750,15 @@ actor AgentSession {
                     await card(progress)
                     batch = progress + "\n" + chunks[index]
                 }
-                let label = phase == .design ? "A · 设计 / Design" : phase == .implementation ? "B · 实现 / Implementation" : "C · 模型审查 / Model review"
+                let label = phase == .design ? "A · 规划 / Plan" : phase == .implementation ? "B · 构建 / Build" : "C · 模型审查 / Model review"
                 await card("**\(label)** · \(choice.provider.rawValue) / \(choice.model)")
                 let answer = try await workflowReply(state, batch: batch, choice: choice, credentials: credentials)
                 guard !aborted else { throw CancellationError() }
                 switch phase {
                 case .design:
-                    state.plan = answer
-                    state.phase = .approval
+                    try state.publishDesign(answer, store: TodoStore(root: configuration.dataRoot.url), session: configuration.id)
                 case .implementation:
+                    state.refreshSteps(store: TodoStore(root: configuration.dataRoot.url), session: configuration.id)
                     state.delivery = answer
                     state.submitted = try WorkflowSnapshot.capture(root: root)
                     state.mergeEvidence(await runner.workflowBuildStatus())
@@ -814,7 +815,7 @@ actor AgentSession {
             throw ApelinError(.badRequest, "Model unavailable or changed / 模型不可用或已变化")
         }
         let input = try state.input(batch: batch)
-        await runner.setWorkflowStage(state.phase.rawValue)
+        await runner.setWorkflowStage(state.phase.rawValue, ids: state.steps.map { Set($0.map(\.id)) })
         var tools = runner.agentTools()
         if state.phase == .review { tools = [] }
         if state.phase == .design {

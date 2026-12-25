@@ -440,6 +440,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     @objc dynamic func refreshRuntime() {
         guard let chat, let summary = runtime.records[chat.id]?.summary else { return }
         self.chat = summary
+        composer.setRunMode(ComposerModeStore.mode(for: chat.id))
         refreshWorkflowMode()
         if title != summary.displayTitle {
             title = summary.displayTitle
@@ -552,6 +553,20 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID, alwaysAllowScreen: Bool = false, answer: AgentQuestionAnswer? = nil) async {
+        if let status = runtime.workflowStatus(chatID), status.phase == "approval", status.revision == request.id {
+            guard chat?.id == chatID, shownApproval == request, runtime.records[chatID]?.summary.isWorking == false else { return }
+            shownApproval = nil
+            composer.showApproval(nil)
+            guard decision == .approve else {
+                UserDefaults.standard.set(status.revision.uuidString, forKey: "workflow.dismissed." + chatID.uuidString)
+                return
+            }
+            let models = status.choices
+            var action = WorkflowRequest(action: .approve, design: models.design, implementation: models.implementation, review: models.review)
+            action.revision = status.revision
+            submitMessage(ComposerDraft(text: String(localized: "Approve") + " · " + ComposerMode.plan.pillTitle), workflow: action) {}
+            return
+        }
         var ownerVerified: Bool?
         if decision == .approve, request.runsAsRoot {
             guard checkingOwner == nil else { return }
@@ -570,7 +585,17 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func syncApproval(in items: [ChatMessage]) {
-        let request = chat.flatMap { runtime.runsTurn($0.id) ? items.first { $0.role.needsApproval } : nil }
+        var request = chat.flatMap { runtime.runsTurn($0.id) ? items.first { $0.role.needsApproval } : nil }
+        if let id = chat?.id, runtime.records[id]?.summary.isWorking == false,
+           let status = runtime.workflowStatus(id), status.phase == "approval",
+           UserDefaults.standard.string(forKey: "workflow.dismissed." + id.uuidString) != status.revision.uuidString {
+            let models = status.choices
+            let detail = [String(localized: "Approve") + " · " + ComposerMode.plan.pillTitle,
+                          ComposerMode.build.pillTitle + ": " + models.implementation.provider.displayName + " / " + models.implementation.model,
+                          String(localized: "Review") + ": " + models.review.provider.displayName + " / " + models.review.model,
+                          String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")].joined(separator: "\n")
+            request = ChatMessage(id: status.revision, role: .approval(nil), text: String(format: String(localized: "Switch to %@?"), ComposerMode.build.pillTitle) + "\n\n" + detail)
+        }
         guard request != shownApproval else { return }
         shownApproval = request
         composer.showApproval(request)
@@ -1047,7 +1072,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
         guard let chat else { completion(); return }
-        switch workflowSettings(chat.projectName).route(active: workflowActive(chat.id)) {
+        switch submissionSettings(chat, draft).route(active: workflowActive(chat.id)) {
         case .blocked:
             completion()
             presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
@@ -1058,6 +1083,15 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             completion()
             startWorkflow(draft, in: chat)
         }
+    }
+
+    private func submissionSettings(_ chat: ChatSummary, _ draft: ComposerDraft) -> WorkflowSettings {
+        let settings = workflowSettings(chat.projectName)
+        if !settings.enabled, chat.projectName != nil, draft.attachments.isEmpty,
+           ComposerModeStore.mode(for: chat.id) == .plan, ChatModelChoice().single != nil {
+            return WorkflowSettings(enabled: true, modelMode: .single)
+        }
+        return settings
     }
 
     private var checkingWorkflow = false
@@ -1081,12 +1115,12 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             return
         }
         let editor = composer.draft
-        let settings = workflowSettings(chat.projectName)
+        let settings = submissionSettings(chat, draft)
         let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
         let stages = settings.resolvedStages(single: single) ?? []
         let revision = runtime.workflowStatus(chat.id)?.revision
         let current: @MainActor (ChatController) -> Bool = { page in
-            let settings = page.workflowSettings(chat.projectName)
+            let settings = page.submissionSettings(chat, draft)
             let currentSingle = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
             let live = page.composer.draft
             return page.canChangeWorkflow(chat.id) && settings.matches(
@@ -1105,7 +1139,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
             var request = WorkflowRequest(action: .start, design: stages[0], implementation: stages[1], review: stages[2])
             request.revision = revision
-            let labels = [String(localized: "Design"), String(localized: "Implementation"), String(localized: "Review")]
+            let labels = [ComposerMode.plan.pillTitle, ComposerMode.build.pillTitle, String(localized: "Review")]
             let names = labels.indices.map { labels[$0] + ": " + stages[$0].provider.displayName + " / " + stages[$0].model }
             let warning = String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")
             let title = String(localized: "Start Workflow")
@@ -1190,7 +1224,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let projectKey = project.map { "workflow.project." + $0 }
         let local = projectKey.flatMap { WorkflowSettings.load($0) }
         let active = local ?? global
-        let labels = [String(localized: "Design"), String(localized: "Implementation"), String(localized: "Review")]
+        let labels = [ComposerMode.plan.pillTitle, ComposerMode.build.pillTitle, String(localized: "Review")]
         let describe: (WorkflowModel) -> String = { $0.provider.displayName + " / " + $0.model }
         let locked = workflowActive(id) || runtime.records[id]?.summary.isWorking == true
         func configure(_ title: String, _ key: String, _ settings: WorkflowSettings) -> UIMenu {
@@ -1334,7 +1368,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         var operations: [(WorkflowAction, String)] = []
         switch status.phase {
         case "approval":
-            operations = [(.approve, String(localized: "Approve Design")), (.revise, String(localized: "Revise Design"))]
+            operations = [(.approve, String(localized: "Approve") + " · " + ComposerMode.plan.pillTitle), (.revise, String(localized: "Edit") + " · " + ComposerMode.plan.pillTitle)]
         case "decision":
             for index in issues.indices {
                 items.append(UIKit.UIAction(title: issues[index], attributes: .keepsMenuPresented) { row in

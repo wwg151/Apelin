@@ -1,4 +1,6 @@
 @testable import ApelinAgentWorker
+import struct ApelinCore.TodoRecord
+import struct ApelinCore.TodoStore
 import ApelinProtocol
 import Foundation
 import Testing
@@ -9,6 +11,38 @@ struct WorkflowStateTests {
         var request = WorkflowRequest(action: action, design: m, implementation: m, review: m)
         request.revision = old?.revision
         return try WorkflowState.decide(old, request: request, text: text, id: UUID())
+    }
+
+    @Test func workflowTodosFollowTheApprovedRevision() throws {
+        let h = try ToolHarness(decision: .approve(.once))
+        defer { h.remove() }
+        let store = TodoStore(root: h.home.projectURL)
+        let other = TodoRecord(title: "Existing", status: .completed, sessionID: "chat")
+        try store.replace([other], for: "chat")
+        var state = try step(nil, .start)
+        try state.publishDesign("Plan\n- [ ] Edit\n- [ ] Verify", store: store, session: "chat")
+        var items = store.list(for: "chat").items
+        try #require(items.map(\.title) == ["Existing", "Edit", "Verify"])
+        #expect(items[0] == other && state.phase == .approval)
+        let tools = TodoTools(store: store, sessionID: "chat")
+        let ids = Set(items.dropFirst().map(\.id))
+        func save(_ list: [TodoRecord]) throws {
+            _ = try tools.write(.object(["items": .array(list.map {
+                .object(["id": .string($0.id), "title": .string($0.title), "status": .string($0.status.rawValue)])
+            })]), workflowIDs: ids)
+        }
+        items[0].status = .pending
+        #expect(throws: ToolArgumentError.self) { try save(items) }
+        items[0] = other
+        items[1].status = .inProgress
+        items[2].status = .completed
+        #expect(throws: ToolArgumentError.self) { try save(items) }
+        items[2].status = .pending
+        try save(items)
+        state.refreshSteps(store: store, session: "chat")
+        #expect(state.steps?.first?.status == .inProgress)
+        try state.publishDesign("Replacement", store: store, session: "chat")
+        #expect(store.list(for: "chat").items.map(\.title) == ["Existing", "Replacement"])
     }
 
     @Test func engineeringEvidenceTracksTheBuiltSourceAcrossTools() async throws {

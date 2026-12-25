@@ -522,7 +522,7 @@ final class ChatRuntime {
             reasoningEffort: workflow == nil ? s?.effort : nil, serviceTier: workflow == nil ? s?.tier : nil,
             modelLimits: workflow == nil ? s?.limits : nil, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
             allowsUnlock: AgentPermissions.allowsUnlock,
-            runMode: ComposerModeStore.mode(for: id), workflow: workflow,
+            runMode: workflow?.action == .approve ? .build : ComposerModeStore.mode(for: id), workflow: workflow,
             promptInjection: Preferences.PromptInjection.forPrompt,
         )
         request.modelGroup = workflow == nil ? choice.group : nil
@@ -531,6 +531,7 @@ final class ChatRuntime {
             try? await ApelinService.app.agentAbort(sessionID: opened.sessionID)
             throw CancellationError()
         }
+        if workflow?.action == .approve { ComposerModeStore.set(.build, for: id) }
         records[id]?.summary.nameAfterFirstMessage(text: draft.text, attachmentName: draft.attachments.first?.name)
         changed(id)
     }
