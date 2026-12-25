@@ -40,6 +40,8 @@ enum ChatActivityContent {
     /// still being written, or the call it is on, whichever came last. Both
     /// are drawn by `ToolCallBannerView`, each with its own symbol.
     static func line(_ message: ChatMessage) -> ToolCallBannerView.Content? {
+        // A finished trace keeps its last call for disclosure, not a live preview.
+        guard message.role.isThinking else { return nil }
         let steps = message.trace
         if let newest = steps.last {
             if let text = preview(newest) {
