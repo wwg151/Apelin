@@ -3,6 +3,8 @@
   "steps": [
     {"op": "hello"},
     {"op": "agentAccountList", "label": "before"},
+    {"op": "agentRewritePrompt", "label": "blank-rewrite", "allowError": true, "request": {"provider": "githubCopilot", "text": "  \n "}},
+    {"op": "expect", "request": {"step": "blank-rewrite", "errorCode": "badRequest"}},
     {"op": "agentModelList", "label": "model-list", "allowError": true, "request": {"provider": "githubCopilot"}},
     {"op": "agentModelActivate", "label": "empty-models", "allowError": true, "follow": false, "request": {"provider": "githubCopilot", "models": []}},
     {"op": "expect", "request": {"step": "empty-models", "errorCode": "badRequest"}},
