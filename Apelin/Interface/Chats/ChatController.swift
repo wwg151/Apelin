@@ -258,7 +258,18 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         messageList.keyboardDismissMode = .interactive
         messageList.delegate = self
         messageList.rows {
-            ListRow(ChatActivityRow.self).when(\.role.isActivity).height { ChatActivityRow.height(for: $0, width: $1.width) }.configure { [weak self] row, message, _ in
+            ListRow(ChatTurnHeaderRow.self).when(\.isTurnHeader).height {
+                ChatTurnHeaderRow.height(for: $0, width: $1.width)
+            }.configure { [weak self] row, message, _ in
+                row.show(message)
+                row.onToggle = { [weak self] in
+                    guard let self else { return }
+                    resizeProcess(anchoredAt: message.id) {
+                        self.showTranscript(self.messages, animated: false)
+                    }
+                }
+            }
+            ListRow(ChatActivityRow.self).when { !$0.isTurnHeader && $0.role.isActivity }.height { ChatActivityRow.height(for: $0, width: $1.width) }.configure { [weak self] row, message, _ in
                 row.onThoughtScrollChange = { [weak self] thought in self?.thoughtScrollFollowingChanged(thought) }
                 row.show(message)
                 // The steps were folded or unfolded: the row is measured
@@ -457,7 +468,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 view.setNeedsLayout()
             }
         }
-        messages = runtime.transcript(chat.id).messages
+        messages = runtime.transcript(chat.id).turnRows
         turnMessage = TurnFollowing.turnMessage(in: messages)
         followedTurn = runtime.records[chat.id]?.summary.isWorking == true ? turnMessage : nil
         showTranscript(messages)
@@ -492,8 +503,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         )
         refreshTodo(for: chat.id)
         // Streaming usually changes the last row; compare it before the entire history.
-        if messages.count != transcript.messages.count || !messages.reversed().elementsEqual(transcript.messages.reversed()) {
-            let items = transcript.messages
+        let items = transcript.turnRows
+        if messages.count != items.count || !messages.reversed().elementsEqual(items.reversed()) {
             let readsPanel = isReadingPanel || visiblePausedThought != nil
             if readsPanel {
                 if followedTurn != nil || holdsLatestMessage {
@@ -664,8 +675,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     @objc dynamic private func refreshExpandedProcess() {
         func isOpen(_ row: ChatMessage) -> Bool {
-            if case .thinking = row.role {
-                return ChatTraceExpansion.isExpanded(turn: row.id)
+            if let turn = row.turnMessageID {
+                return ChatTraceExpansion.isExpanded(turn: turn)
             }
             return ChatTraceExpansion.isExpanded(thought: row.id)
                 || ChatTraceExpansion.isExpanded(call: row.id)
@@ -676,10 +687,11 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     private func showTranscript(_ items: [ChatMessage], animated: Bool = true) {
         refreshExpandedProcess()
-        if let page = tracePage, let message = items.first(where: { $0.id == page.messageID }) {
+        let visible = ChatProcessPresentation.rows(items) { ChatTraceExpansion.isExpanded(turn: $0) }
+        if let page = tracePage, let message = visible.first(where: { $0.id == page.messageID }) {
             page.show(message)
         }
-        messageList.apply(items.filter { !$0.role.isApproval }, animated: animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled)
+        messageList.apply(visible, animated: animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled)
         syncApproval(in: items)
     }
 

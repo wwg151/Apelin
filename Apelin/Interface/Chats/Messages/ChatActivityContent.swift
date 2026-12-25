@@ -4,21 +4,30 @@ import Foundation
 /// A summary's steps are its trace's, empty thought placeholders are not
 /// steps, and the line under a running summary is its newest activity.
 enum ChatActivityContent {
+    /// What the line says now.
+    enum Line: Equatable {
+        /// A call, and which one: `token` tells two calls worded the same
+        /// apart, so the line redraws for the second.
+        case call(ToolCallBanner, token: Int)
+        /// A thought still being written, as much of it as the line shows.
+        case thought(String)
+    }
     /// What the summary says on the line above its steps: while it runs, what
     /// the run is doing and what it waits on; once finished, what it thought
     /// and called in words.
     static func title(_ message: ChatMessage) -> String {
-        message.activityTitle
+        message.foldsProcessSteps ? "" : message.activityTitle
     }
 
     /// The banner drawn under the title, while the run is still going.
     static func banner(_ message: ChatMessage) -> ToolCallBanner? {
-        message.role.isThinking ? message.banner : nil
+        message.foldsProcessSteps || message.role.isThinking ? message.banner : nil
     }
 
     /// The steps this summary's trace shows under its line.
     static func steps(_ message: ChatMessage) -> [ChatMessage] {
-        TraceStep.messages(of: message).filter { step in
+        guard !message.foldsProcessSteps else { return [] }
+        return TraceStep.messages(of: message).filter { step in
             if case .thinking = step.role {
                 return step.text.contains(where: { !$0.isWhitespace })
             }
@@ -39,9 +48,9 @@ enum ChatActivityContent {
     /// The line under a summary now: the newest step of its trace — a thought
     /// still being written, or the call it is on, whichever came last. Both
     /// are drawn by `ToolCallBannerView`, each with its own symbol.
-    static func line(_ message: ChatMessage) -> ToolCallBannerView.Content? {
+    static func line(_ message: ChatMessage) -> Line? {
         // A finished trace keeps its last call for disclosure, not a live preview.
-        guard message.role.isThinking else { return nil }
+        guard message.role.isThinking || message.foldsProcessSteps else { return nil }
         let steps = message.trace
         if let newest = steps.last {
             if let text = preview(newest) {
@@ -66,7 +75,7 @@ enum ChatActivityContent {
 
     static func hasContent(_ message: ChatMessage) -> Bool {
         !title(message).isEmpty || line(message) != nil
-            || message.receivedTokens != nil
+            || (!message.foldsProcessSteps && message.receivedTokens != nil)
             || !steps(message).isEmpty
     }
 }

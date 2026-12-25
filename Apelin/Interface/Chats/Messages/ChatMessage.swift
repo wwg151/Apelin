@@ -38,7 +38,7 @@ struct ChatMessage: Identifiable, Hashable {
         case waitingForNetwork, reconnecting
     }
 
-    let id: UUID
+    var id: UUID
     var role: Role
     var text: String
     /// A tool row's call, by the name the model used (`AgentToolName`): which
@@ -48,6 +48,8 @@ struct ChatMessage: Identifiable, Hashable {
     var trace: [ChatMessage] = []
     var attachments: [ComposerAttachment]
     var isQueued = false
+    var continuesTurn = false
+    var startsTurn: Bool { role == .user && !isQueued && !continuesTurn }
     var sender: String?
     var banner: ToolCallBanner?
     var awaitsResult = false
@@ -68,6 +70,12 @@ struct ChatMessage: Identifiable, Hashable {
         }
     }
 
+    // Presentation only. A header has a stable ID independent of its segments.
+    var turnMessageID: UUID?
+    var turnRunning: Bool?
+    var isTurnHeader: Bool { turnRunning != nil }
+    var foldsProcessSteps = false
+    var activityJoinsPrevious = false
     var receivedTokens: Int?
     var receivedSettles = false
     var runsAsRoot = false

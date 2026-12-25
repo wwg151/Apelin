@@ -14,14 +14,7 @@ import UIKit
 /// A new call, or a call's counts coming in, fades in, at once under Reduce
 /// Motion. The full record stays in the trace the summary opens.
 final class ToolCallBannerView: UIView {
-    /// What the line says now.
-    enum Content: Equatable {
-        /// A call, and which one: `token` tells two calls worded the same
-        /// apart, so the line redraws for the second.
-        case call(ToolCallBanner, token: Int)
-        /// A thought still being written, as much of it as the line shows.
-        case thought(String)
-    }
+    typealias Content = ChatActivityContent.Line
 
     /// The line is never shorter than a touch target's worth of room; a
     /// reason that wraps to more lines makes it taller.

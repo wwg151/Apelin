@@ -82,7 +82,8 @@ struct ChatTranscript {
                 queued.removeAll { $0.id == messageID }
                 if firstRows[messageID] == nil {
                     var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
-                    if event.kind == "prompt" || turnStart == nil {
+                    message.continuesTurn = event.kind == "steer" && turnStart != nil
+                    if !message.continuesTurn {
                         turnStart = event.time
                         turnUsage = nil
                         receivedTokens = nil
@@ -521,6 +522,51 @@ struct ChatTranscript {
             return project.isEmpty ? String(localized: "Create a project") : String(localized: "Create \(project)")
         }
     }
+
+    /// Project separately so the event fold, queue and reply statistics keep
+    /// their original rows. A draft and its echo share the same disclosure.
+    var turnRows: [ChatMessage] {
+        let active = isWorking || messages.last(where: { !$0.isQueued })?.role.isThinking == true
+        return Self.groupTurns(messages, running: active, tokens: receivedTokens, settles: assistant != nil)
+    }
+
+    static func groupTurns(_ items: [ChatMessage], running: Bool, tokens: Int?, settles: Bool) -> [ChatMessage] {
+        let last = items.lastIndex(where: \.startsTurn)
+        var result: [ChatMessage] = []
+        var index = 0
+        while index < items.count {
+            let user = items[index]
+            result.append(user)
+            index += 1
+            guard user.startsTurn else { continue }
+            let live = running && index - 1 == last
+            let end = items[index...].firstIndex { $0.startsTurn || $0.isQueued } ?? items.endIndex
+            let members = items[index..<end]
+            if live || members.contains(where: { $0.role.isActivity }) {
+                var header = ChatMessage(id: rowID("turn:\(user.id)"), role: .thinking(seconds: live ? nil : 0, tools: 0), text: "")
+                header.turnMessageID = user.id
+                header.turnRunning = live
+                if live {
+                    let legacy = tokens == nil ? members.last(where: { $0.receivedTokens != nil }) : nil
+                    header.receivedTokens = tokens ?? legacy?.receivedTokens
+                    header.receivedSettles = legacy?.receivedSettles ?? settles
+                }
+                result.append(header)
+            }
+            for var member in members {
+                if member.role.isActivity {
+                    member.turnMessageID = user.id
+                    member.receivedTokens = nil
+                    member.receivedSettles = false
+                }
+                result.append(member)
+            }
+            index = end
+        }
+        return result
+    }
+
+    static func processID(_ turn: UUID) -> UUID { rowID("process:\(turn)") }
 
     private static func rowID(_ value: String) -> UUID {
         let b = Array(SHA256.hash(data: Data(value.utf8)).prefix(16))
