@@ -94,8 +94,10 @@ final class SidebarController: UIViewController {
         symbol: "gearshape",
         title: String(localized: "Settings"),
     ) { [weak self] in
-        guard let self else { return }
-        presentPageAsFormSheet(SettingsViewController())
+        guard let root = self?.view.window?.rootViewController as? RootInterfaceController else { return }
+        root.setDrawerOpen(false)
+        guard !(root.navigator.topViewController is SettingsViewController) else { return }
+        root.navigator.pushViewController(SettingsViewController(), animated: true)
     }
 
     override func viewDidLoad() {

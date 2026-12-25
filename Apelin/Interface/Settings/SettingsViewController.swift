@@ -80,7 +80,12 @@ final class SettingsViewController: FormTableController {
 
     @objc private dynamic func openOnboarding() {
         guard let root = view.window?.rootViewController as? RootInterfaceController else { return }
-        navigationController?.dismiss(animated: true) { [weak root] in root?.presentWelcome() }
+        if navigationController === root.navigator {
+            root.navigator.popViewController(animated: false)
+            root.presentWelcome()
+        } else {
+            navigationController?.dismiss(animated: true) { [weak root] in root?.presentWelcome() }
+        }
     }
 
     @objc private dynamic static func reportProblem() {
