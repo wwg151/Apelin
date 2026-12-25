@@ -62,7 +62,7 @@ struct ChatTranscript {
 
     mutating func append(
         _ events: some Collection<TaskEvent>, sending: [ComposerDraft] = [], conversationTitle: (String) -> String? = { _ in nil },
-        now: Date? = nil, attachment: (AgentAttachment) -> ComposerAttachment?,
+        now: Date? = nil, stoppedWithoutEnd: Bool = false, attachment: (AgentAttachment) -> ComposerAttachment?,
     ) {
         // Key by event position because reopened sessions restart seq numbering (`ChatRecord.reopen`).
         for (index, event) in zip(eventCount..., events) {
@@ -223,12 +223,7 @@ struct ChatTranscript {
                 }
             case TaskEvent.stateKind, "finished":
                 if event.kind == TaskEvent.stateKind { isCompacting = false }
-                finishThinking(at: event.time)
-                if turnStart != nil || turnUsage != nil { stampReply(at: event.time) }
-                turnStart = nil
-                turnUsage = nil
-                assistant = nil
-                (isWorking, receivedTokens) = (false, nil)
+                endTurn(at: event.time)
             case "compactionStarted":
                 isCompacting = true
             case "compactionFinished":
@@ -241,7 +236,22 @@ struct ChatTranscript {
             }
         }
         eventCount += events.count
+        if stoppedWithoutEnd, isActive {
+            isCompacting = false
+            attempt = nil
+            recovery = nil
+            endTurn(at: lastEventTime ?? now ?? Date())
+        }
         show(sending: sending, now: now)
+    }
+
+    private mutating func endTurn(at date: Date) {
+        finishThinking(at: date)
+        if turnStart != nil || turnUsage != nil { stampReply(at: date) }
+        turnStart = nil
+        turnUsage = nil
+        assistant = nil
+        (isWorking, receivedTokens) = (false, nil)
     }
 
     private mutating func show(sending: [ComposerDraft], now: Date?) {
