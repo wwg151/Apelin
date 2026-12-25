@@ -379,6 +379,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         updateModelSelection()
         ensureModelSelection()
         composer.setRunMode(ComposerModeStore.mode(for: chat.id))
+        composer.modelBar.workflowButton.preferredMenuElementOrder = .fixed
         composer.modelBar.workflowButton.menu = UIMenu(children: [workflowOptions(chat.id, project: chat.projectName, quick: true)])
         refreshWorkflowMode()
         refreshTodo(for: chat.id)
@@ -1241,8 +1242,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
             let stages = configure("", key, active).children.dropFirst()
             let roleChoices = active.enabled && active.modelMode == .multi ? Array(stages) : []
-            return [UIMenu(options: .displayInline, children: modes),
-                    UIMenu(options: .displayInline, children: roleChoices), workflowMenu(id, project: project)]
+            return [workflowMenu(id, project: project),
+                    UIMenu(options: .displayInline, children: modes),
+                    UIMenu(options: .displayInline, children: roleChoices)]
         }
         let status = runtime.workflowStatus(id)
         let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
