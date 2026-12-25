@@ -1372,16 +1372,19 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let labels = [ComposerMode.plan.pillTitle, ComposerMode.build.pillTitle, String(localized: "Review")]
         let describe: (WorkflowModel) -> String = { $0.provider.displayName + " / " + $0.model }
         let locked = project == nil || !canChangeWorkflow(id)
+        if !quick {
+            return workflowActions(id, project: project, choices: choices, labels: labels, describe: describe, locked: locked)
+        }
         let modes = [false, true].map { multi in
             UIKit.UIAction(title: multi ? String(localized: "Multi-Model") : String(localized: "Single Model"),
                            image: ComposerModelBar.workflowIcon(multi),
-                           attributes: locked ? .disabled : (quick && multi ? .keepsMenuPresented : []),
+                           attributes: locked ? .disabled : (multi ? .keepsMenuPresented : []),
                            state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
                 guard let self, let project, self.canChangeWorkflow(id) else { return }
                 var next = self.workflowSettings(project)
                 next.modelMode = multi ? .multi : .single
                 next.save(project: project)
-                if quick && multi {
+                if multi {
                     self.composer.modelBar.workflowButton.contextMenuInteraction?.updateVisibleMenu { [weak self] menu in
                         guard let self, self.chat?.id == id else { return menu }
                         return menu.replacingChildren(self.workflowItems(id, project: project, choices: choices, quick: true))
@@ -1405,10 +1408,14 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 items.append(UIMenu(title: labels[i], subtitle: active.stages[i].map(describe), children: models))
             }
         }
-        if quick {
-            if project != nil || workflowActive(id) { items.append(workflowMenu(id, project: project)) }
-            return items
-        }
+        if project != nil || workflowActive(id) { items.append(workflowMenu(id, project: project)) }
+        return items
+    }
+
+    private func workflowActions(_ id: UUID, project: String?, choices: [WorkflowModel], labels: [String],
+                                 describe: (WorkflowModel) -> String, locked: Bool) -> [UIMenuElement] {
+        var items: [UIMenuElement] = []
+        let active = workflowSettings(project)
         let status = runtime.workflowStatus(id)
         let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
         let configured = active.resolvedStages(single: single) ?? []
