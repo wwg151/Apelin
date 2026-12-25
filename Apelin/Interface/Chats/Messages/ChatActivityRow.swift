@@ -17,16 +17,27 @@ final class ChatActivityRow: ListRowView {
     /// The reader asked for the trace's page, where a step is shown whole.
     @objc dynamic var onOpenPage: (() -> Void)?
     private let header = ThinkingStatusLabel()
-    private let disclosure = UIButton(type: .custom)
-    private static let arrowSpace: CGFloat = 20
+    private final class Disclosure: UIView {
+        var activate: (() -> Void)?
+
+        override func accessibilityActivate() -> Bool {
+            activate?()
+            return true
+        }
+    }
+
+    private let disclosure = Disclosure()
+    private let chevron = UIImageView()
+    private static let arrowSize: CGFloat = 14
+    private static let arrowSpace: CGFloat = arrowSize + 6
 
     private static func canFold(_ message: ChatMessage) -> Bool {
         isReasoning(message) && !ChatActivityContent.steps(message).isEmpty
     }
 
     private static func title(for message: ChatMessage, foldable: Bool) -> String {
-        let title = ChatActivityContent.title(message)
-        return foldable && title.isEmpty ? String(localized: "Thoughts") : title
+        guard foldable else { return ChatActivityContent.title(message) }
+        return message.role.isThinking ? String(localized: "Running") : String(localized: "Completed")
     }
 
     @objc dynamic private func toggleProcess() {
@@ -75,10 +86,15 @@ final class ChatActivityRow: ListRowView {
         expansion.onThoughtScrollChange = { [weak self] thought in self?.onThoughtScrollChange?(thought) }
         expansion.isHidden = true
         addSubview(expansion)
-        disclosure.contentHorizontalAlignment = .leading
-        disclosure.tintColor = .tertiaryLabel
-        disclosure.setPreferredSymbolConfiguration(.init(pointSize: 11, weight: .semibold), forImageIn: .normal)
-        disclosure.addTarget(self, action: #selector(toggleProcess), for: .touchUpInside)
+        chevron.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+        chevron.tintColor = .tertiaryLabel
+        chevron.contentMode = .scaleAspectFit
+        chevron.isAccessibilityElement = false
+        disclosure.addSubview(chevron)
+        disclosure.isAccessibilityElement = true
+        disclosure.accessibilityTraits = [.button, .header]
+        disclosure.activate = { [weak self] in self?.toggleProcess() }
+        disclosure.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(toggleProcess)))
         addSubview(disclosure)
         let press = UILongPressGestureRecognizer(target: self, action: #selector(openPage(_:)))
         press.delegate = self
@@ -102,7 +118,17 @@ final class ChatActivityRow: ListRowView {
         let expanded = ChatTraceExpansion.isExpanded(turn: message.id)
         let title = Self.title(for: message, foldable: foldable)
         disclosure.isHidden = !foldable
-        disclosure.setImage(UIImage(systemName: expanded ? "chevron.down" : "chevron.forward"), for: .normal)
+        header.font = .preferredFont(forTextStyle: foldable ? .headline : .body)
+        let angle: CGFloat = expanded ? .pi / 2 : (laysOutRightToLeft ? .pi : 0)
+        let rotation = CGAffineTransform(rotationAngle: angle)
+        if isSameMessage, foldable, chevron.transform != rotation, !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.chevron.transform = rotation
+            }
+        } else if !isSameMessage || chevron.transform != rotation {
+            chevron.layer.removeAllAnimations()
+            chevron.transform = rotation
+        }
         disclosure.accessibilityLabel = title
         disclosure.accessibilityHint = expanded ? String(localized: "Collapse") : String(localized: "Expand")
         header.isAccessibilityElement = !foldable
@@ -188,9 +214,19 @@ final class ChatActivityRow: ListRowView {
         )
         titleView.isHidden = titleHeight == 0
         let space = disclosure.isHidden ? 0 : Self.arrowSpace
-        let x = insets.left + (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 0 : space)
-        disclosure.frame = CGRect(x: insets.left, y: layout.titleY, width: textWidth, height: titleHeight)
-        titleView.frame = CGRect(x: x, y: layout.titleY, width: max(1, textWidth - space), height: titleHeight)
+        let x = insets.left + (laysOutRightToLeft ? space : 0)
+        let padding: CGFloat = disclosure.isHidden ? 0 : 2
+        titleView.frame = CGRect(x: x, y: layout.titleY + padding, width: max(1, textWidth - space), height: max(0, titleHeight - 2 * padding))
+        if !disclosure.isHidden {
+            let end = !bannerView.isHidden ? layout.bannerY : (hasSteps ? layout.stepsY : bounds.height)
+            disclosure.frame = CGRect(x: 0, y: 0, width: bounds.width, height: end)
+            let side = min(Self.arrowSize, textWidth)
+            chevron.bounds.size = CGSize(width: side, height: side)
+            chevron.center = CGPoint(
+                x: insets.left + (laysOutRightToLeft ? side / 2 : textWidth - side / 2),
+                y: titleView.frame.midY,
+            )
+        }
         header.frame = titleView.bounds
         layoutReceived(in: titleView.frame)
         if !bannerView.isHidden {
@@ -325,12 +361,14 @@ final class ChatActivityRow: ListRowView {
         let width = max(1, width - (foldable ? arrowSpace : 0))
         let hasTokens = message.receivedTokens != nil
         guard !title.isEmpty || hasTokens else { return 0 }
-        sizingHeader.font = .preferredFont(forTextStyle: .body)
+        sizingHeader.font = .preferredFont(forTextStyle: foldable ? .headline : .body)
         sizingHeader.text = title
         let height = title.isEmpty ? 0 : ceil(
             sizingHeader.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height,
         )
-        return max(height, hasTokens ? ceil(sizingHeader.font.lineHeight) : 0)
+        let contentHeight = max(height, hasTokens ? ceil(sizingHeader.font.lineHeight) : 0)
+        // The collapsed row includes one block of spacing across both insets.
+        return foldable ? max(44 - ChatMarkdownView.blockSpacing, contentHeight + 4) : contentHeight
     }
 
     private static func isReasoning(_ message: ChatMessage) -> Bool {
