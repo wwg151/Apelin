@@ -1118,7 +1118,13 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let editor = composer.draft
         let settings = submissionSettings(chat, draft)
         let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
-        let stages = settings.resolvedStages(single: single) ?? []
+        let modelNotice = settings.modelMode == .single
+            ? String(localized: "Choose an available chat model before starting the workflow.")
+            : String(localized: "Use the workflow button to select an available model for each stage.")
+        guard let stages = settings.resolvedStages(single: single) else {
+            presentNotice(title: "Collaborative Workflow", message: modelNotice)
+            return
+        }
         let revision = runtime.workflowStatus(chat.id)?.revision
         let current: @MainActor (ChatController) -> Bool = { page in
             let settings = page.submissionSettings(chat, draft)
@@ -1135,7 +1141,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             let choices = await self.workflowChoices()
             guard current(self), self.presentedViewController == nil else { return }
             guard settings.available(in: choices, single: single) else {
-                self.presentNotice(title: "Collaborative Workflow", message: String(localized: "Use the workflow button to select an available model for each stage."))
+                self.presentNotice(title: "Collaborative Workflow", message: modelNotice)
                 return
             }
             var request = WorkflowRequest(action: .start, design: stages[0], implementation: stages[1], review: stages[2])

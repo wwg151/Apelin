@@ -32,7 +32,12 @@ func checkWorkflowComposer() throws {
     check(!singleSettings.available(in: [b, c], single: a))
     let multiSettings = WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, b, c])
     check(multiSettings.resolvedStages(single: a) == [a, b, c])
-    check(!WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, nil, c]).available(in: [a, b, c], single: a))
+    let incomplete = WorkflowSettings(enabled: true, modelMode: .multi, stages: [a, nil, c])
+    check(incomplete.route(active: false) == .workflow)
+    check(incomplete.resolvedStages(single: a) == nil)
+    check(!incomplete.available(in: [a, b, c], single: a))
+    check(singleSettings.resolvedStages(single: nil) == nil)
+    check(!singleSettings.available(in: [a, b, c], single: nil))
     check(!multiSettings.matches([a, b, c], single: b, editor: ComposerDraft(text: "goal"), live: ComposerDraft(text: "goal"), revision: UUID(), current: UUID()))
     var switched = multiSettings
     switched.modelMode = .single
