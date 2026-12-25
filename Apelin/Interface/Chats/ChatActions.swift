@@ -8,9 +8,11 @@ import UIKit
 enum ChatActions {
     static func menu(
         for chat: ChatSummary, runtime: ChatRuntime, from presenter: UIViewController, anchor: UIBarButtonItem,
+        onOpenGit: @escaping () -> Void,
         onPrepareDistribution: @escaping (String) -> Void, onDelete: @escaping (UUID) -> Void,
         completion: @escaping ([UIMenuElement]) -> Void,
     ) {
+        let gitAction = UIKit.UIAction(title: String(localized: "Open Git"), image: UIImage(systemName: "arrow.triangle.branch")) { _ in onOpenGit() }
         let chatActions = [
             renameAction(for: chat.id, runtime: runtime, from: presenter),
             compactAction(for: chat.id, runtime: runtime, from: presenter),
@@ -24,7 +26,7 @@ enum ChatActions {
             }
             completion([
                 UIMenu(options: .displayInline, children: chatActions),
-                UIMenu(options: .displayInline, children: folders),
+                UIMenu(options: .displayInline, children: [gitAction] + folders),
                 deletion,
             ])
             return
@@ -35,7 +37,7 @@ enum ChatActions {
             let projectActions = ProjectActions.menu(
                 projectName: projectName, from: presenter, anchor: anchor,
                 distributionBlocker: (project?.buildMethod ?? .missingDescription).shortBlocker,
-                chatActions: chatActions,
+                chatActions: chatActions, gitAction: gitAction,
                 onPrepareDistribution: onPrepareDistribution,
             )
             completion(projectActions.children + [deletion])

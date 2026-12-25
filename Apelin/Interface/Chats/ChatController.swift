@@ -97,7 +97,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     init() {
         super.init(nibName: nil, bundle: nil)
         titleView.isUserInteractionEnabled = false
-        composer.gitButton.tapAction = { [weak self] in self?.onOpenGit?() }
         if #unavailable(iOS 26) {
             let clear = UINavigationBarAppearance()
             clear.configureWithTransparentBackground()
@@ -114,6 +113,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             guard let self, let more, let chat else { completion([]); return }
             ChatActions.menu(
                 for: chat, runtime: runtime, from: self, anchor: more,
+                onOpenGit: { [weak self] in self?.onOpenGit?() },
                 onPrepareDistribution: { [weak self] in self?.sendPrompt($0) },
                 onDelete: { [weak self] in self?.onDelete?($0) },
                 completion: { items in completion([self.workflowMenu(chat.id, project: chat.projectName)] + items) },

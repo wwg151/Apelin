@@ -11,7 +11,7 @@ import UIKit
 /// its name does, and the pill is the only one that needs a word.
 final class ComposerModelBar: ComposerSectionView {
     let modePill = ComposerModePill()
-    let gitButton = ComposerIconButton(symbolName: "arrow.triangle.branch", label: String(localized: "Git"))
+    let modelGroupsButton = ComposerIconButton(symbolName: "square.stack.3d.up", label: String(localized: "Model Groups"))
     let workflowButton = UIButton(type: .custom)
 
     static func workflowIcon(_ multi: Bool) -> UIImage? {
@@ -67,8 +67,8 @@ final class ComposerModelBar: ComposerSectionView {
         for control in [modePill, modelButton, effortButton, tierButton, usageButton, addButton, sendButton] {
             addSubview(control)
         }
-        addSubview(gitButton)
-        gitButton.iconInset = 5
+        addSubview(modelGroupsButton)
+        modelGroupsButton.iconInset = 5
         addSubview(workflowButton)
         workflowButton.showsMenuAsPrimaryAction = true
         setWorkflowMode(false)
@@ -265,9 +265,9 @@ final class ComposerModelBar: ComposerSectionView {
         let end = addFrame.minX - spacing
         let width: CGFloat = 32
         workflowButton.frame = directionalFrame(CGRect(x: end - width, y: (bounds.height - 32) / 2, width: width, height: 32))
-        let gitFrame = CGRect(x: end - width - spacing - 32, y: (bounds.height - 32) / 2, width: 32, height: 32)
-        gitButton.frame = directionalFrame(gitFrame)
-        let maxRight = gitFrame.minX - spacing
+        let groupsFrame = CGRect(x: end - width - spacing - 32, y: (bounds.height - 32) / 2, width: 32, height: 32)
+        modelGroupsButton.frame = directionalFrame(groupsFrame)
+        let maxRight = groupsFrame.minX - spacing
 
         // Fit the model and effort before reserving the ring on narrow rows.
         let ringSize = ComposerUsageButton.size

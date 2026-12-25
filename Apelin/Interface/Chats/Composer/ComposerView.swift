@@ -24,7 +24,6 @@ class ComposerView: ComposerSectionView {
     weak var delegate: Delegate?
 
     private let inputEditor = ComposerInputView()
-    var gitButton: ComposerIconButton { modelBar.gitButton }
     var rewriteButton: ComposerRewriteButton { inputEditor.rewriteButton }
     private let rewriteBar = ComposerRewriteBar()
     private var undoDraft: (original: String, rewritten: String)? {
@@ -51,7 +50,12 @@ class ComposerView: ComposerSectionView {
     }
     private let attachmentsBar = ComposerAttachmentsBar()
     var onModelGroups: (() -> Void)? {
-        didSet { controlPanel.onModelGroups = onModelGroups }
+        didSet {
+            modelBar.modelGroupsButton.tapAction = { [weak self] in
+                self?.controlPanel.close()
+                self?.onModelGroups?()
+            }
+        }
     }
     private let controlPanel = ComposerControlPanel()
     private var currentDraft = ComposerDraft()

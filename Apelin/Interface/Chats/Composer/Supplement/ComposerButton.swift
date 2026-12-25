@@ -20,41 +20,54 @@ enum ComposerButton {
     }
 
     static func tile(title: String, icon: String, action: @escaping () -> Void) -> UIButton {
-        var config = UIButton.Configuration.plain()
-        config.cornerStyle = .fixed
-        config.background.cornerRadius = 16
-        config.image = templateImage(UIImage(named: icon) ?? UIImage(systemName: icon), side: 28)
-        config.imagePlacement = .top
-        config.title = title
-        config.titleLineBreakMode = .byTruncatingTail
-        let button = UIButton(configuration: config)
-        button.titleLabel?.adjustsFontForContentSizeCategory = true
-        button.titleLabel?.adjustsFontSizeToFitWidth = true
-        button.titleLabel?.minimumScaleFactor = 0.7
-        button.clipsToBounds = true
-        button.configurationUpdateHandler = { button in
-            guard var config = button.configuration else { return }
-            let font = UIFont.preferredFont(forTextStyle: .footnote)
-            let tileHeight = max(100, font.lineHeight + 76)
-            let labelHeight = max(32, font.lineHeight + 12)
-            let topPad = max(8, (tileHeight - 28 - labelHeight) / 2)
-            let labelPad = max(6, (labelHeight - font.lineHeight) / 2)
-            let highlighted = button.isHighlighted
-            // Keep the background the full button width. A bottom-only
-            // background inset makes UIButton.Configuration collapse it into
-            // a narrow strip when the button is laid out by frame.
-            config.contentInsets = NSDirectionalEdgeInsets(top: topPad, leading: 8, bottom: labelPad, trailing: 8)
-            config.imagePadding = topPad + labelPad
-            config.background.backgroundInsets = .zero
-            config.background.backgroundColor = .label.withAlphaComponent(highlighted ? 0.02 : 0.05)
-            config.imageColorTransformer = UIConfigurationColorTransformer { _ in .label.withAlphaComponent(highlighted ? 0.3 : 0.75) }
-            config.baseForegroundColor = highlighted ? .tertiaryLabel : .secondaryLabel
-            config.titleTextAttributesTransformer = titleAttributes(font: font)
-            button.configuration = config
-        }
+        let button = ImportTile(title: title, icon: icon)
         button.addAction(UIAction { _ in action() }, for: .primaryActionTriggered)
-        button.updateConfiguration()
         return button
+    }
+
+    private final class ImportTile: UIButton {
+        private let iconView = UIImageView()
+        private let caption = UILabel()
+
+        init(title: String, icon: String) {
+            super.init(frame: .zero)
+            layer.cornerRadius = 16
+            layer.cornerCurve = .continuous
+            backgroundColor = .label.withAlphaComponent(0.05)
+            iconView.contentMode = .scaleAspectFit
+            iconView.tintColor = .label.withAlphaComponent(0.75)
+            iconView.image = UIImage(named: icon)?.withRenderingMode(.alwaysTemplate)
+            caption.text = title
+            caption.textAlignment = .center
+            caption.textColor = .secondaryLabel
+            caption.font = .preferredFont(forTextStyle: .footnote)
+            caption.adjustsFontForContentSizeCategory = true
+            caption.adjustsFontSizeToFitWidth = true
+            caption.minimumScaleFactor = 0.7
+            addSubview(iconView)
+            addSubview(caption)
+            isAccessibilityElement = true
+            accessibilityLabel = title
+            accessibilityTraits = .button
+        }
+
+        @available(*, unavailable)
+        required init?(coder _: NSCoder) { fatalError("Use init(title:icon:)") }
+
+        override var isHighlighted: Bool {
+            didSet {
+                iconView.alpha = isHighlighted ? 0.4 : 1
+                caption.alpha = iconView.alpha
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            let labelHeight = min(bounds.height, max(32, caption.font.lineHeight + 12))
+            let iconArea = bounds.height - labelHeight
+            iconView.frame = CGRect(x: bounds.midX - 14, y: iconArea / 2 - 14, width: 28, height: 28)
+            caption.frame = CGRect(x: 8, y: iconArea, width: max(0, bounds.width - 16), height: labelHeight)
+        }
     }
 
     static func icon(_ iconName: String, label: String, action: @escaping () -> Void) -> UIButton {
