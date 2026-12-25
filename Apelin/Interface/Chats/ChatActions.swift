@@ -22,9 +22,8 @@ enum ChatActions {
             let folders = ProjectActions.folderActions(from: presenter, failureTitle: "Unable to Open Folder") {
                 ProjectActions.FolderTarget(directory: try ProjectActions.temporaryDirectory(of: chat.id), projectRoot: nil)
             }
-            let instructions = ConversationInstructionsController.menuAction(projectID: nil, projectFolder: nil, from: presenter)
             completion([
-                UIMenu(options: .displayInline, children: chatActions + [instructions]),
+                UIMenu(options: .displayInline, children: chatActions),
                 UIMenu(options: .displayInline, children: folders),
                 deletion,
             ])
@@ -37,7 +36,6 @@ enum ChatActions {
                 projectName: projectName, from: presenter, anchor: anchor,
                 distributionBlocker: (project?.buildMethod ?? .missingDescription).shortBlocker,
                 chatActions: chatActions,
-                instructions: ConversationInstructionsController.menuAction(projectID: project?.projectID, projectFolder: projectName, from: presenter),
                 onPrepareDistribution: onPrepareDistribution,
             )
             completion(projectActions.children + [deletion])
@@ -45,7 +43,7 @@ enum ChatActions {
     }
 
     private static func renameAction(for id: UUID, runtime: ChatRuntime, from presenter: UIViewController) -> UIKit.UIAction {
-        UIKit.UIAction(title: String(localized: "Rename…"), image: UIImage(systemName: "character.cursor.ibeam")) { [weak presenter, weak runtime] _ in
+        UIKit.UIAction(title: String(localized: "Rename Chat"), image: UIImage(systemName: "character.cursor.ibeam")) { [weak presenter, weak runtime] _ in
             guard let presenter, let runtime, let chat = runtime.records[id]?.summary else { return }
             presenter.present(AlertInputViewController(
                 title: "Rename Chat", message: "Choose a name for this chat. Your agent will no longer rename it.",
@@ -57,7 +55,7 @@ enum ChatActions {
 
     private static func compactAction(for id: UUID, runtime: ChatRuntime, from presenter: UIViewController) -> UIKit.UIAction {
         UIKit.UIAction(
-            title: String(localized: "Compact Context…"), image: UIImage(systemName: "doc.text"),
+            title: String(localized: "Compact Context"), image: UIImage(systemName: "doc.text"),
             attributes: runtime.canCompact(id) ? [] : .disabled,
         ) { [weak presenter, weak runtime] _ in
             guard let presenter, let runtime else { return }

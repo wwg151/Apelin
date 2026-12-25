@@ -10,7 +10,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private(set) var chat: ChatSummary?
     var runtime: ChatRuntime!
     @objc dynamic var onDelete: ((UUID) -> Void)?
-    var onSelectHistoryChat: ((ChatSummary) -> Void)?
+    var onOpenGit: (() -> Void)?
 
     private let titleView = ChatTitleView()
     private var messageList = ListView<ChatMessage>()
@@ -96,7 +96,17 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     init() {
         super.init(nibName: nil, bundle: nil)
-        titleView.onTap = { [weak self] in self?.presentConversationHistory() }
+        titleView.isUserInteractionEnabled = false
+        composer.gitButton.tapAction = { [weak self] in self?.onOpenGit?() }
+        if #unavailable(iOS 26) {
+            let clear = UINavigationBarAppearance()
+            clear.configureWithTransparentBackground()
+            clear.shadowColor = .clear
+            navigationItem.standardAppearance = clear
+            navigationItem.scrollEdgeAppearance = clear
+            navigationItem.compactAppearance = clear
+            navigationItem.compactScrollEdgeAppearance = clear
+        }
         navigationItem.titleView = titleView
         navigationItem.largeTitleDisplayMode = .never
         let more = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: nil)
@@ -368,7 +378,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
         }
         updateLatestMessageButton()
-        topBlur.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: min(view.bounds.height, view.safeAreaInsets.top + 20))
+        topBlur.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: min(view.bounds.height, view.safeAreaInsets.top))
     }
 
     func use(_ chat: ChatSummary) {
@@ -672,15 +682,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         } else {
             messageList.scrollToBottom(animated: false)
         }
-    }
-
-    @objc private dynamic func presentConversationHistory() {
-        guard presentedViewController == nil else { return }
-        let page = ChatHistorySheetController(runtime: runtime, currentChatID: chat?.id, currentProjectName: chat?.projectName)
-        page.onSelect = { [weak self] selected in
-            self?.onSelectHistoryChat?(selected)
-        }
-        presentPageAsFormSheet(page)
     }
 
     private func copyMessage(_ message: ChatMessage) {

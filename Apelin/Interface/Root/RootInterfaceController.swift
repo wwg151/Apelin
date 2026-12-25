@@ -24,7 +24,7 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
     @objc private dynamic lazy var chatController = ChatController().then { page in
         page.runtime = chatRuntime
         page.onDelete = { [weak self, weak page] id in self?.sidebar.delete(id, from: .moreMenu, presenter: page) }
-        page.onSelectHistoryChat = { [weak self] chat in self?.sidebar.select(chat) }
+        page.onOpenGit = { [weak self] in self?.openGit() }
     }
 
     @objc private dynamic lazy var shade = UIButton(type: .custom, primaryAction: UIAction { [weak self] _ in
@@ -355,19 +355,13 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
         let item = controller.navigationItem
         let isRoot = navigator.viewControllers.first === controller
         var leading = (item.leftBarButtonItems ?? []).filter { !($0 is RootBarItem) }
-        var trailing = (item.rightBarButtonItems ?? []).filter { !($0 is RootBarItem) }
+        let trailing = (item.rightBarButtonItems ?? []).filter { !($0 is RootBarItem) }
         if !isDrawer || isRoot {
             if leading.isEmpty {
                 item.leftItemsSupplementBackButton = true
             }
             let label = isSidebarShown ? String(localized: "Hide Sidebar") : String(localized: "Show Sidebar")
             leading.insert(RootBarItem(symbol: isDrawer ? "line.3.horizontal" : "sidebar.leading", label: label) { [weak self] in self?.toggleSidebar() }, at: 0)
-        }
-        if isRoot, !isSidebarShown {
-            // Read from the trailing edge in: the page's own menu keeps the edge, and the two shortcuts sit inside it —
-            // Git first, then New Chat — so the bar reads, left to right, New Chat, Git, and the menu.
-            trailing.append(RootBarItem(symbol: "arrow.triangle.branch", label: String(localized: "Git")) { [weak self] in self?.openGit() })
-            trailing.append(RootBarItem(symbol: "square.and.pencil", label: String(localized: "New Chat")) { [weak self] in self?.sidebar.startNewChat() })
         }
         item.leftBarButtonItems = leading.isEmpty ? nil : leading
         item.rightBarButtonItems = trailing.isEmpty ? nil : trailing

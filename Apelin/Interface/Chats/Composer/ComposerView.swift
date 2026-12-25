@@ -24,6 +24,7 @@ class ComposerView: ComposerSectionView {
     weak var delegate: Delegate?
 
     private let inputEditor = ComposerInputView()
+    var gitButton: ComposerIconButton { inputEditor.gitButton }
     var rewriteButton: ComposerRewriteButton { inputEditor.rewriteButton }
     private let rewriteBar = ComposerRewriteBar()
     private var undoDraft: (original: String, rewritten: String)? {

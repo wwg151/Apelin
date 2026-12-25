@@ -16,24 +16,24 @@ enum ProjectActions {
     static func menu(
         projectName: String, from presenter: UIViewController, anchor: UIBarButtonItem,
         distributionBlocker: String? = nil, chatActions: [UIKit.UIAction] = [],
-        instructions: UIKit.UIAction? = nil, onPrepareDistribution: ((String) -> Void)? = nil,
+        onPrepareDistribution: ((String) -> Void)? = nil,
     ) -> UIMenu {
         let folders = folderActions(from: presenter, failureTitle: "Unable to Open Project") {
             let path = try directory(named: projectName)
             return FolderTarget(directory: path, projectRoot: path)
         }
-        let renameAction = UIAction(title: String(localized: "Rename…"), image: UIImage(systemName: "pencil")) { [weak presenter] _ in
+        let renameAction = UIAction(title: String(localized: "Rename Project"), image: UIImage(systemName: "pencil")) { [weak presenter] _ in
             if let presenter {
                 rename(projectName, from: presenter)
             }
         }
-        let export = UIAction(title: String(localized: "Export…"), image: UIImage(systemName: "square.and.arrow.up")) { [weak presenter, weak anchor] _ in
+        let export = UIAction(title: String(localized: "Export"), image: UIImage(systemName: "square.and.arrow.up")) { [weak presenter, weak anchor] _ in
             if let presenter, let anchor {
                 TransferExporter.confirmAndExport(kind: .project, id: projectName, name: projectName, from: presenter, anchor: anchor)
             }
         }
         let distribute = UIAction(
-            title: String(localized: "Distribute…"), subtitle: distributionBlocker,
+            title: String(localized: "Distribute"), subtitle: distributionBlocker,
             image: UIImage(systemName: "shippingbox"), attributes: distributionBlocker == nil ? [] : .disabled,
         ) { [weak presenter] _ in
             presenter?.presentPageAsFormSheet(ProjectDistributionController(projectName: projectName, onPrepare: onPrepareDistribution))
@@ -41,7 +41,7 @@ enum ProjectActions {
         return UIMenu(children: [
             UIMenu(options: .displayInline, children: chatActions),
             UIMenu(options: .displayInline, children: folders),
-            UIMenu(title: String(localized: "Project"), options: .displayInline, children: [renameAction] + (instructions.map { [$0] } ?? []) + [export, distribute]),
+            UIMenu(title: String(localized: "Project"), options: .displayInline, children: [renameAction, export, distribute]),
         ])
     }
 
