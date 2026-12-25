@@ -291,12 +291,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 }
                 row.onPreview = { [weak self] in self?.onComposerPreviewAttachment($0) }
                 row.onPreviewImages = { [weak self] in self?.previewAttachments($0, selectedID: $1) }
-                row.onShare = { [weak self, weak row] source in
-                    guard let self, let row, row.window != nil, chat?.id == chatID else { return }
-                    let sheet = UIActivityViewController(activityItems: [message.text], applicationActivities: nil)
-                    sheet.popoverPresentationController?.sourceView = source
-                    sheet.popoverPresentationController?.sourceRect = source.bounds
-                    present(sheet, animated: true)
+                row.onMore = { [weak self, weak row, id = message.id] in
+                    guard let self, row?.window != nil, chat?.id == chatID else { return }
+                    presentMessageMenu(for: id)
                 }
                 row.onCopy = { [weak self] in self?.copyMessage(message) }
                 row.onEditAndResend = { [weak self] in self?.editAndResend(message) }
@@ -689,6 +686,25 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         } else {
             messageList.scrollToBottom(animated: false)
         }
+    }
+
+    private func presentMessageMenu(for id: UUID) {
+        guard presentedViewController == nil, let chat,
+              let message = messages.first(where: { $0.id == id }), !message.text.isEmpty else { return }
+        let chatID = chat.id
+        var actions: [MessageActionSheet.Action] = []
+        if message.role == .user, !chat.isWorking {
+            actions.append(.init(title: String(localized: "Edit and Resend"), symbol: "pencil") { [weak self] in
+                guard let self, self.chat?.id == chatID, self.chat?.isWorking == false else { return }
+                editAndResend(message)
+            })
+        }
+        actions.append(.init(title: String(localized: "Copy Message"), symbol: "doc.on.doc") { [weak self] in
+            self?.copyMessage(message)
+        })
+        let preview = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sheet = MessageActionSheet(title: String(localized: "More"), preview: String(preview.prefix(300)), actions: actions)
+        MessageActionSheet.present(sheet, from: self)
     }
 
     private func copyMessage(_ message: ChatMessage) {

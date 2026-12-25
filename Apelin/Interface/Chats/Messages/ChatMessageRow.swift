@@ -28,7 +28,7 @@ final class ChatMessageRow: ListRowView {
     private let editButton = ActionButton(frame: .zero)
     private let moreButton = UIButton(type: .system)
     private let metadata = UILabel()
-    var onShare: ((UIView) -> Void)?
+    var onMore: (() -> Void)?
 
     @objc private dynamic var shownID: UUID?
     @objc private dynamic var markdownText: String?
@@ -74,8 +74,9 @@ final class ChatMessageRow: ListRowView {
         Self.configureActionButton(editButton, symbol: "arrow.uturn.backward", label: String(localized: "Edit and Resend")) { [weak self] in
             self?.onEditAndResend?()
         }
-        Self.configureActionButton(moreButton, symbol: "ellipsis", label: String(localized: "More")) {}
-        moreButton.showsMenuAsPrimaryAction = true
+        Self.configureActionButton(moreButton, symbol: "ellipsis", label: String(localized: "More")) { [weak self] in
+            self?.onMore?()
+        }
         metadata.font = .systemFont(ofSize: 12)
         metadata.textColor = .secondaryLabel
         metadata.adjustsFontSizeToFitWidth = true
@@ -142,8 +143,7 @@ final class ChatMessageRow: ListRowView {
         metadata.attributedText = nil
         metadata.isHidden = true
         moreButton.isHidden = true
-        moreButton.menu = nil
-        onShare = nil
+        onMore = nil
         copyButton.alpha = 1
         editButton.alpha = 1
         onAttachmentLayoutChanged = nil
@@ -203,13 +203,6 @@ final class ChatMessageRow: ListRowView {
         copyButton.isHidden = !showsActions || !canCopy
         editButton.isHidden = !showsEditAction
         moreButton.isHidden = copyButton.isHidden
-        if !moreButton.isHidden, !isSameMessage || moreButton.menu == nil {
-            let share = UIAction(title: String(localized: "Share"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self, id = message.id] _ in
-                guard let self, shownID == id else { return }
-                onShare?(moreButton)
-            }
-            moreButton.menu = UIMenu(children: [share])
-        }
         metadata.attributedText = Self.footer(for: message)
         metadata.isHidden = !showsActions || metadata.attributedText?.length == 0
         let targetActionAlpha: CGFloat = (hideDuringStream || waiting) ? 0 : 1
