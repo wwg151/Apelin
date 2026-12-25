@@ -69,6 +69,8 @@ struct ChatTranscript {
             let payload = event.payload
             let text = payload?["text"]?.stringValue ?? ""
             let id = Self.rowID("event:\(index)")
+            // Session progress isn't reply activity. Preserve rollback, recovery and quiet time.
+            if event.kind == TaskEvent.stateKind && !Self.endsTask(event) { continue }
             lastEventTime = event.time
             attempt = Self.endsAttempt.contains(event.kind) ? nil : attempt
             recovery = Self.endsRecovery.contains(event.kind) ? nil : recovery
@@ -80,9 +82,10 @@ struct ChatTranscript {
                 queued.removeAll { $0.id == messageID }
                 if firstRows[messageID] == nil {
                     var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
-                    if turnStart == nil || (event.kind == "prompt" && !isWorking) {
+                    if event.kind == "prompt" || turnStart == nil {
                         turnStart = event.time
                         turnUsage = nil
+                        receivedTokens = nil
                     }
                     message.sentAt = event.time
                     message.sender = Self.sourceLine(payload?["source"]?.stringValue)
@@ -218,21 +221,8 @@ struct ChatTranscript {
                 if let usage = ChatContextUsage(payload) {
                     contextUsage = usage
                 }
-            case TaskEvent.stateKind:
-                guard let state = payload?["state"]?.stringValue.flatMap(TaskState.init(rawValue)) else { break }
-                if state.isTerminal {
-                    finishThinking(at: event.time)
-                    if turnStart != nil || turnUsage != nil { stampReply(at: event.time) }
-                    turnStart = nil
-                    turnUsage = nil
-                    isCompacting = false
-                    (isWorking, receivedTokens) = (false, nil)
-                } else {
-                    // queued/running/waitingForApproval are progress updates, not
-                    // an end marker. They must not close the current activity row.
-                    isWorking = true
-                }
-            case "finished":
+            case TaskEvent.stateKind, "finished":
+                if event.kind == TaskEvent.stateKind { isCompacting = false }
                 finishThinking(at: event.time)
                 if turnStart != nil || turnUsage != nil { stampReply(at: event.time) }
                 turnStart = nil

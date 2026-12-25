@@ -134,6 +134,17 @@ private func checkCoreTranscript() throws {
     check(transcript(stateProgress).isWorking && transcript(stateProgress).messages.last?.role.isThinking == true)
     check(transcript(stateProgress + [stateEvent(25, .succeeded)]).isWorking == false)
     check(transcript(stateProgress + [event(25, "finished")]).isWorking == false)
+    check(!transcript([stateEvent(1, .running)]).isActive)
+    check(!transcript(stateProgress + [event(25, "finished"), stateEvent(26, .running)]).isActive)
+    check(transcript([prompt(1, "Wait"), stateEvent(2, .waitingForApproval)]).isWorking)
+
+    // Replayed prompts can be adjacent without an intervening finished event.
+    let adjacent = running + [event(7, "replyUsage", ["output": .number(40)]), prompt(8, "Next")]
+    check(transcript(adjacent).messages.last?.receivedTokens == nil)
+    let second = transcript(adjacent + [textEvent(9, "message", "OK"), event(10, "finished")])
+    check(second.messages.last?.turnSeconds == 2 && second.messages.last?.turnUsage == nil)
+    let steered = running + [textEvent(7, "steer", "Also test it")]
+    check(transcript(steered).messages.last?.receivedTokens == 1234)
 
     let replying = patched + [event(8, "messageStarted"), textEvent(9, "text", "Done: the hook is on."), received(10, 1400)]
     let settlingRows = transcript(replying).messages
@@ -164,6 +175,9 @@ private func checkCoreTranscript() throws {
     let cutOff = [prompt(1, "Explain the hook", id: askedID), event(2, "messageStarted"), textEvent(3, "thinking", "It chains"), textEvent(4, "text", "The hook ch"), event(5, "messageDiscarded"), event(6, "reconnecting")]
     let answeringID = transcript(Array(cutOff.prefix(2))).messages.last?.id
     let cutOffRows = transcript(cutOff).messages
+    let interruptedStream = Array(cutOff.prefix(4)) + [stateEvent(5, .running), event(6, "messageDiscarded"), event(7, "reconnecting"), stateEvent(8, .running)]
+    let recoveredRows = transcript(interruptedStream).messages
+    check(!recoveredRows.contains { $0.role == .assistant } && recoveredRows.last?.recovery == .reconnecting)
     check(cutOffRows.map(\.role) == [.user, .thinking(seconds: nil, tools: 0)] && cutOffRows.last?.id == answeringID && cutOffRows.last?.text.isEmpty == true && cutOffRows.last?.recovery == .reconnecting && cutOffRows.last?.activityTitle == "Reconnecting…")
     let cutOffRetried = cutOff + [event(7, "messageStarted"), textEvent(8, "text", "The hook chains to the original."), textEvent(9, "message", "The hook chains to the original."), event(10, "finished")]
     let retriedRunning = transcript(Array(cutOffRetried.prefix(7))).messages.last
