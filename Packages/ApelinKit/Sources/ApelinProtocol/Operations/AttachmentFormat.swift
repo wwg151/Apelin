@@ -33,7 +33,7 @@ public struct AttachmentFormat: Sendable {
         if matches("PK\u{3}\u{4}") || matches("PK\u{5}\u{6}") || matches("PK\u{7}\u{8}") {
             // A ZIP suffix is not evidence of an app or an Office document.
             if head.range(of: Data("Payload/".utf8)) != nil, ext == "ipa" {
-                return Self(.archive, "IPA · ZIP", "application/zip")
+                return Self(.archive, "IPA/ZIP", "application/zip")
             }
             return Self(.archive, "ZIP", "application/zip")
         }
@@ -67,7 +67,7 @@ public struct AttachmentFormat: Sendable {
         if let text = utf8(head, truncated: head.count < data.count) {
             let start = text.drop(while: { $0.isWhitespace || $0 == "\u{FEFF}" })
             if start.hasPrefix("<plist") || (start.hasPrefix("<?xml") && start.contains("<plist")) {
-                return Self(.text, "Plist · XML", "application/xml", excerpt: text)
+                return Self(.text, "Plist/XML", "application/xml", excerpt: text)
             }
             if start.hasPrefix("<?xml") { return Self(.text, "XML", "application/xml", excerpt: text) }
             if ext == "json", start.first == "{" || start.first == "[" {

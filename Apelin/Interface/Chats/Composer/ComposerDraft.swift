@@ -34,7 +34,7 @@ struct ComposerAttachment: Identifiable, Hashable, Codable, Sendable {
 
     var fileDetails: String {
         let size = ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
-        return format.label + " · " + size
+        return String(localized: "\(format.label), \(size)")
     }
 
     /// Never allow display metadata to supply a path, a hidden file or a parent directory.
