@@ -239,7 +239,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                     guard let self else { return }
                     refreshExpandedProcess()
                     resizeProcess(anchoredAt: message.id) {
-                        messageList.invalidateLayout(forRowWith: message.id)
+                        self.messageList.invalidateLayout(forRowWith: message.id)
                     }
                 }
                 row.onOpenPage = { [weak self] in
