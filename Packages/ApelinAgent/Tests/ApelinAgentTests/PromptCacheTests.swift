@@ -320,7 +320,21 @@ struct PromptCacheTests {
         #expect(SystemStateSource.preferences { $0 == "AppleLanguages" ? ["pt-BR"] : nil }.region() == "BR" && SystemStateSource.preferences { _ in nil }.region() == nil)
         #expect(SystemState.region(locale: "en_GB@calendar=gregorian") == "GB" && SystemState.region(language: "es-419") == "419" && HostClient.maximumConversationWaitSeconds <= 180)
         let block = try SystemState.make(SystemState.Facts(languages: ["<script>", "en_US", "fr-FR"], region: "us", date: Self.beforeMidnight, timeZone: #require(TimeZone(identifier: "UTC")), mode: .full))
-        #expect(!block.contains("<script>") && block.contains("; preferred: en-US, fr-FR; region US.") && block.contains("- Local time: Saturday 2026-10-24 15:58, GMT (UTC+00:00).") && block.contains("- Approval mode: Full.") && block.hasSuffix(SystemState.closingTag + "\n\n") && block.utf8.count < 440)
+        #expect(!block.contains("<script>"))
+        #expect(block.contains("; preferred: en-US, fr-FR; region US."))
+        #expect(block.contains("- Local time: Saturday 2026-10-24 15:58, GMT (UTC+00:00)."))
+        #expect(block.contains("- Approval mode: Full."))
+        #expect(block.hasSuffix(SystemState.closingTag + "\n\n"))
+        // Budget the two screen permission lines separately from the original state.
+        let permissions = block.split(separator: "\n").filter {
+            $0.hasPrefix("- Ask Before Using the Screen:") || $0.hasPrefix("- Unlocking the screen:")
+        }
+        #expect(permissions.count == 2)
+        #expect(block.contains("- Ask Before Using the Screen: on.\n"))
+        #expect(block.contains("- Unlocking the screen: off in Settings"))
+        let permissionBytes = permissions.reduce(0) { $0 + $1.utf8.count + 1 }
+        #expect(permissionBytes <= 220)
+        #expect(block.utf8.count - permissionBytes < 440)
         let none = SystemState.make(SystemState.Facts(languages: [], region: nil, date: Self.beforeMidnight, timeZone: Self.zone, mode: .confirm))
         #expect(none.contains("- System language: not known.") && none.contains("- Write to the user in the language they write in, progress notes included.\n"))
 

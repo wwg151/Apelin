@@ -62,7 +62,7 @@ struct PromptInjectionTests {
         let on = try Self.state(home, injected: "Be brief.")
         // The other sources are cut to `maximumDelta` and left to be read
         // again; these cannot be, since no tool reads them back.
-        let long = String(repeating: "Follow the palette. ", count: 400)
+        let long = String(repeating: "Follow the palette. ", count: 400) + "End."
         #expect(long.count > PromptState.maximumDelta)
         let changed = try Self.state(home, injected: long)
         let line = try #require(changed.changes(since: on).first)
