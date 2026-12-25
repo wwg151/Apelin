@@ -17,6 +17,24 @@ final class ChatActivityRow: ListRowView {
     /// The reader asked for the trace's page, where a step is shown whole.
     @objc dynamic var onOpenPage: (() -> Void)?
     private let header = ThinkingStatusLabel()
+    private let disclosure = UIButton(type: .custom)
+    private static let arrowSpace: CGFloat = 20
+
+    private static func canFold(_ message: ChatMessage) -> Bool {
+        isReasoning(message) && !ChatActivityContent.steps(message).isEmpty
+    }
+
+    private static func title(for message: ChatMessage, foldable: Bool) -> String {
+        let title = ChatActivityContent.title(message)
+        return foldable && title.isEmpty ? String(localized: "Thoughts") : title
+    }
+
+    @objc dynamic private func toggleProcess() {
+        guard let message, Self.canFold(message) else { return }
+        ChatTraceExpansion.setExpanded(turn: message.id, !ChatTraceExpansion.isExpanded(turn: message.id))
+        show(message)
+        onToggle?()
+    }
     /// Holds the title, and while the count shows fades its first line out
     /// before it (`titleMask`), so a long title runs under the count rather
     /// than into it. The title's own mask is its shimmer.
@@ -57,6 +75,11 @@ final class ChatActivityRow: ListRowView {
         expansion.onThoughtScrollChange = { [weak self] thought in self?.onThoughtScrollChange?(thought) }
         expansion.isHidden = true
         addSubview(expansion)
+        disclosure.contentHorizontalAlignment = .leading
+        disclosure.tintColor = .tertiaryLabel
+        disclosure.setPreferredSymbolConfiguration(.init(pointSize: 11, weight: .semibold), forImageIn: .normal)
+        disclosure.addTarget(self, action: #selector(toggleProcess), for: .touchUpInside)
+        addSubview(disclosure)
         let press = UILongPressGestureRecognizer(target: self, action: #selector(openPage(_:)))
         press.delegate = self
         addGestureRecognizer(press)
@@ -75,7 +98,14 @@ final class ChatActivityRow: ListRowView {
         shownID = message.id
         self.message = message
         header.animationIdentity = message.id
-        let title = ChatActivityContent.title(message)
+        let foldable = Self.canFold(message)
+        let expanded = ChatTraceExpansion.isExpanded(turn: message.id)
+        let title = Self.title(for: message, foldable: foldable)
+        disclosure.isHidden = !foldable
+        disclosure.setImage(UIImage(systemName: expanded ? "chevron.down" : "chevron.forward"), for: .normal)
+        disclosure.accessibilityLabel = title
+        disclosure.accessibilityHint = expanded ? String(localized: "Collapse") : String(localized: "Expand")
+        header.isAccessibilityElement = !foldable
         header.text = title
         isAccessibilityElement = false
         header.accessibilityLabel = title.isEmpty ? nil : title
@@ -88,10 +118,12 @@ final class ChatActivityRow: ListRowView {
         }
         header.accessibilityTraits = .staticText
         header.accessibilityCustomActions = actions.isEmpty ? nil : actions
+        disclosure.accessibilityCustomActions = header.accessibilityCustomActions
         expansion.show(message)
-        expansion.isHidden = false
+        expansion.isHidden = !expansion.hasSteps
         let tokens = message.receivedTokens
         header.accessibilityValue = tokens.map(ReceivedTokensView.spoken)
+        disclosure.accessibilityValue = header.accessibilityValue
         // The line under the summary is the run's current activity: the
         // thought it is writing now, else the call it is on. Both wear their
         // symbol.
@@ -155,9 +187,12 @@ final class ChatActivityRow: ListRowView {
             top: insets.top, bottom: insets.bottom,
         )
         titleView.isHidden = titleHeight == 0
-        titleView.frame = CGRect(x: insets.left, y: layout.titleY, width: textWidth, height: titleHeight)
+        let space = disclosure.isHidden ? 0 : Self.arrowSpace
+        let x = insets.left + (effectiveUserInterfaceLayoutDirection == .rightToLeft ? 0 : space)
+        disclosure.frame = CGRect(x: insets.left, y: layout.titleY, width: textWidth, height: titleHeight)
+        titleView.frame = CGRect(x: x, y: layout.titleY, width: max(1, textWidth - space), height: titleHeight)
         header.frame = titleView.bounds
-        layoutReceived(in: CGRect(x: insets.left, y: 0, width: textWidth, height: bounds.height))
+        layoutReceived(in: titleView.frame)
         if !bannerView.isHidden {
             let padding = ChatMessageRow.horizontalPadding
             bannerView.frame = CGRect(
@@ -285,7 +320,9 @@ final class ChatActivityRow: ListRowView {
     }
 
     private static func titleHeight(for message: ChatMessage, width: CGFloat) -> CGFloat {
-        let title = ChatActivityContent.title(message)
+        let foldable = canFold(message)
+        let title = Self.title(for: message, foldable: foldable)
+        let width = max(1, width - (foldable ? arrowSpace : 0))
         let hasTokens = message.receivedTokens != nil
         guard !title.isEmpty || hasTokens else { return 0 }
         sizingHeader.font = .preferredFont(forTextStyle: .body)

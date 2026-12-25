@@ -215,7 +215,10 @@ final class ChatTraceSteps: UIView {
     /// Preview animations throttle themselves; body text must not change
     /// between the list's height pass and row configuration.
     static func drawn(_ summary: ChatMessage) -> [ChatMessage] {
-        ChatActivityContent.steps(summary)
+        if case .thinking = summary.role, !ChatTraceExpansion.isExpanded(turn: summary.id) {
+            return []
+        }
+        return ChatActivityContent.steps(summary)
     }
 
     /// One step as it is drawn now: a thought the model is still writing is

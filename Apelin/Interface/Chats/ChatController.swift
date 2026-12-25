@@ -655,7 +655,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     @objc dynamic private func refreshExpandedProcess() {
         func isOpen(_ row: ChatMessage) -> Bool {
-            ChatTraceExpansion.isExpanded(thought: row.id)
+            if case .thinking = row.role {
+                return ChatTraceExpansion.isExpanded(turn: row.id)
+            }
+            return ChatTraceExpansion.isExpanded(thought: row.id)
                 || ChatTraceExpansion.isExpanded(call: row.id)
                 || row.trace.contains(where: isOpen)
         }
