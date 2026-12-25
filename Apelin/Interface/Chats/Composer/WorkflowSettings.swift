@@ -4,38 +4,44 @@ import Foundation
 struct WorkflowSettings: Codable {
     enum ModelMode: String, Codable { case single, multi }
 
-    var enabled = false
+    static let didChange = Notification.Name("WorkflowSettings.didChange")
+    // Only a single-model plan submission can opt in temporarily.
+    private var singlePlan = false
+    var enabled: Bool { modelMode == .multi || singlePlan }
     var modelMode: ModelMode = .single
     var stages: [WorkflowModel?] = [nil, nil, nil]
 
-    private enum CodingKeys: String, CodingKey { case enabled, modelMode, stages }
+    private enum CodingKeys: String, CodingKey { case modelMode, stages }
+    private enum LegacyKeys: String, CodingKey { case enabled }
 
-    init(enabled: Bool = false, modelMode: ModelMode = .single, stages: [WorkflowModel?] = [nil, nil, nil]) {
-        self.enabled = enabled
+    init(singlePlan: Bool = false, modelMode: ModelMode = .single, stages: [WorkflowModel?] = [nil, nil, nil]) {
+        self.singlePlan = singlePlan
         self.modelMode = modelMode
         self.stages = stages
     }
 
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-        modelMode = try values.decodeIfPresent(ModelMode.self, forKey: .modelMode) ?? (enabled ? .multi : .single)
+        if let mode = try values.decodeIfPresent(ModelMode.self, forKey: .modelMode) {
+            modelMode = mode
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            modelMode = try legacy.decodeIfPresent(Bool.self, forKey: .enabled) == true ? .multi : .single
+        }
         stages = try values.decodeIfPresent([WorkflowModel?].self, forKey: .stages) ?? [nil, nil, nil]
     }
 
-    static func load(_ key: String, defaults: UserDefaults = .standard) -> Self? {
-        guard let data = defaults.data(forKey: key),
-              let value = try? JSONDecoder().decode(Self.self, from: data), value.stages.count == 3 else { return nil }
-        return value
-    }
-
-    func save(_ key: String, defaults: UserDefaults = .standard) {
-        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: key) }
+    func save(project: String, defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: "workflow.project." + project)
+        NotificationCenter.default.post(name: Self.didChange, object: project)
     }
 
     static func effective(_ project: String?, defaults: UserDefaults = .standard) -> Self {
-        project.flatMap { load("workflow.project." + $0, defaults: defaults) }
-            ?? load("workflow.global", defaults: defaults) ?? Self()
+        guard let project, let data = defaults.data(forKey: "workflow.project." + project),
+              let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        guard value.stages.count == 3 else { return Self(modelMode: value.modelMode) }
+        return value
     }
 
     enum Route { case blocked, ordinary, workflow }
