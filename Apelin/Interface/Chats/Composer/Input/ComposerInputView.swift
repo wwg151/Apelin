@@ -5,7 +5,6 @@ import UIKit
 /// message live on the model row under it, in the same card.
 class ComposerInputView: ComposerSectionView, UITextViewDelegate {
     let textView = TextEditorView()
-    let gitButton = ComposerIconButton(symbolName: "arrow.triangle.branch", label: String(localized: "Git"))
     let rewriteButton = ComposerRewriteButton()
     var isBusy = false {
         didSet { if oldValue != isBusy { setNeedsLayout() } }
@@ -70,7 +69,7 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
         placeholderLabel.isAccessibilityElement = false
         textView.accessibilityLabel = placeholder
 
-        [textView, placeholderLabel, rewriteButton, gitButton].forEach(addSubview)
+        [textView, placeholderLabel, rewriteButton].forEach(addSubview)
         rewriteButton.draftProvider = { [weak self] in
             guard let self, textView.markedTextRange == nil else { return "" }
             return textView.text ?? ""
@@ -84,12 +83,8 @@ class ComposerInputView: ComposerSectionView, UITextViewDelegate {
         let top = inset.top
         let size = ComposerMetrics.Send.diameter
         rewriteButton.isHidden = isBusy || textView.text.isEmpty
-        let gitX = bounds.width - size
-        let y = max(0, top - 4)
-        gitButton.frame = directionalFrame(CGRect(x: gitX, y: y, width: size, height: size))
-        let rewriteX = gitX - size - 8
-        rewriteButton.frame = directionalFrame(CGRect(x: rewriteX, y: y, width: size, height: size))
-        let textWidth = max(0, (rewriteButton.isHidden ? gitX : rewriteX) - 10)
+        rewriteButton.frame = directionalFrame(CGRect(x: bounds.width - size, y: max(0, top - 4), width: size, height: size))
+        let textWidth = max(0, bounds.width - (rewriteButton.isHidden ? 0 : size + 10))
         textView.frame = CGRect(x: 0, y: top, width: textWidth, height: textHeight)
         placeholderLabel.frame = textView.frame
         placeholderLabel.alpha = textView.text.isEmpty ? 1 : 0

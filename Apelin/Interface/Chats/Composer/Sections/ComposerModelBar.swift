@@ -11,6 +11,7 @@ import UIKit
 /// its name does, and the pill is the only one that needs a word.
 final class ComposerModelBar: ComposerSectionView {
     let modePill = ComposerModePill()
+    let gitButton = ComposerIconButton(symbolName: "arrow.triangle.branch", label: String(localized: "Git"))
     let workflowButton = UIButton(type: .system)
 
     static func workflowIcon(_ multi: Bool) -> UIImage? {
@@ -72,6 +73,8 @@ final class ComposerModelBar: ComposerSectionView {
         for control in [modePill, modelButton, effortButton, tierButton, usageButton, addButton, sendButton] {
             addSubview(control)
         }
+        addSubview(gitButton)
+        gitButton.iconInset = 5
         addSubview(workflowButton)
         workflowButton.showsMenuAsPrimaryAction = true
         workflowButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
@@ -272,7 +275,9 @@ final class ComposerModelBar: ComposerSectionView {
         let expanded = ceil((title as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 12, weight: .medium)]).width) + 38
         let width = expanded
         workflowButton.frame = directionalFrame(CGRect(x: end - width, y: (bounds.height - 32) / 2, width: width, height: 32))
-        let maxRight = end - width - spacing
+        let gitFrame = CGRect(x: end - width - spacing - 32, y: (bounds.height - 32) / 2, width: 32, height: 32)
+        gitButton.frame = directionalFrame(gitFrame)
+        let maxRight = gitFrame.minX - spacing
 
         // Reserve the ring before fitting optional controls, but keep its reading order.
         let ringSize = ComposerUsageButton.size
