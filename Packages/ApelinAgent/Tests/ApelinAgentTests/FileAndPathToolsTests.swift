@@ -6,6 +6,7 @@ import struct ApelinProtocol.TaskEvent
 import struct ApelinProtocol.TaskHandle
 import struct ApelinProtocol.TaskID
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import KWWKAgent
@@ -268,7 +269,7 @@ struct ReadOnlyRootTests {
 
 @Suite("Showing project files to the user")
 struct FileShowTests {
-    static let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D])
+    static let png = FileReadImageTests.encoded([FileReadImageTests.picture(width: 8, height: 8)], as: "public.png")!
     static let pdf = Data("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n".utf8)
     let home: TemporaryHome, tools: ProjectFileTools
 
@@ -301,7 +302,10 @@ struct FileShowTests {
         #expect(toolText(result) == "Shown to the user in this conversation: Resources/icon.png, notes.pdf.")
         try Data("%PDF-1.7 rewritten".utf8).write(to: home.projectURL.appendingPathComponent("notes.pdf"))
         #expect(try copy(files[1]) == Self.pdf)
-        #expect(try shown(tools.show(["paths": ["Makefile", "Sources/Tweak.m", "Tweak.dylib-part"]])).map(\.mimeType) == ["text/plain", "text/plain", "application/octet-stream"])
+        #expect(try shown(tools.show(["paths": ["Makefile", "Sources/Tweak.m", "Tweak.dylib-part"]])).map(\.mimeType) == ["text/plain", "text/plain", "application/x-mach-binary"])
+        #expect(FileShow.mimeType(of: "fake.png", data: Self.pdf) == "application/pdf")
+        #expect(FileShow.mimeType(of: "no-extension", data: Self.png) == "image/png")
+        #expect(FileShow.mimeType(of: "broken.png", data: Data(Self.png.prefix(12))) == "application/octet-stream")
         let one = try tools.show(["paths": ["notes.pdf"]])
         #expect(shown(one).count == 1)
         #expect(FileShow.attachments(of: AgentToolName.fileShow.rawValue, result: one, isError: true).isEmpty)
@@ -332,7 +336,7 @@ struct FileShowTests {
         #expect(throws: (any Error).self) { _ = try tools.show([:]) }
         #expect(!FileManager.default.fileExists(atPath: home.projectURL.appendingPathComponent("Attachments").path))
         try resize(AgentSession.maximumAttachmentBytes)
-        #expect(try shown(tools.show(["paths": ["large.mov"]])).map(\.mimeType) == ["video/quicktime"])
+        #expect(try shown(tools.show(["paths": ["large.mov"]])).map(\.mimeType) == ["application/octet-stream"])
         let root = try ScopedRoot(home.projectURL)
         #expect(ApprovalPolicy(mode: .confirm).evaluate(InvocationFacts(tool: .local(.fileShow), pathCheck: .inside), root: root) == .allow(.preset("file_show")))
         for mode in [ApprovalMode.relaxed, .confirm, .full] {
@@ -508,6 +512,66 @@ struct FileReadImageTests {
         for path in ["linked.png", outside.path, "../../../../outside.png"] {
             #expect(throws: PathPolicyError.outsideRoot(path)) { try tools.readImage(["path": .string(path)]) }
         }
+    }
+
+    @Test
+    func `reads one PDF page at a time without relying on a suffix or claiming OCR`() async throws {
+        defer { harness.remove() }
+        let data = NSMutableData()
+        let consumer = try #require(CGDataConsumer(data: data))
+        var box = CGRect(x: 0, y: 0, width: 240, height: 120)
+        let context = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
+        let font = CTFontCreateWithName("Helvetica" as CFString, 14, nil)
+        for text in ["First", "Second", ""] {
+            context.beginPDFPage(nil)
+            if !text.isEmpty {
+                let line = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])
+                context.textPosition = CGPoint(x: 12, y: 60)
+                CTLineDraw(CTLineCreateWithAttributedString(line), context)
+            }
+            context.endPDFPage()
+        }
+        context.closePDF()
+        try save("Attachments/report", data as Data)
+        let page = try await harness.text(.fileRead, ["path": "Attachments/report", "page": 2])
+        #expect(page.contains("PDF page 2 of 3") && page.contains("Second") && !page.contains("First"))
+        let blank = try await harness.text(.fileRead, ["path": "Attachments/report", "page": 3])
+        #expect(blank.contains("no embedded text; no OCR performed"))
+        try save("fake.pdf", Data("not a PDF".utf8))
+        let invalid: [JSONValue] = [
+            ["path": "fake.pdf", "page": 1], ["path": "Attachments/report", "page": 0],
+            ["path": "Attachments/report", "page": 4], ["path": "Attachments/report", "page": 1, "limit": 5],
+            ["path": "Attachments/report", "page": 1, "byte_offset": 0],
+        ]
+        for arguments in invalid {
+            await #expect(throws: ToolArgumentError.self) { _ = try await harness.run(.fileRead, arguments) }
+        }
+        await #expect(throws: ToolDeniedError.self) { _ = try await harness.run(.fileRead, ["path": "../outside", "page": 1]) }
+    }
+
+    @Test
+    func `hex reads honor offsets, EOF, bounds, mode separation and file scope`() async throws {
+        defer { harness.remove() }
+        try save("raw", Data([0, 0xFF, 0x41, 0x10]))
+        try save("empty", Data())
+        let slice = try await harness.text(.fileRead, ["path": "raw", "byte_offset": 1, "byte_count": 2])
+        #expect(slice == "4 bytes; 2 bytes at offset 1 (hex):\n00000001  FF 41")
+        let tail = try await harness.text(.fileRead, ["path": "raw", "byte_offset": 3])
+        #expect(tail.hasSuffix("00000003  10"))
+        let end = try await harness.text(.fileRead, ["path": "raw", "byte_offset": 4])
+        #expect(end.contains("0 bytes at offset 4"))
+        let empty = try await harness.text(.fileRead, ["path": "empty", "byte_offset": 0])
+        #expect(empty.contains("0 bytes at offset 0"))
+        let invalid: [JSONValue] = [
+            ["path": "raw", "byte_offset": -1], ["path": "raw", "byte_offset": 5],
+            ["path": "raw", "byte_offset": .double(1.5)], ["path": "raw", "byte_count": 1],
+            ["path": "raw", "byte_offset": 0, "byte_count": 0], ["path": "raw", "byte_offset": 0, "byte_count": 4097],
+            ["path": "raw", "byte_offset": 0, "frame": 0], ["path": "raw", "byte_offset": 0, "offset": 1],
+        ]
+        for arguments in invalid {
+            await #expect(throws: ToolArgumentError.self) { _ = try await harness.run(.fileRead, arguments) }
+        }
+        await #expect(throws: ToolDeniedError.self) { _ = try await harness.run(.fileRead, ["path": "../outside", "byte_offset": 0]) }
     }
 
     private func refusal(_ path: String) async -> String {

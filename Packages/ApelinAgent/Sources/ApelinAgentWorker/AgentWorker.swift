@@ -91,7 +91,7 @@ public enum AgentWorker {
                     try handle.seek(toOffset: 0)
                     let data = try handle.read(upToCount: limit + 1) ?? Data()
                     guard data.count <= limit else { throw ApelinError(.badRequest, "attachment too large") }
-                    return PromptFile(name: attachment.name, mimeType: attachment.mimeType, data: data, video: attachment.video)
+                    return PromptFile.received(attachment, data: data)
                 }
                 let sender: ConversationSender? = if let from = prompt.fromSessionID {
                     await AgentWorker.sender(from, context: context)

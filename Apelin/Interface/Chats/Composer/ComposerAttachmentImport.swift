@@ -1,6 +1,5 @@
 import ApelinCore
 import ApelinProtocol
-import PDFKit
 import PhotosUI
 import ScrubberKit
 import UIKit
@@ -58,7 +57,8 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     }
 
     @objc dynamic func files() {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .image, .movie, .text, .pdf, .audio])
+        // Accept unknown types too; readAttachment rejects directories and oversized files.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
         picker.allowsMultipleSelection = true
         picker.delegate = self
         presenter?.present(picker, animated: true)
@@ -106,19 +106,15 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
                     guard let url else { throw error ?? ApelinError(.badRequest, String(localized: "The dropped item could not be read.")) }
                     return try Self.readAttachment(at: url, name: url.lastPathComponent)
                 }
-                Task { @MainActor in deliver(result, reencodeImages: true) }
+                Task { @MainActor in deliver(result) }
             }
         }
     }
 
-    private func deliver(_ result: Result<ComposerAttachment, any Error>, reencodeImages: Bool = false) {
+    private func deliver(_ result: Result<ComposerAttachment, any Error>) {
         do {
-            let attachment = try result.get()
-            if reencodeImages, attachment.isImage, let image = UIImage(data: attachment.data) {
-                importImage(image)
-            } else {
-                receive(attachment)
-            }
+            // A file representation already has a name and bytes; don't flatten a dropped GIF or PNG to JPEG.
+            receive(try result.get())
         } catch {
             presenter?.presentNotice(title: "Unable to Import File", message: error.readableMessage)
         }
@@ -143,9 +139,10 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
         guard data.count <= ComposerBehavior.maxAttachmentBytes else {
             throw ApelinError(.badRequest, String(localized: "Choose a file smaller than 32 MB."))
         }
-        let image = UIImage(data: data) != nil
-        let text = source.pathExtension.lowercased() == "pdf" ? PDFDocument(data: data)?.string : String(data: data, encoding: .utf8)
-        return ComposerAttachment(name: name, data: data, text: image ? nil : text, isImage: image)
+        if ComposerAttachment.verifiedImageMIMEType(data) != nil {
+            return ComposerAttachment(name: name, data: data, isImage: true)
+        }
+        return .document(name: name, data: data)
     }
 
     @objc dynamic func importImage(_ image: UIImage) {
@@ -158,7 +155,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     @objc dynamic func importText(_ text: String, name: String = String(localized: "Pasted Text")) {
         guard !text.isEmpty else { return }
-        receive(ComposerAttachment(name: name + ".txt", data: Data(text.utf8), text: text))
+        receive(.document(name: name + ".txt", data: Data(text.utf8)))
     }
 
     @objc dynamic func paste() {

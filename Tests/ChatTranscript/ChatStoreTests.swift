@@ -295,6 +295,47 @@ func checkDroppedMessages() {
     print("ok: dropped queued messages return to composer")
 }
 
+func checkDocumentAttachments() throws {
+    let binary = Data([0x50, 0x4B, 3, 4, 0, 0xFF])
+    let names = ["archive.zip", "包.deb", "lib.dylib", "project.tar", "unknown", "not-an-image.png"]
+    let files = names.map { ComposerAttachment.document(name: $0, data: binary) }
+    check(files.allSatisfy { $0.text == nil && !$0.isImage && !$0.wireMIMEType.hasPrefix("image/") })
+    check(files.allSatisfy { $0.wireMIMEType == "application/zip" && $0.format.label == "ZIP" })
+    let unknown = ComposerAttachment.document(name: "../a.png", data: Data([0, 0xFF, 1]))
+    check(unknown.wireMIMEType == "application/octet-stream" && !unknown.safeFilename.contains("/"))
+    check(ComposerAttachment.document(name: "..", data: Data()).safeFilename != "..")
+    check(ComposerAttachment.document(name: "empty", data: Data()).text == nil)
+    check(ComposerAttachment.document(name: "pkg", data: Data("!<arch>\ndebian-binary".utf8)).format.label == "DEB")
+    check(ComposerAttachment.document(name: "library", data: Data([0xCF, 0xFA, 0xED, 0xFE])).format.label == "Mach-O")
+    check(ComposerAttachment.document(name: "renamed", data: Data("SQLite format 3\0".utf8)).format.label == "SQLite")
+    check(ComposerAttachment.document(name: "none", data: Data("%PDF-1.7".utf8)).wireMIMEType == "application/pdf")
+    check(ComposerAttachment.document(name: "a", data: Data("bplist00".utf8)).text == nil)
+    check(ComposerAttachment.document(name: "zeros", data: Data([0, 1])).text == nil)
+    check(ComposerAttachment.document(name: "invalid.txt", data: Data([0xFF])).text == nil)
+    let prefix = String(repeating: "a", count: 8191)
+    let long = Data((prefix + "你好").utf8)
+    let preview = ComposerAttachment.document(name: "long.txt", data: long)
+    check(preview.text == prefix && preview.data == long)
+    let disguised = ComposerAttachment(name: "fake.png", data: binary, isImage: true)
+    check(disguised.wireMIMEType == "application/octet-stream")
+    let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgaPgPAAIDAYAkYfWXAAAAAElFTkSuQmCC")!
+    check(ComposerAttachment(name: "real.jpg", data: png, isImage: true).wireMIMEType == "image/png")
+    let notes = ComposerAttachment.document(name: "notes.txt", data: Data("你好".utf8))
+    check(notes.text == "你好")
+    let draft = ComposerDraft(attachments: files + [notes])
+    let restored = try JSONDecoder().decode(ComposerDraft.self, from: JSONEncoder().encode(draft))
+    let parts = ComposerAttachment.wireParts(of: restored.attachments)
+    check(parts.map(\.file) == draft.attachments && parts.allSatisfy { $0.video == nil })
+    let inputs = parts.enumerated().map { index, part in
+        AgentInputAttachment(descriptor: DescriptorSlot(index: index), name: part.file.name, mimeType: part.file.wireMIMEType)
+    }
+    let request = AgentPromptRequest(sessionID: "s", text: "", attachments: inputs)
+    let decoded = try JSONDecoder().decode(AgentPromptRequest.self, from: JSONEncoder().encode(request))
+    check(decoded.isWithinAttachmentLimits && decoded.attachments?.map(\.name) == names + ["notes.txt"])
+    check(decoded.attachments?.map(\.mimeType) == draft.attachments.map(\.wireMIMEType))
+    print("ok: document attachments survive drafts and attachment-only requests")
+}
+
 func checkVideoAttachments() {
     check(VideoFramePlan.times(duration: nil) == [0] && VideoFramePlan.times(duration: .infinity) == [0] && VideoFramePlan.times(duration: 0) == [0] && VideoFramePlan.times(duration: -3) == [0])
     check(VideoFramePlan.times(duration: 0.1) == [0.05] && VideoFramePlan.times(duration: 2) == [0.25, 0.75, 1.25, 1.75] && VideoFramePlan.times(duration: 1e300).count == AgentVideoPart.maximumFrames)

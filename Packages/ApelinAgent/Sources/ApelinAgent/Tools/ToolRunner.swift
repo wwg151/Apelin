@@ -321,6 +321,7 @@ actor ToolRunner {
         case .fileCreate: return try text(files.createFile(arguments))
         case .fileRead:
             let reader = readFiles(arguments)
+            if let excerpt = try reader.readExcerpt(arguments) { return try text(excerpt) }
             if let image = try reader.readImage(arguments) {
                 return AgentToolResult(content: [.text(TextContent(text: image.summary)), .image(ImageContent(data: image.data.base64EncodedString(), mimeType: image.mimeType))])
             }

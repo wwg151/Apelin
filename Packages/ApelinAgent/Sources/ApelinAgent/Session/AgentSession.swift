@@ -609,8 +609,7 @@ actor AgentSession {
         }
         let shown = PromptImages(files, limit: PromptImages.limit(for: agent.state.model))
         let images = shown.images
-        let paths = attachments.map { "\($0.name): \($0.path)" }.joined(separator: "\n")
-        let typed = paths.isEmpty ? text : text + "\n\nAttached files in the workspace:\n" + paths + (shown.note.map { "\n\n" + $0 } ?? "")
+        let typed = PromptFile.appendingManifest(to: text, files: files, saved: attachments, videoNote: shown.note)
         if !queues {
             while let compaction {
                 await compaction.value

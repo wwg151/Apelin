@@ -26,7 +26,13 @@ final class MessageAttachmentPreviews {
         cache.totalCostLimit = 32 * 1024 * 1024
     }
 
+    /// Only media belongs in the swipeable album. A document's thumbnail stays on its card.
     func image(for attachment: ComposerAttachment) -> UIImage? {
+        guard attachment.pictureData != nil || attachment.playsVideo else { return nil }
+        return result(for: attachment).image
+    }
+
+    func thumbnail(for attachment: ComposerAttachment) -> UIImage? {
         result(for: attachment).image
     }
 
@@ -39,7 +45,8 @@ final class MessageAttachmentPreviews {
             return result
         }
         let result: Result
-        if let source = CGImageSourceCreateWithData((attachment.pictureData ?? attachment.data) as CFData, nil),
+        if let picture = attachment.pictureData,
+           let source = CGImageSourceCreateWithData(picture as CFData, nil),
            let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                kCGImageSourceCreateThumbnailFromImageAlways: true,
                kCGImageSourceThumbnailMaxPixelSize: 1080,
@@ -47,8 +54,9 @@ final class MessageAttachmentPreviews {
            ] as CFDictionary)
         {
             result = Result(UIImage(cgImage: thumbnail), pixelSize: Self.uprightPixelSize(source))
-        } else if attachment.data.starts(with: Data("%PDF".utf8)),
-                  let page = PDFDocument(data: attachment.data)?.page(at: 0)
+        } else if attachment.data.starts(with: "%PDF-".utf8),
+                  let document = PDFDocument(data: attachment.data), !document.isLocked, document.pageCount > 0,
+                  let page = document.page(at: 0)
         {
             result = Result(page.thumbnail(of: CGSize(width: 540, height: 720), for: .mediaBox))
         } else {
@@ -68,14 +76,14 @@ final class MessageAttachmentPreviews {
     }
 
     func prepare(_ attachment: ComposerAttachment, completion: @escaping () -> Void) {
-        guard image(for: attachment) == nil, cache.object(forKey: attachment.id as NSUUID) == nil,
+        guard thumbnail(for: attachment) == nil, cache.object(forKey: attachment.id as NSUUID) == nil,
               attachment.text == nil,
               UTType(filenameExtension: (attachment.name as NSString).pathExtension)?.conforms(to: .text) != true
         else { return }
         pending[attachment.id, default: []].append(completion)
         guard pending[attachment.id]?.count == 1 else { return }
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let file = directory.appendingPathComponent((attachment.name as NSString).lastPathComponent)
+        let file = directory.appendingPathComponent(attachment.safeFilename)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try attachment.data.write(to: file, options: .atomic)
