@@ -488,10 +488,15 @@ struct ScriptedSessionTests {
             faux.setResponses([Self.removalStep, .message(fauxAssistantMessage("Removed, and noted."))])
             let s2 = try await Self.open(home, faux)
             let queuedID = UUID()
+            let withdrawn = UUID()
             let e2 = try await Self.runRemoval(s2) { req in
+                try await s2.prompt("and keep the logs", messageID: withdrawn)
                 try await s2.prompt("and keep the logs", messageID: queuedID)
+                try await s2.withdraw(withdrawn)
                 try await s2.approve(requestID: req.id, decision: .approve(.once))
             }
+            #expect(e2.contains(.queuedMessagesDropped(ids: [withdrawn])))
+            #expect(!e2.contains(.userMessage(id: withdrawn, text: "and keep the logs", attachments: [])))
             let queuedAt = try #require(e2.firstIndex {
                 if case .userMessageQueued(queuedID, "and keep the logs", _, _) = $0 {
                     true

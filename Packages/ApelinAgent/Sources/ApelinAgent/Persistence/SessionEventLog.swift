@@ -334,6 +334,14 @@ actor SessionEventLog {
         return item
     }
 
+    func withdrawSupplement(_ id: UUID) throws {
+        guard let index = pendingSupplements.firstIndex(where: { $0.id == id }) else {
+            throw ApelinError(.conflict, "Message no longer queued / 消息已不在等待队列中")
+        }
+        try append(.queuedMessagesDropped(ids: [id]))
+        pendingSupplements.remove(at: index)
+    }
+
     func dropSupplements() throws {
         supplementRequest = nil
         phaseMessageIDs.removeAll()

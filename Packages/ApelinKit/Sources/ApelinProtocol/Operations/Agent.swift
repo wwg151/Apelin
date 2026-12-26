@@ -458,6 +458,17 @@ public struct AgentSteerRequest: OperationRequest {
     }
 }
 
+public struct AgentWithdrawRequest: OperationRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.agentWithdraw
+    public var sessionID: String
+    public var messageID: UUID
+    public init(sessionID: String, messageID: UUID) {
+        self.sessionID = sessionID
+        self.messageID = messageID
+    }
+}
+
 public struct AgentAbortRequest: OperationRequest {
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentAbort
@@ -784,6 +795,10 @@ public enum ErrorDescription {
 public extension ApelinService {
     func agentOpen(_ request: AgentOpenRequest = AgentOpenRequest()) async throws -> AgentOpenResponse {
         try await send(request)
+    }
+
+    func agentWithdraw(sessionID: String, messageID: UUID) async throws {
+        _ = try await send(AgentWithdrawRequest(sessionID: sessionID, messageID: messageID))
     }
 
     func agentAbort(sessionID: String) async throws {

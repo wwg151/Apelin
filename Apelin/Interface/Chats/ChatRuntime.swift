@@ -547,6 +547,22 @@ final class ChatRuntime {
         try await ApelinService.app.agentApprove(sessionID: sessionID, approvalID: approvalID, decision: decision, ownerVerified: ownerVerified, answer: answer)
     }
 
+    private var withdrawing: Set<UUID> = []
+
+    func withdraw(_ messageID: UUID, from id: UUID) {
+        guard let sessionID = records[id]?.sessionID, transcript(id).canWithdraw(messageID),
+              withdrawing.insert(messageID).inserted else { return }
+        Task {
+            defer { withdrawing.remove(messageID) }
+            do {
+                // Only queueDropped restores text and attachments, never the RPC response.
+                try await ApelinService.app.agentWithdraw(sessionID: sessionID, messageID: messageID)
+            } catch {
+                if records[id]?.sessionID == sessionID, transcript(id).canWithdraw(messageID) { onError?(error) }
+            }
+        }
+    }
+
     func stop(_ id: UUID) async throws {
         for pending in pendingSends where pending.chat == id && !pending.isWithdrawn {
             if let draft = records[id]?.sending?.first(where: { $0.id == pending.draft }) {

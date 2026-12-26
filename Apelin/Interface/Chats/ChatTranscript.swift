@@ -24,6 +24,11 @@ struct ChatTranscript {
     private var rows: [ChatMessage] = []
     private var firstRows: [UUID: Int] = [:]
     private var queued: [ChatMessage] = []
+
+    func canWithdraw(_ id: UUID) -> Bool {
+        queued.contains { $0.id == id && $0.sender == nil }
+    }
+
     private var lastEventTime: Date?
     private var thinking: (index: Int, started: Date)?
     private var assistant: Int?

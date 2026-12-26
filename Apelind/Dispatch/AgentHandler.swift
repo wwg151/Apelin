@@ -11,6 +11,7 @@ enum AgentHandler {
         switch request.operation {
         case .agentOpen: return await open(request, host: host)
         case .agentPrompt: return await prompt(request, host: host)
+        case .agentWithdraw: return await forward(request, AgentWithdrawRequest.self, host: host) { $0.sessionID }
         case .agentSteer: return await forward(request, AgentSteerRequest.self, host: host) { $0.sessionID }
         case .agentAbort: return await abort(request, host: host)
         case .agentCompact: return await forward(request, AgentCompactRequest.self, host: host) { $0.sessionID }

@@ -101,6 +101,7 @@ public enum AgentWorker {
                 try await session.prompt(prompt.text, messageID: prompt.messageID, files: files, from: sender, source: prompt.source, runMode: prompt.runMode)
                 await session.generateTitle(for: prompt.text)
             }
+        case .agentWithdraw: await serveAcknowledged(AgentWithdrawRequest.self, request) { try await state.session($0.sessionID).withdraw($0.messageID) }
         case .agentSteer: await serveAcknowledged(AgentSteerRequest.self, request) { try await state.session($0.sessionID).steer($0.text) }
         case .agentAbort: await serveAcknowledged(AgentAbortRequest.self, request) { try await state.stop($0.sessionID) }
         case .agentCompact:

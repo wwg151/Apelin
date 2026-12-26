@@ -468,7 +468,13 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 view.setNeedsLayout()
             }
         }
-        messages = runtime.transcript(chat.id).turnRows
+        let transcript = runtime.transcript(chat.id)
+        composer.queuePanel.onWithdraw = { [weak self, id = chat.id] messageID in
+            guard let self, self.chat?.id == id else { return }
+            self.runtime.withdraw(messageID, from: id)
+        }
+        composer.queuePanel.show(transcript, chat: chat.id)
+        messages = transcript.turnRows
         turnMessage = TurnFollowing.turnMessage(in: messages)
         followedTurn = runtime.records[chat.id]?.summary.isWorking == true ? turnMessage : nil
         showTranscript(messages)
@@ -496,6 +502,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         titleView.setTitle(summary.displayTitle, animated: view.window != nil)
         let transcript = runtime.transcript(chat.id)
+        composer.queuePanel.show(transcript, chat: chat.id)
         composer.setContext(
             transcript.contextUsage,
             compactable: runtime.canCompact(chat.id),

@@ -10,6 +10,7 @@ import UIKit
 class ComposerView: ComposerSectionView {
     let approvalSection = ComposerApprovalSection()
     let modelBar = ComposerModelBar()
+    let queuePanel = ComposerQueuePanel()
     let todoPanel = ComposerTodoPanel()
     /// What the context has left, opened from the ring on the model row. It
     /// sits above the card and closes on a second tap of the ring, as Luros's
@@ -82,7 +83,7 @@ class ComposerView: ComposerSectionView {
         fittingHeightConstraint.priority = .defaultHigh
         fittingHeightConstraint.isActive = true
 
-        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, contextPanel, dropContainer].forEach(addSubview)
+        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, queuePanel, contextPanel, dropContainer].forEach(addSubview)
         for view in [cardView, dropContainer] {
             view.layer.cornerRadius = ComposerMetrics.Radius.ground
             view.layer.cornerCurve = .continuous
@@ -224,6 +225,12 @@ class ComposerView: ComposerSectionView {
             y = todoPanel.frame.maxY + spacing
         } else {
             todoPanel.isHidden = true
+        }
+
+        queuePanel.isHidden = queuePanel.preferredHeight == 0
+        if !queuePanel.isHidden {
+            queuePanel.frame = directionalFrame(CGRect(x: spacing, y: y, width: width, height: queuePanel.preferredHeight))
+            y = queuePanel.frame.maxY + spacing
         }
 
         contextPanel.isHidden = presenting || !contextPanel.isExpanded

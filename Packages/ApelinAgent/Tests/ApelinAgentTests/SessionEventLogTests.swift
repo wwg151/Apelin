@@ -22,6 +22,9 @@ struct SessionEventLogTests {
         request.revision = state.revision
         let first = UUID(), second = UUID()
         try await log.enqueueSupplement(.init(id: first, text: "taken"), request: request)
+        let removed = UUID()
+        try await log.enqueueSupplement(.init(id: removed, text: "pending"), request: request)
+        try await log.withdrawSupplement(removed)
         try await log.enqueueSupplement(.init(id: second, text: "pending"), request: request)
         let item = try await log.takeSupplement(for: state)
         #expect(item?.id == first)
@@ -32,6 +35,7 @@ struct SessionEventLogTests {
         let consumed = try await reopened.recoverSupplements(checkpoint)
         #expect(consumed == Set([first]))
         let events = try await reopened.records(afterSeq: 0).map(\.event)
+        #expect(events.contains(.queuedMessagesDropped(ids: [removed])))
         #expect(events.suffix(2).elementsEqual([.userMessage(id: first, text: "taken", attachments: []), .queuedMessagesDropped(ids: [second])]))
         await reopened.close()
     }

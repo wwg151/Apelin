@@ -631,7 +631,7 @@ actor AgentSession {
         if queues, let messageID {
             if runTask != nil {
                 queued.append(QueuedMessage(id: messageID, text: text, attachments: attachments, injected: prompt, told: toldBefore, restartUntold: restartUntoldBefore, source: source))
-                agent.steer(message)
+                enqueueSteering(message, id: messageID)
                 return
             }
             // The run finished while this message was being recorded; promote it to start the next run.
@@ -905,6 +905,45 @@ actor AgentSession {
         }
     }
 
+    // kwwk drains from the front. Only this actor appends, so a successful
+    // pop always corresponds to the tail ID, even during a concurrent drain.
+    private var steeringIDs: [UUID?] = []
+
+    private func enqueueSteering(_ message: UserMessage, id: UUID?) {
+        steeringIDs = Array(steeringIDs.suffix(agent.queuedSteeringCount()))
+        steeringIDs.append(id)
+        agent.steer(message)
+    }
+
+    func withdraw(_ id: UUID) async throws {
+        if workflowBusy {
+            try await log.withdrawSupplement(id)
+            return
+        }
+        let conflict = ApelinError(.conflict, "Message no longer queued / 消息已不在等待队列中")
+        guard let index = queued.firstIndex(where: { $0.id == id && $0.source == nil }),
+              let target = steeringIDs.lastIndex(of: id) else { throw conflict }
+        var suffix: [KWWKAI.Message] = []
+        do {
+            defer { for message in suffix.reversed() { agent.steer(message) } }
+            for _ in steeringIDs.indices.dropFirst(target + 1) {
+                guard let message = agent.popLastSteeringMessage() else { throw conflict }
+                suffix.append(message)
+            }
+            guard agent.popLastSteeringMessage() != nil else { throw conflict }
+        }
+        steeringIDs.remove(at: target)
+        let removed = queued.remove(at: index)
+        // Re-announce any state delta the removed prompt would have carried.
+        told = removed.told
+        restartUntold = restartUntold || removed.restartUntold
+        if index < queued.count {
+            queued[index].told = removed.told
+            queued[index].restartUntold = restartUntold
+        }
+        try await log.append(.queuedMessagesDropped(ids: [id]))
+    }
+
     func steer(_ text: String) async throws {
         try requireOrdinaryChat()
         sending += 1
@@ -912,7 +951,8 @@ actor AgentSession {
         guard runTask != nil else { return try await prompt(text) }
         try await log.append(.steered(text: text))
         // Omit delta so a dropped steer on abort never swallows state changes.
-        await agent.steer(withSystemState(text, delta: false).text)
+        let prompt = await withSystemState(text, delta: false).text
+        enqueueSteering(UserMessage(text: prompt), id: nil)
     }
 
     // MARK: - Compaction
@@ -1149,7 +1189,8 @@ actor AgentSession {
                         nil
                     }
                 }.joined()
-                let taken = queued.remove(at: queued.firstIndex { $0.injected == injected } ?? 0)
+                guard let index = queued.firstIndex(where: { $0.injected == injected }) else { break }
+                let taken = queued.remove(at: index)
                 await record(.userMessage(id: taken.id, text: taken.text, attachments: taken.attachments, source: taken.source))
             default: break
             }
