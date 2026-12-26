@@ -750,7 +750,7 @@ actor AgentSession {
                     batch = progress + "\n" + chunks[index]
                 }
                 let label = phase == .design ? "A · 规划 / Plan" : phase == .implementation ? "B · 构建 / Build" : "C · 模型审查 / Model review"
-                await card("**\(label)** · \(choice.provider.rawValue) / \(choice.model)")
+                await card("**\(label)**")
                 let answer = try await workflowReply(state, batch: batch, choice: choice, credentials: credentials)
                 guard !aborted else { throw CancellationError() }
                 switch phase {
