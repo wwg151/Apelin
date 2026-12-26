@@ -85,7 +85,7 @@ platformize-app-ios's; the quoted name is its section.
       `Packaging/<App>.entitlements`.
       **Done:** Present: every ad-hoc app needs it (IconServices, Bold Text), and the terminal will draw with Metal.
 - [x] `control` depends only on `firmware (>= <floor>)`; no hook calls `uicache` or `launchctl`.
-      **Done:** `firmware (>= 16.0)`; `postinst` registers the app with the bundled icli 1.2.0 (kernel path, also inside roothide jbroot). `icli svc` removes the old job from both domains and waits for bootout before loading the new job. `prerm` runs before the bundled tool is deleted.
+      **Done:** `firmware (>= 16.0)`; `postinst` registers the app with the bundled icli 1.2.1 (kernel path, also inside roothide jbroot). `icli svc` removes the old job from both domains and waits for bootout before loading the new job. `prerm` runs before the bundled tool is deleted.
 - [x] `postinst` makes `/var/mobile/Documents/<bundle id>` level by level for mobile (no `mkdir -p` as root, no symlink followed), and the app keeps its files in that folder, never loose in `Documents`.
       `Packaging/DEBIAN/`; SKILL.md "The contract".
       **Done:** Template postinst unchanged; verified on the vphone (mobile owns `Documents` and `wiki.qaq.apelin`).

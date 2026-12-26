@@ -27,7 +27,7 @@ clients describe the superseded external design; this section is the state now.
   bundles through `Apelin.app/Vendor/bin/icli` and resprings through `sbreload`.
   There is no `irisind` daemon, no Mach service lookup, and no
   `wiki.qaq.irisin.client` entitlement anywhere.
-- **icli.** `Vendor/bin/icli` (com.icli.icli 1.2.0, MIT) is copied into
+- **icli.** `Vendor/bin/icli` (com.icli.icli 1.2.1, MIT) is copied into
   `Apelin.app/Vendor/bin` by `Scripts/package-deb.sh` with its original signature
   and appended to every run's `PATH` by `DevelopmentEnvironment.searchPath`.
   `postinst` and `prerm` use that copy directly for registration and service

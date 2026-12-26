@@ -5,7 +5,7 @@ depends on no package for it:
 
 | File | From | Version | SHA-256 |
 |---|---|---|---|
-| `bin/icli` | [`com.icli.icli`](https://github.com/owngoal-dev/icli/releases/tag/1.2.0) | 1.2.0 | `ad391852c217541c260dac465ecdcc619bacee6ecb62053a4cbeb5b0fc96e5c0` |
+| `bin/icli` | [`com.icli.icli`](https://github.com/owngoal-dev/icli/releases/tag/1.2.1) | 1.2.1 | `d28cfb31ef27906f3b4745c9a9818ff8d90d2bfb818889d1e16c497b113294ce` |
 
 The official arm64 and arm64e packages contain identical executables. Keep the original signature: `postinst` and `prerm` use that exact binary for `icli svc`, independent of the shell's `PATH`.
 
