@@ -309,12 +309,14 @@ actor SessionEventLog {
         supplementRequest = request
     }
 
-    func enqueueSupplement(_ item: WorkflowState.Supplement, request: WorkflowRequest) throws {
+    func enqueueSupplement(_ item: WorkflowState.Supplement, request: WorkflowRequest, save: @Sendable () throws -> [WorkflowFile]? = { nil }) throws {
         guard handle != nil, request == supplementRequest else {
             throw ApelinError(.conflict, "Workflow phase changed / 协作阶段已变化，请重新发送")
         }
         guard !phaseMessageIDs.contains(item.id) else { return }
-        try append(.userMessageQueued(id: item.id, text: item.text, attachments: []))
+        var item = item
+        if item.files == nil { item.files = try save() }
+        try append(.userMessageQueued(id: item.id, text: item.text, attachments: item.attachments))
         phaseMessageIDs.insert(item.id)
         pendingSupplements.append(item)
     }
@@ -340,6 +342,7 @@ actor SessionEventLog {
         }
         try append(.queuedMessagesDropped(ids: [id]))
         pendingSupplements.remove(at: index)
+        phaseMessageIDs.remove(id)
     }
 
     func dropSupplements() throws {
@@ -352,10 +355,10 @@ actor SessionEventLog {
     }
 
     func recoverSupplements(_ state: WorkflowState) throws -> Set<UUID> {
-        let saved = state.supplements ?? []
-        let consumed = Set(saved.map(\.id))
-        for item in saved where !opened.userMessageIDs.contains(item.id) {
-            try append(.userMessage(id: item.id, text: item.text, attachments: []))
+        let saved = (state.uploads ?? []) + (state.supplements ?? [])
+        var consumed = Set<UUID>()
+        for item in saved where consumed.insert(item.id).inserted && !opened.userMessageIDs.contains(item.id) {
+            try append(.userMessage(id: item.id, text: item.text, attachments: item.attachments))
         }
         let dropped = opened.pendingMessageIDs.filter { !consumed.contains($0) }
         if !dropped.isEmpty { try append(.queuedMessagesDropped(ids: dropped)) }

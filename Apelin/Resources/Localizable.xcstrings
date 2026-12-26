@@ -4991,156 +4991,156 @@
         }
       }
     },
-    "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.": {
+    "Providers may receive chat, attachments, project context and long-term memory. Automatic batches may incur extra charges.": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "服务商可能会收到聊天内容、项目上下文和长期记忆。自动分批处理可能产生额外费用。"
+            "value": "服务商可能会收到聊天内容、附件、项目上下文和长期记忆。自动分批处理可能产生额外费用。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "服務商可能會收到聊天內容、專案上下文和長期記憶。自動分批處理可能產生額外費用。"
+            "value": "服務商可能會收到聊天內容、附件、專案上下文和長期記憶。自動分批處理可能產生額外費用。"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "提供元にチャット、プロジェクトの情報、長期記憶が送られる場合があります。自動分割処理には追加料金がかかることがあります。"
+            "value": "提供元にチャット、添付ファイル、プロジェクトの情報、長期記憶が送られる場合があります。自動分割処理には追加料金がかかることがあります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "제공업체에 채팅, 프로젝트 맥락 및 장기 기억이 전송될 수 있습니다. 자동 분할 처리 시 추가 비용이 발생할 수 있습니다."
+            "value": "제공업체에 채팅, 첨부 파일, 프로젝트 맥락 및 장기 기억이 전송될 수 있습니다. 자동 분할 처리 시 추가 비용이 발생할 수 있습니다."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anbieter können Chat, Projektkontext und Langzeitgedächtnis erhalten. Automatische Aufteilung kann Mehrkosten verursachen."
+            "value": "Anbieter können Chat, Anhänge, Projektkontext und Langzeitgedächtnis erhalten. Automatische Aufteilung kann Mehrkosten verursachen."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los proveedores pueden recibir el chat, el contexto del proyecto y la memoria a largo plazo. Los lotes automáticos pueden generar costes adicionales."
+            "value": "Los proveedores pueden recibir el chat, los archivos adjuntos, el contexto del proyecto y la memoria a largo plazo. Los lotes automáticos pueden generar costes adicionales."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les fournisseurs peuvent recevoir la discussion, le contexte du projet et la mémoire à long terme. Le traitement automatique par lots peut entraîner des frais supplémentaires."
+            "value": "Les fournisseurs peuvent recevoir la discussion, les pièces jointes, le contexte du projet et la mémoire à long terme. Le traitement automatique par lots peut entraîner des frais supplémentaires."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "I fornitori possono ricevere chat, contesto del progetto e memoria a lungo termine. La suddivisione automatica in lotti può comportare costi aggiuntivi."
+            "value": "I fornitori possono ricevere chat, allegati, contesto del progetto e memoria a lungo termine. La suddivisione automatica in lotti può comportare costi aggiuntivi."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os provedores podem receber a conversa, o contexto do projeto e a memória de longo prazo. Lotes automáticos podem gerar custos adicionais."
+            "value": "Os provedores podem receber a conversa, os anexos, o contexto do projeto e a memória de longo prazo. Lotes automáticos podem gerar custos adicionais."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Поставщики могут получить чат, контекст проекта и долговременную память. Автоматическое разбиение на пакеты может увеличить расходы."
+            "value": "Поставщики могут получить чат, вложения, контекст проекта и долговременную память. Автоматическое разбиение на пакеты может увеличить расходы."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhà cung cấp có thể nhận nội dung trò chuyện, ngữ cảnh dự án và bộ nhớ dài hạn. Tự động chia lô có thể phát sinh thêm phí."
+            "value": "Nhà cung cấp có thể nhận nội dung trò chuyện, tệp đính kèm, ngữ cảnh dự án và bộ nhớ dài hạn. Tự động chia lô có thể phát sinh thêm phí."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "قد يتلقى المزوّدون المحادثة وسياق المشروع والذاكرة طويلة الأمد. قد تترتب رسوم إضافية على التقسيم التلقائي إلى دفعات."
+            "value": "قد يتلقى المزوّدون المحادثة والمرفقات وسياق المشروع والذاكرة طويلة الأمد. قد تترتب رسوم إضافية على التقسيم التلقائي إلى دفعات."
           }
         }
       }
     },
-    "Enter text in the chat first": {
+    "Enter text or add an attachment first": {
       "extractionState": "manual",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请先在聊天框输入文本"
+            "value": "请先输入文字或添加附件"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請先在聊天框輸入文字"
+            "value": "請先輸入文字或加入附件"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "先にチャットに入力してください"
+            "value": "先にテキストを入力するか添付ファイルを追加してください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "먼저 채팅에 입력하세요"
+            "value": "먼저 텍스트를 입력하거나 파일을 첨부하세요"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zuerst Text im Chat eingeben"
+            "value": "Zuerst Text eingeben oder einen Anhang hinzufügen"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Primero escribe en el chat"
+            "value": "Primero escribe texto o añade un archivo adjunto"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écrivez d’abord dans le chat"
+            "value": "Saisissez du texte ou ajoutez une pièce jointe"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scrivi prima in chat"
+            "value": "Prima inserisci il testo o aggiungi un allegato"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Digite primeiro na conversa"
+            "value": "Digite um texto ou adicione um anexo primeiro"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сначала введите текст в чате"
+            "value": "Сначала введите текст или добавьте вложение"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhập văn bản vào cuộc trò chuyện trước"
+            "value": "Hãy nhập văn bản hoặc thêm tệp đính kèm trước"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أدخل النص في المحادثة أولا"
+            "value": "أدخل نصًا أو أضف مرفقًا أولًا"
           }
         }
       }

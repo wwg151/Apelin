@@ -9,6 +9,20 @@ struct WorkflowSnapshotTests {
         return root
     }
 
+    @Test func uploadsDoNotInvalidateSourceEvidence() throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let before = try WorkflowSnapshot.capture(root: root)
+        let folder = root.appendingPathComponent("Attachments")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try Data([1]).write(to: folder.appendingPathComponent(UUID().uuidString.lowercased()))
+        let uploaded = try WorkflowSnapshot.capture(root: root)
+        #expect(before.version == uploaded.version)
+        try Data("source".utf8).write(to: folder.appendingPathComponent("code.swift"))
+        let edited = try WorkflowSnapshot.capture(root: root)
+        #expect(edited.version != before.version)
+    }
+
     @Test func frozenReviewAndCompatibility() throws {
         let fm = FileManager.default
         let root = try temporaryRoot()

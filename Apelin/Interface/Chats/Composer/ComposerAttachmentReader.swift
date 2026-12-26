@@ -38,11 +38,13 @@ struct AttachmentImportRequest: Sendable {
     var url: URL
     var name: String
     var securityScoped: Bool
+    var coordinated: Bool
 
-    init(url: URL, name: String? = nil, securityScoped: Bool = false) {
+    init(url: URL, name: String? = nil, securityScoped: Bool = false, coordinated: Bool = true) {
         self.url = url
         self.name = name ?? url.lastPathComponent
         self.securityScoped = securityScoped
+        self.coordinated = coordinated
     }
 }
 
@@ -59,9 +61,9 @@ enum AttachmentFileReader {
     private static let log = Logger(subsystem: "wiki.qaq.apelin", category: "AttachmentImport")
 
     /// Reads off the main thread for a picker, keeping the URL's security scope for the read.
-    static func read(at url: URL, name: String, limit: Int, securityScoped: Bool) async throws -> ComposerAttachment {
+    static func read(at url: URL, name: String, limit: Int, securityScoped: Bool, coordinated: Bool = true) async throws -> ComposerAttachment {
         try await Task.detached(priority: .userInitiated) {
-            try readSynchronously(at: url, name: name, limit: limit, securityScoped: securityScoped)
+            try readSynchronously(at: url, name: name, limit: limit, securityScoped: securityScoped, coordinated: coordinated)
         }.value
     }
 
@@ -70,7 +72,7 @@ enum AttachmentFileReader {
         var outcome = AttachmentImportOutcome()
         for request in requests {
             do {
-                let attachment = try await read(at: request.url, name: request.name, limit: limit, securityScoped: request.securityScoped)
+                let attachment = try await read(at: request.url, name: request.name, limit: limit, securityScoped: request.securityScoped, coordinated: request.coordinated)
                 outcome.attachments.append(attachment)
             } catch {
                 outcome.failures.append(.init(name: request.name, reason: failure(error)))
@@ -163,7 +165,7 @@ enum AttachmentFileReader {
 
     /// Copies a picked or dropped video into a folder of its own, keeping its
     /// original filename and reading it through the same scope and coordination.
-    static func copySynchronously(from url: URL, into folder: URL, securityScoped: Bool = false) throws -> URL {
+    static func copySynchronously(from url: URL, into folder: URL, securityScoped: Bool = false, coordinated: Bool = true) throws -> URL {
         do {
             let scoped = securityScoped && url.startAccessingSecurityScopedResource()
             defer {
@@ -172,7 +174,7 @@ enum AttachmentFileReader {
                 }
             }
             try rejectDirectory(at: url)
-            return try coordinatedRead(at: url) { source in
+            func copyDelivered(_ source: URL) throws -> URL {
                 let name = url.lastPathComponent
                 guard !name.isEmpty, name != ".", name != "..", !CanonicalPath.containsNUL(name) else {
                     throw AttachmentReadError.unreadable
@@ -195,9 +197,12 @@ enum AttachmentFileReader {
                 }
                 return copy
             }
+            if coordinated { return try coordinatedRead(at: url, copyDelivered) }
+            guard url.isFileURL else { throw AttachmentReadError.unreadable }
+            return try copyDelivered(url)
         } catch {
-            let reason = failure(error, coordinated: true)
-            logFailure(reason, error: error, coordinated: true, securityScoped: securityScoped)
+            let reason = failure(error, coordinated: coordinated)
+            logFailure(reason, error: error, coordinated: coordinated, securityScoped: securityScoped)
             throw reason
         }
     }

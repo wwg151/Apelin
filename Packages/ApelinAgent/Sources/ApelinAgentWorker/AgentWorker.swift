@@ -39,10 +39,11 @@ public enum AgentWorker {
             await serveAcknowledged(AgentPromptRequest.self, request) { prompt in
                 let session = try await state.session(prompt.sessionID)
                 if let workflow = prompt.workflow {
-                    guard prompt.fromSessionID == nil, prompt.source == nil, (prompt.attachments ?? []).isEmpty else {
-                        throw ApelinError(.badRequest, "Workflow requires local text / 协作仅接受本地文本")
+                    guard prompt.fromSessionID == nil, prompt.source == nil else {
+                        throw ApelinError(.badRequest, "Workflow requires local input / 协作仅接受本地输入")
                     }
-                    try await session.workflow(workflow, prompt: prompt, credentials: keychain)
+                    let files = try promptFiles(prompt, descriptors: request.descriptors)
+                    try await session.workflow(workflow, prompt: prompt, credentials: keychain, files: files)
                     return
                 }
                 try await session.beginOrdinarySend()
@@ -78,21 +79,7 @@ public enum AgentWorker {
                         }
                     } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
                 }
-                guard prompt.isWithinAttachmentLimits else { throw ApelinError(.badRequest, "invalid attachment descriptor") }
-                let limit = AgentSession.maximumAttachmentBytes
-                let files = try (prompt.attachments ?? []).map { attachment -> PromptFile in
-                    guard request.descriptors.indices.contains(attachment.descriptor.index) else { throw ApelinError(.badRequest, "invalid attachment descriptor") }
-                    let descriptor = request.descriptors[attachment.descriptor.index]
-                    var info = stat()
-                    guard fstat(descriptor.rawValue, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0, info.st_size <= off_t(limit) else {
-                        throw ApelinError(.badRequest, "attachments must be regular files no larger than \(limit >> 20) MB")
-                    }
-                    let handle = FileHandle(fileDescriptor: descriptor.rawValue, closeOnDealloc: false)
-                    try handle.seek(toOffset: 0)
-                    let data = try handle.read(upToCount: limit + 1) ?? Data()
-                    guard data.count <= limit else { throw ApelinError(.badRequest, "attachment too large") }
-                    return PromptFile.received(attachment, data: data)
-                }
+                let files = try promptFiles(prompt, descriptors: request.descriptors)
                 let sender: ConversationSender? = if let from = prompt.fromSessionID {
                     await AgentWorker.sender(from, context: context)
                 } else {
@@ -176,6 +163,25 @@ public enum AgentWorker {
             guard let taskID = request.taskID else { throw ApelinError(.badRequest, missing) }
             try await body(req, taskID)
             return TaskHandle(taskID: taskID, kind: .signIn)
+        }
+    }
+
+    static func promptFiles(_ prompt: AgentPromptRequest, descriptors: [OwnedDescriptor]) throws -> [PromptFile] {
+        guard prompt.isWithinAttachmentLimits else { throw ApelinError(.badRequest, "invalid attachment descriptor") }
+        let limit = AgentSession.maximumAttachmentBytes
+        return try (prompt.attachments ?? []).map { attachment in
+            let index = attachment.descriptor.index
+            guard descriptors.indices.contains(index) else { throw ApelinError(.badRequest, "invalid attachment descriptor") }
+            let descriptor = descriptors[index]
+            var info = stat()
+            guard fstat(descriptor.rawValue, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0, info.st_size <= off_t(limit) else {
+                throw ApelinError(.badRequest, "attachments must be regular files no larger than \(limit >> 20) MB")
+            }
+            let handle = FileHandle(fileDescriptor: descriptor.rawValue, closeOnDealloc: false)
+            try handle.seek(toOffset: 0)
+            let data = try handle.read(upToCount: limit + 1) ?? Data()
+            guard data.count <= limit else { throw ApelinError(.badRequest, "attachment too large") }
+            return PromptFile.received(attachment, data: data)
         }
     }
 

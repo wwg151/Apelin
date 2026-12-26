@@ -94,7 +94,7 @@ struct WorkflowSettings: Codable {
 
     func matches(_ models: [WorkflowModel], single: WorkflowModel? = nil, editor: ComposerDraft, live: ComposerDraft, revision: UUID?, current: UUID?) -> Bool {
         enabled && resolvedStages(single: single) == models && revision == current
-            && live.id == editor.id && live.text == editor.text && live.attachments.isEmpty
+            && live.id == editor.id && live.text == editor.text && live.attachments == editor.attachments
     }
 }
 

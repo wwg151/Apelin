@@ -13,6 +13,21 @@ struct WorkflowStateTests {
         return try WorkflowState.decide(old, request: request, text: text, id: UUID())
     }
 
+    @Test func workflowAttachmentIntegrity() throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let root = try ScopedRoot(home.projectURL)
+        let file = PromptFile(name: "note.txt", mimeType: "text/plain", data: Data("note".utf8))
+        let saved = try WorkflowFile.save(file, in: root)
+        let restored = try JSONDecoder().decode(WorkflowFile.self, from: JSONEncoder().encode(saved))
+        #expect(try restored.read(in: root).data == file.data)
+        let url = home.projectURL.appendingPathComponent(saved.attachment.path)
+        try Data("edit".utf8).write(to: url)
+        #expect(throws: ApelinError.self) { try restored.read(in: root) }
+        try FileManager.default.removeItem(at: url)
+        #expect(throws: ApelinError.self) { try restored.read(in: root) }
+    }
+
     @Test func workflowTodosFollowTheApprovedRevision() throws {
         let h = try ToolHarness(decision: .approve(.once))
         defer { h.remove() }

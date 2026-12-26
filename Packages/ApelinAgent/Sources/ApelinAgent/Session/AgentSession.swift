@@ -656,19 +656,28 @@ actor AgentSession {
         }
     }
 
-    func workflow(_ request: WorkflowRequest, prompt: AgentPromptRequest, credentials: any CredentialSource) async throws {
+    func workflow(_ request: WorkflowRequest, prompt: AgentPromptRequest, credentials: any CredentialSource, files: [PromptFile] = []) async throws {
         let text = prompt.text
+        guard prompt.isWithinAttachmentLimits, files.count == (prompt.attachments ?? []).count,
+              files.isEmpty || [.start, .revise, .repair, .supplement].contains(request.action) else {
+            throw ApelinError(.badRequest, "Invalid workflow attachments / 协作附件无效")
+        }
+        let root = workspace
+        let save: @Sendable () throws -> [WorkflowFile]? = {
+            guard !files.isEmpty else { return nil }
+            return try files.map { try WorkflowFile.save($0, in: root) }
+        }
         if request.action == .supplement {
             guard let id = prompt.messageID, !configuration.project.isTemporary,
-                  prompt.fromSessionID == nil, prompt.source == nil, (prompt.attachments ?? []).isEmpty,
-                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw ApelinError(.badRequest, "Workflow requires local text / 协作仅接受本地文本")
+                  prompt.fromSessionID == nil, prompt.source == nil,
+                  !files.isEmpty || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ApelinError(.badRequest, "Workflow requires local input / 协作仅接受本地输入")
             }
             if submitted.contains(id) { return }
             guard workflowBusy, workflowOpen, !aborted else {
                 throw ApelinError(.conflict, "Workflow phase changed / 协作阶段已变化，请重新发送")
             }
-            try await log.enqueueSupplement(.init(id: id, text: text), request: request)
+            try await log.enqueueSupplement(.init(id: id, text: text), request: request, save: save)
             return
         }
         guard let id = prompt.messageID, !configuration.project.isTemporary, runTask == nil, sending == 0, !workflowBusy, compaction == nil else {
@@ -696,7 +705,7 @@ actor AgentSession {
             await record(.finished(reason: .completed))
             return
         }
-        let state = try WorkflowState.decide(old, request: request, text: text, id: id)
+        var state = try WorkflowState.decide(old, request: request, text: text, id: id)
         if let defaults = prompt.modelDefaults { setModelDefaults(defaults) }
         await applyRunMode(prompt.runMode ?? .build, approvalMode: prompt.approvalMode)
         if let asks = prompt.asksBeforeScreen { await setAsksBeforeScreen(asks) }
@@ -711,10 +720,12 @@ actor AgentSession {
                 throw ApelinError(.badRequest, "Source changed; revise or restart / 源码已变化，请修改设计或重新开始")
             }
         }
+        let input = WorkflowState.Supplement(id: id, text: text, files: try save())
+        if input.files != nil { state.uploads = (state.uploads ?? []) + [input] }
         try await log.saveWorkflow(state)
         workflowOpen = state.phase != .ended
         submitted.insert(id)
-        await record(.userMessage(id: id, text: text, attachments: [], source: nil))
+        await record(.userMessage(id: id, text: text, attachments: input.attachments, source: nil))
         await log.openSupplements(for: state)
         await publishWorkflow(state)
         runTask = Task { await self.runWorkflow(state, credentials: credentials) }
@@ -855,10 +866,10 @@ actor AgentSession {
         workflowMismatch = false
         let stop = worker.subscribe { [weak self] event, _ in await self?.workflowEvent(event, expected: choice.model) }
         defer { stop(); workflowAgent = nil }
-        var next = input
+        var next = try WorkflowFile.input(input, messages: (state.uploads ?? []) + (state.supplements ?? []), root: workspace, model: resolved.model)
         while true {
             guard !aborted else { throw CancellationError() }
-            try await worker.prompt(next, images: [])
+            try await worker.prompt(next.text, images: next.images)
             guard !aborted else { throw CancellationError() }
             guard !workflowMismatch, case let .assistant(reply)? = worker.state.messages.last, reply.stopReason == .stop,
                   reply.model == choice.model, !Self.text(of: reply.content).isEmpty else {
@@ -867,8 +878,8 @@ actor AgentSession {
             guard let item = try await log.takeSupplement(for: state) else { return Self.text(of: reply.content) }
             state.supplements = (state.supplements ?? []) + [item]
             submitted.insert(item.id)
-            try await log.append(.userMessage(id: item.id, text: item.text, attachments: []))
-            next = item.prompt
+            try await log.append(.userMessage(id: item.id, text: item.text, attachments: item.attachments))
+            next = try WorkflowFile.input(item.prompt, messages: [item], root: workspace, model: resolved.model)
         }
     }
 

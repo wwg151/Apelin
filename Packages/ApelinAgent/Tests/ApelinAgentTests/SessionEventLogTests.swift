@@ -9,6 +9,29 @@ import Testing
 
 @Suite("Session event log, coalescing, and replay")
 struct SessionEventLogTests {
+    @Test func workflowUploadRecovery() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let id = UUID().uuidString, message = UUID()
+        let log = try Self.openLog(home, id)
+        let model = WorkflowModel(provider: .openAI, model: "test")
+        let request = WorkflowRequest(action: .start, design: model, implementation: model, review: model)
+        var state = WorkflowState(requirement: "goal", choices: request)
+        let file = try WorkflowFile.save(PromptFile(name: "goal.txt", mimeType: "text/plain", data: Data([65])), in: ScopedRoot(home.projectURL))
+        state.uploads = [.init(id: message, text: "goal", files: [file])]
+        try await log.saveWorkflow(state)
+        await log.close()
+        for _ in 0 ..< 2 {
+            let reopened = try Self.openLog(home, id)
+            let saved = try await reopened.readWorkflow()
+            let checkpoint = try #require(saved)
+            _ = try await reopened.recoverSupplements(checkpoint)
+            let events = try await reopened.records(afterSeq: 0).map(\.event)
+            #expect(events.filter { $0 == .userMessage(id: message, text: "goal", attachments: [file.attachment]) }.count == 1)
+            await reopened.close()
+        }
+    }
+
     @Test func workflowQueueRecovery() async throws {
         let home = try TemporaryHome()
         defer { home.remove() }
@@ -21,7 +44,9 @@ struct SessionEventLogTests {
         request.action = .supplement
         request.revision = state.revision
         let first = UUID(), second = UUID()
-        try await log.enqueueSupplement(.init(id: first, text: "taken"), request: request)
+        let root = try ScopedRoot(home.projectURL)
+        let file = try WorkflowFile.save(PromptFile(name: "a.txt", mimeType: "text/plain", data: Data([65])), in: root)
+        try await log.enqueueSupplement(.init(id: first, text: "taken", files: [file]), request: request)
         let removed = UUID()
         try await log.enqueueSupplement(.init(id: removed, text: "pending"), request: request)
         try await log.withdrawSupplement(removed)
@@ -36,7 +61,7 @@ struct SessionEventLogTests {
         #expect(consumed == Set([first]))
         let events = try await reopened.records(afterSeq: 0).map(\.event)
         #expect(events.contains(.queuedMessagesDropped(ids: [removed])))
-        #expect(events.suffix(2).elementsEqual([.userMessage(id: first, text: "taken", attachments: []), .queuedMessagesDropped(ids: [second])]))
+        #expect(events.suffix(2).elementsEqual([.userMessage(id: first, text: "taken", attachments: [file.attachment]), .queuedMessagesDropped(ids: [second])]))
         await reopened.close()
     }
 

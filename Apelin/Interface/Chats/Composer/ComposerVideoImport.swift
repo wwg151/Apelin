@@ -6,12 +6,12 @@ import UniformTypeIdentifiers
 enum VideoSource {
     case provider(NSItemProvider), file(URL)
 
-    /// Copies the video into `folder`: a provider's file is gone once its handler returns, and a picked one may need its security scope.
+    /// Files delivers a local copy; a provider's file is gone once its handler returns.
     func copy(into folder: URL) async throws -> URL {
         switch self {
         case let .file(url):
             return try await Task.detached(priority: .userInitiated) {
-                try AttachmentFileReader.copySynchronously(from: url, into: folder, securityScoped: true)
+                try AttachmentFileReader.copySynchronously(from: url, into: folder, coordinated: false)
             }.value
         case let .provider(provider):
             let loading = Loading()

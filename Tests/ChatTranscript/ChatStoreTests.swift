@@ -411,7 +411,9 @@ func checkVideoAttachments() {
     check((try? JSONDecoder().decode(ComposerDraft.self, from: JSONEncoder().encode(draft)))?.attachments == draft.attachments)
 
     let id = UUID(), queued = [event(1, "queued", ["id": .string(id.uuidString), "text": .string("Look"), "attachments": events[0].payload!["attachments"]!])]
-    let back = DroppedMessages.returning([id], from: queued, to: ComposerDraft(), attachment: fromWire)
+    let editor = ComposerDraft(text: "Continue")
+    let back = DroppedMessages.returning([id], from: queued, to: editor, attachment: fromWire)
+    check(back?.draft.id == editor.id && back?.draft.text.contains("Continue") == true)
     let lost = DroppedMessages.returning([id], from: queued, to: ComposerDraft()) { $0.video == nil ? nil : fromWire($0) }
     check(back?.draft.attachments == mixed && back?.attachmentsLeftOut == 0 && lost?.draft.attachments == Array(mixed.dropFirst()) && lost?.attachmentsLeftOut == 1)
     print("ok: video attachments travel as frames and come back as one")

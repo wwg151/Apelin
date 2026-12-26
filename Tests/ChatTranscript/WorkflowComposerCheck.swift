@@ -106,6 +106,15 @@ func checkWorkflowComposer() throws {
     changed.attachments = [ComposerAttachment(name: "file", data: Data())]
     check(!current(changed, multiSettings, revision))
 
+    let attached = changed
+    check(multiSettings.matches([a, b, c], editor: attached, live: attached, revision: revision, current: revision))
+    changed.attachments[0].data = Data([1])
+    check(!multiSettings.matches([a, b, c], editor: attached, live: changed, revision: revision, current: revision))
+    let onlyFile = ComposerDraft(attachments: attached.attachments)
+    check(onlyFile.submission?.id == onlyFile.id && onlyFile.submission?.text.isEmpty == false)
+    check(onlyFile.submission?.confirmation.contains("file") == true)
+    check(ComposerDraft(text: "  ").submission == nil)
+
     let stages = settings("one").resolvedStages(single: c)!
     var request = WorkflowRequest(action: .start, design: stages[0], implementation: stages[1], review: stages[2])
     request.revision = revision

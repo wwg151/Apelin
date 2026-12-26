@@ -640,7 +640,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             let detail = [String(localized: "Approve") + " " + ComposerMode.plan.pillTitle,
                           ComposerMode.build.pillTitle + ": " + models.implementation.provider.displayName + " / " + models.implementation.model,
                           String(localized: "Review") + ": " + models.review.provider.displayName + " / " + models.review.model,
-                          String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")].joined(separator: "\n")
+                          String(localized: "Providers may receive chat, attachments, project context and long-term memory. Automatic batches may incur extra charges.")].joined(separator: "\n")
             request = ChatMessage(id: status.revision, role: .approval(nil), text: String(format: String(localized: "Switch to %@?"), ComposerMode.build.pillTitle) + "\n\n" + detail)
         }
         guard request != shownApproval else { return }
@@ -1231,11 +1231,6 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let status = runtime.workflowStatus(chat.id)
         switch submissionSettings(chat, draft).route(status: status, running: runtime.runsTurn(chat.id)) {
         case let .supplement(request):
-            guard draft.attachments.isEmpty else {
-                completion()
-                presentNotice(title: "Remove Attachment", message: String(localized: "Collaborative Workflow"))
-                return
-            }
             submitMessage(draft, workflow: request, completion: completion)
         case .blocked:
             completion()
@@ -1270,12 +1265,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
             return
         }
-        guard draft.attachments.isEmpty else {
-            presentNotice(title: "Remove Attachment", message: String(localized: "Collaborative Workflow"))
-            return
-        }
-        guard !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            presentNotice(title: "Enter text in the chat first", message: String(localized: "Collaborative Workflow"))
+        guard let draft = draft.submission else {
+            presentNotice(title: "Enter text or add an attachment first", message: String(localized: "Collaborative Workflow"))
             return
         }
         let editor = composer.draft
@@ -1312,9 +1303,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             request.revision = revision
             let labels = [ComposerMode.plan.pillTitle, ComposerMode.build.pillTitle, String(localized: "Review")]
             let names = labels.indices.map { labels[$0] + ": " + stages[$0].provider.displayName + " / " + stages[$0].model }
-            let warning = String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges.")
+            let warning = String(localized: "Providers may receive chat, attachments, project context and long-term memory. Automatic batches may incur extra charges.")
             let title = String(localized: "Start Workflow")
-            let body = [warning, names.joined(separator: "\n"), draft.text].joined(separator: "\n\n")
+            let body = [warning, names.joined(separator: "\n"), draft.confirmation].joined(separator: "\n\n")
             let alert = UIAlertController(title: title, message: body, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
             alert.addAction(UIAlertAction(title: title, style: .default) { [weak self, request] _ in
@@ -1474,7 +1465,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             if change { request.changeModels = true }
             var parts = [summary(stages)]
             if action != .cancel && action != .accept {
-                parts.insert(String(localized: "Providers may receive chat, project context and long-term memory. Automatic batches may incur extra charges."), at: 0)
+                parts.insert(String(localized: "Providers may receive chat, attachments, project context and long-term memory. Automatic batches may incur extra charges."), at: 0)
                 if change { parts.insert(replace, at: 0) }
                 if action != .start, let checkpoint = status?.checkpoint {
                     parts.append(String(localized: "Continue from this partially modified version?") + "\n" + checkpoint)
@@ -1485,24 +1476,19 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 guard let self, self.chat?.id == id else { return }
                 let picked = action == .repair ? selected.sorted().map { issues[$0] }.joined(separator: "\n") : ""
                 let useDraft = action == .start || action == .revise || (action == .repair && picked.isEmpty)
-                let draft = useDraft ? self.composer.draft : ComposerDraft(text: picked.isEmpty ? title : picked)
-                guard draft.attachments.isEmpty else {
-                    self.presentNotice(title: "Remove Attachment", message: title)
+                let editor = useDraft ? self.composer.draft : ComposerDraft(text: picked.isEmpty ? title : picked)
+                guard let draft = editor.submission else {
+                    self.presentNotice(title: "Enter text or add an attachment first", message: title)
                     return
                 }
-                let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else {
-                    self.presentNotice(title: "Enter text in the chat first", message: title)
-                    return
-                }
-                let message = body + (useDraft || !picked.isEmpty ? "\n\n" + text : "")
+                let message = body + (useDraft || !picked.isEmpty ? "\n\n" + draft.confirmation : "")
                 let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
                 alert.addAction(UIAlertAction(title: change ? replace : title, style: .default) { [weak self] _ in
                     guard let self, self.chat?.id == id else { return }
                     if useDraft {
-                        guard self.composer.draft.id == draft.id, self.composer.draft.text == draft.text,
-                              self.composer.draft.attachments.isEmpty else { return }
+                        let live = self.composer.draft
+                        guard live.id == editor.id, live.text == editor.text, live.attachments == editor.attachments else { return }
                     }
                     self.submitMessage(draft, workflow: request) {}
                     if useDraft { self.restoreDraft(for: id) }

@@ -14,9 +14,15 @@ struct WorkflowState: Codable, Sendable {
     // Optional for checkpoints written before in-flight messages were supported.
     var supplements: [Supplement]?
 
+    // Draft-bearing decisions (start, revise, repair) are separate from queued
+    // messages: recovery must not replay them as follow-ups.
+    var uploads: [Supplement]?
+
     struct Supplement: Codable, Sendable {
         let id: UUID
         let text: String
+        var files: [WorkflowFile]?
+        var attachments: [AgentAttachment] { (files ?? []).map(\.attachment) }
 
         var prompt: String {
             "User follow-up for this phase. Keep the current role and permissions. Return the complete updated phase result, not just the changes.\n" + text

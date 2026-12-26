@@ -57,7 +57,14 @@ struct WorkflowSnapshot: Codable, Sendable {
                 var info = stat()
                 guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { throw Failure.unreadableOrChangingTree }
                 let kind = info.st_mode & S_IFMT
-                note("\(path)|\(kind)|\(info.st_size)|\(info.st_mtimespec.tv_sec)|\(info.st_mtimespec.tv_nsec)|\(info.st_mode & 0o7777)")
+                // The host adds UUID-named message files during a phase. Ignore only
+                // those regular files and their directory's changing metadata;
+                // ordinary sources and links under Attachments still count.
+                if prefix == "Attachments/", kind == S_IFREG, info.st_nlink == 1,
+                   UUID(uuidString: name)?.uuidString.lowercased() == name { continue }
+                if path != "Attachments" || kind != S_IFDIR {
+                    note("\(path)|\(kind)|\(info.st_size)|\(info.st_mtimespec.tv_sec)|\(info.st_mtimespec.tv_nsec)|\(info.st_mode & 0o7777)")
+                }
                 if kind == S_IFDIR {
                     guard Self.allowed(name) else { excluded += 1; continue }
                     let child = openat(fd, name, flags | O_DIRECTORY)

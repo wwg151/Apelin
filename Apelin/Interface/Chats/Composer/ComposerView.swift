@@ -349,12 +349,7 @@ class ComposerView: ComposerSectionView {
     }
 
     @objc dynamic func submitValues() {
-        var draft = draft
-        draft.text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !draft.text.isEmpty || !draft.attachments.isEmpty, submissionID == nil, let delegate else { return }
-        if draft.text.isEmpty {
-            draft.text = String(localized: "Added \(draft.attachments.count) attachments")
-        }
+        guard let draft = draft.submission, submissionID == nil, let delegate else { return }
         let id = UUID()
         submissionID = id
         delegate.onComposerSubmit(draft: draft) { [weak self] in

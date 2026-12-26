@@ -8,6 +8,20 @@ struct ComposerDraft: Codable, Sendable {
     var id = UUID()
     var text = ""
     var attachments: [ComposerAttachment] = []
+
+    var submission: Self? {
+        var result = self
+        result.text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if result.text.isEmpty {
+            guard !attachments.isEmpty else { return nil }
+            result.text = String(localized: "Added \(attachments.count) attachments")
+        }
+        return result
+    }
+
+    var confirmation: String {
+        ([text] + attachments.map(\.safeFilename)).joined(separator: "\n")
+    }
 }
 
 struct ComposerAttachment: Identifiable, Hashable, Codable, Sendable {

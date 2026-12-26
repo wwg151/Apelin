@@ -53,6 +53,16 @@ func checkAttachmentImport() async throws {
     let image = try await read(pngURL)
     check(image.name == "pixel.png" && image.data == png && image.isImage && image.wireMIMEType == "image/png")
 
+    let picked = await AttachmentFileReader.readBatch([
+        AttachmentImportRequest(url: pngURL, coordinated: false),
+        AttachmentImportRequest(url: unknownURL, coordinated: false),
+    ], limit: limit)
+    check(picked.failures.isEmpty && picked.attachments.map(\.data) == [png, unknownBytes])
+    check(picked.attachments.first?.isImage == true)
+    let localCopy = try AttachmentFileReader.copySynchronously(from: fakeVideoURL, into: root, coordinated: false)
+    let copiedBytes = try Data(contentsOf: localCopy)
+    check(copiedBytes == fakeVideoBytes && localCopy.lastPathComponent == fakeVideoURL.lastPathComponent)
+
     // Draft restoration keeps the attachment's filename and bytes as they were imported.
     let draft = ComposerDraft(text: "", attachments: [unknown, script])
     let restored = try roundTrip(draft)

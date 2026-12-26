@@ -120,9 +120,12 @@ struct ScriptedSessionTests {
             request.action = .supplement
             request.revision = try await session.log.readWorkflow()?.revision
             let id = UUID()
-            let follow = AgentPromptRequest(sessionID: session.id, text: "keep logs", messageID: id, workflow: request)
+            let input = AgentInputAttachment(descriptor: DescriptorSlot(index: 0), name: "logs.txt", mimeType: "text/plain")
+            let follow = AgentPromptRequest(sessionID: session.id, text: "keep logs", messageID: id, attachments: [input], workflow: request)
+            #expect(throws: ApelinError.self) { try AgentWorker.promptFiles(follow, descriptors: []) }
+            let files = try AgentWorker.promptFiles(follow, descriptors: [descriptor(holding: Data("logs".utf8))])
             for _ in 0 ..< 2 {
-                try await session.workflow(request, prompt: follow, credentials: DeliveredCredentialSource())
+                try await session.workflow(request, prompt: follow, credentials: DeliveredCredentialSource(), files: files)
             }
             resume.continuation.yield()
             await session.waitForIdle()
@@ -131,8 +134,11 @@ struct ScriptedSessionTests {
             #expect(saved?.supplements?.map(\.id) == [id])
             #expect(seen.withValue { $0 }.components(separatedBy: "keep logs").count == 2)
             let events = try await session.log.records(afterSeq: 0).map(\.event)
-            #expect(events.filter { $0 == .userMessageQueued(id: id, text: "keep logs", attachments: []) }.count == 1)
-            #expect(events.filter { $0 == .userMessage(id: id, text: "keep logs", attachments: []) }.count == 1)
+            let attachments = try #require(saved?.supplements?.first?.attachments)
+            #expect(attachments.map(\.name) == ["logs.txt"])
+            #expect(seen.withValue { $0 }.contains("logs.txt"))
+            #expect(events.filter { $0 == .userMessageQueued(id: id, text: "keep logs", attachments: attachments) }.count == 1)
+            #expect(events.filter { $0 == .userMessage(id: id, text: "keep logs", attachments: attachments) }.count == 1)
             let late = AgentPromptRequest(sessionID: session.id, text: "late", messageID: UUID(), workflow: request)
             await #expect(throws: ApelinError.self) {
                 try await session.workflow(request, prompt: late, credentials: DeliveredCredentialSource())

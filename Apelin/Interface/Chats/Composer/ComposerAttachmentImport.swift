@@ -57,7 +57,10 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     @objc dynamic func files() {
         // Accept unknown types too; the attachment reader rejects folders and oversized files, not extensions.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
+        // Ask Files to hand Apelin a local copy instead of an in-place URL. This
+        // avoids provider URLs whose security scope is unavailable to the app,
+        // and gives the importer a file it can read after the picker closes.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
         picker.allowsMultipleSelection = true
         picker.delegate = self
         presenter?.present(picker, animated: true)
@@ -97,7 +100,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
         }
         importVideos(videos.map(VideoSource.file))
         guard !files.isEmpty else { return }
-        let requests = files.map { AttachmentImportRequest(url: $0, name: $0.lastPathComponent, securityScoped: true) }
+        let requests = files.map { AttachmentImportRequest(url: $0, coordinated: false) }
         Task { @MainActor [self] in
             let outcome = await AttachmentFileReader.readBatch(requests, limit: ComposerBehavior.maxAttachmentBytes)
             for attachment in outcome.attachments {
