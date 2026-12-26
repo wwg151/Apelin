@@ -15,7 +15,7 @@ the same executable in session mode; the workers are its children.
 ## Built-in components (2026-12-23)
 
 Apelin carries the parts it used to ask other packages for, so its control file
-(`Packaging/DEBIAN/control`) depends only on `firmware (>= 16.0), launchctl`.
+(`Packaging/DEBIAN/control`) depends only on `firmware (>= 16.0)`.
 Older paragraphs below that still name `uikittools`, `wiki.qaq.irisin`,
 `wiki.qaq.fila`, `wiki.qaq.ighostvt` or `com.icli.icli` as dependencies or
 clients describe the superseded external design; this section is the state now.
@@ -27,10 +27,13 @@ clients describe the superseded external design; this section is the state now.
   bundles through `Apelin.app/Vendor/bin/icli` and resprings through `sbreload`.
   There is no `irisind` daemon, no Mach service lookup, and no
   `wiki.qaq.irisin.client` entitlement anywhere.
-- **icli.** `Vendor/bin/icli` (com.icli.icli 1.1.1, MIT) is copied into
-  `Apelin.app/Vendor/bin` by `Scripts/package-deb.sh`, appended to every run's
-  `PATH` by `DevelopmentEnvironment.searchPath`, and used by `postinst` to
-  register the app; there is no `com.icli.icli` dependency.
+- **icli.** `Vendor/bin/icli` (com.icli.icli 1.2.0, MIT) is copied into
+  `Apelin.app/Vendor/bin` by `Scripts/package-deb.sh` with its original signature
+  and appended to every run's `PATH` by `DevelopmentEnvironment.searchPath`.
+  `postinst` and `prerm` use that copy directly for registration and service
+  management. `postrm` retries removal by label if a tool remains. There is no
+  `com.icli.icli` or `launchctl` dependency. Run `python3 Scripts/test-daemon-registration.py`
+  to exercise the hooks against a mock; full builds require macOS and Xcode.
 - **Development extensions.** The four (`wiki.qaq.apelin.dev.app`, `.tweak`,
   `.cli`, `.preferences`) are copied into `Apelin.app/Development/<id>/` by
   `Scripts/package-deb.sh`; `ExtensionCatalog` scans the installed

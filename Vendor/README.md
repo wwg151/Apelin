@@ -5,7 +5,9 @@ depends on no package for it:
 
 | File | From | Version | SHA-256 |
 |---|---|---|---|
-| `bin/icli` | `com.icli.icli` | 1.1.1 | `8347aa4b4802fcb8e13a9463485f5dd4c87d1add6c1bebc8f4064ac298baff13` |
+| `bin/icli` | [`com.icli.icli`](https://github.com/owngoal-dev/icli/releases/tag/1.2.0) | 1.2.0 | `ad391852c217541c260dac465ecdcc619bacee6ecb62053a4cbeb5b0fc96e5c0` |
+
+The official arm64 and arm64e packages contain identical executables. Keep the original signature: `postinst` and `prerm` use that exact binary for `icli svc`, independent of the shell's `PATH`.
 
 `Scripts/package-deb.sh` copies it into `Apelin.app/Vendor/`, so the installed
 app finds it beside itself:

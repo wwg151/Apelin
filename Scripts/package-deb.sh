@@ -220,7 +220,7 @@ fi
 # The IDE carries icli, its installer and its terminal and file browser inside
 # its own bundle, so it must not depend on any of the packages that used to
 # supply them: a device without them installs in one go.
-dpkg-deb -f "$temporary_deb" Depends Pre-Depends | grep -qE '(^|[ ,|])(uikittools|wiki\.qaq\.irisin|wiki\.qaq\.fila|wiki\.qaq\.ighostvt|com\.icli\.icli)([ ,($|]|$)' && deb_die 65 "the IDE carries its dependencies and must not depend on external packages" || true
+dpkg-deb -f "$temporary_deb" Depends Pre-Depends | grep -qE '(^|[ ,|])(launchctl|uikittools|wiki\.qaq\.irisin|wiki\.qaq\.fila|wiki\.qaq\.ighostvt|com\.icli\.icli)([ ,($|]|$)' && deb_die 65 "the IDE carries its dependencies and must not depend on external packages" || true
 
 contents="$(dpkg-deb --contents "$temporary_deb")"
 deb_check_no_sdk "$contents" "Apelin ($flavor)"

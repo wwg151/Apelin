@@ -206,8 +206,10 @@ check:
 	@python3 "$(ROOT_DIR)/Scripts/test-daemon-registration.py"
 	@! grep -nw 'uicache' "$(ROOT_DIR)"/Packaging/DEBIAN/* \
 		|| { echo "error: maintainer hook calls uicache — the bundled icli registers the app" >&2; exit 65; }
-	@grep -qE '^Depends:.*firmware \(>= $(IOS_DEPLOYMENT_FLOOR)\).*launchctl' "$(CONTROL_TEMPLATE)" \
-		|| { echo "error: control must depend on firmware (>= $(IOS_DEPLOYMENT_FLOOR)) and launchctl" >&2; exit 65; }
+	@grep -qxF 'Depends: firmware (>= $(IOS_DEPLOYMENT_FLOOR))' "$(CONTROL_TEMPLATE)" \
+		|| { echo "error: control must depend only on firmware (>= $(IOS_DEPLOYMENT_FLOOR))" >&2; exit 65; }
+	@! grep -nE '^[^#]*launchctl' "$(ROOT_DIR)"/Packaging/DEBIAN/* \
+		|| { echo "error: maintainer hook calls launchctl instead of bundled icli" >&2; exit 65; }
 	@# The four development extensions ride inside the app bundle, so the IDE
 	@# depends on none of them and recommends none of them: a package manager
 	@# installs the IDE alone, and one of the four installed on its own only
