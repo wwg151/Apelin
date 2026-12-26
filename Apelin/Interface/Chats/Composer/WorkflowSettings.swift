@@ -31,8 +31,17 @@ struct WorkflowSettings: Codable {
         stages = try values.decodeIfPresent([WorkflowModel?].self, forKey: .stages) ?? [nil, nil, nil]
     }
 
-    func save(project: String, defaults: UserDefaults = .standard) {
-        guard let data = try? JSONEncoder().encode(self) else { return }
+    private static func modeKey(_ chat: UUID) -> String {
+        "workflow.mode.conversation." + chat.uuidString
+    }
+
+    static func forget(_ chat: UUID, defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: modeKey(chat))
+    }
+
+    func save(project: String, chat: UUID, defaults: UserDefaults = .standard) {
+        // Keep the project's stage choices, never its opt-in to collaboration.
+        guard let data = try? JSONEncoder().encode(Self(stages: stages)) else { return }
         let key = "workflow.project." + project
         if let original = defaults.object(forKey: key) {
             let previous = (original as? Data).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }
@@ -41,15 +50,20 @@ struct WorkflowSettings: Codable {
             }
         }
         defaults.set(data, forKey: key)
+        defaults.set(modelMode.rawValue, forKey: Self.modeKey(chat))
         NotificationCenter.default.post(name: Self.didChange, object: project)
     }
 
-    static func effective(_ project: String?, defaults: UserDefaults = .standard) -> Self {
-        // persisted-read: read-only fallback; save preserves the unreadable project preference before replacement.
-        guard let project, let data = defaults.data(forKey: "workflow.project." + project),
-              let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
-        guard value.stages.count == 3 else { return Self(modelMode: value.modelMode) }
-        return value
+    static func effective(_ project: String?, chat: UUID, defaults: UserDefaults = .standard) -> Self {
+        guard let project else { return Self() }
+        var result = Self()
+        if defaults.string(forKey: modeKey(chat)) == ModelMode.multi.rawValue { result.modelMode = .multi }
+        // persisted-read: keep stage choices from legacy projects, but ignore their shared mode.
+        if let data = defaults.data(forKey: "workflow.project." + project),
+           let value = try? JSONDecoder().decode(Self.self, from: data), value.stages.count == 3 {
+            result.stages = value.stages
+        }
+        return result
     }
 
     enum Route { case blocked, ordinary, workflow }

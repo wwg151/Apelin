@@ -297,6 +297,8 @@ final class ChatRuntime {
     func newChat(project: String?, preferring current: UUID?) -> ChatSummary {
         let untouched = records.values.filter { $0.summary.projectName == project && isUntouched($0) }
         let reused = untouched.first { $0.summary.id == current } ?? untouched.max { $0.summary.lastInteraction < $1.summary.lastInteraction }
+        // New Chat may recycle an empty record, but never its multi-model opt-in.
+        if let reused { WorkflowSettings.forget(reused.summary.id) }
         let summary = reused?.summary ?? ChatSummary.untitled(lastInteraction: Date(), projectName: project)
         records[summary.id] = records[summary.id] ?? ChatRecord(summary: summary)
         records[summary.id]?.summary.lastInteraction = Date()
@@ -395,6 +397,7 @@ final class ChatRuntime {
 
     private func removeRecord(_ id: UUID) async throws {
         try await store.remove(id)
+        WorkflowSettings.forget(id)
         if let session = records[id]?.sessionID {
             let journals = AppJournal.agentDirectory
             Task.detached { JournalFiles.removeConversation(session, in: journals) }

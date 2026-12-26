@@ -894,7 +894,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func configureModelChoice() {
-        guard let chat, workflowSettings(chat.projectName).modelMode == .single,
+        guard let chat, WorkflowSettings.effective(chat.projectName, chat: chat.id).modelMode == .single,
               let record = runtime.records[chat.id], !record.summary.isWorking, !record.isSending,
               let sessionID = record.sessionID, record.task != nil else { return }
         let choice = ChatModelChoice()
@@ -1235,7 +1235,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func submissionSettings(_ chat: ChatSummary, _ draft: ComposerDraft) -> WorkflowSettings {
-        let settings = workflowSettings(chat.projectName)
+        let settings = WorkflowSettings.effective(chat.projectName, chat: chat.id)
         if !settings.enabled, chat.projectName != nil, draft.attachments.isEmpty,
            ComposerModeStore.mode(for: chat.id) == .plan, ChatModelChoice().single != nil {
             return WorkflowSettings(singlePlan: true)
@@ -1343,14 +1343,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         return status.phase != "ended"
     }
 
-    private func workflowSettings(_ project: String?) -> WorkflowSettings {
-        WorkflowSettings.effective(project)
-    }
-
     private var displayedCollaboration: Bool?
     @objc private func refreshWorkflowMode() {
         guard let chat else { return }
-        let multi = workflowSettings(chat.projectName).modelMode == .multi
+        let multi = WorkflowSettings.effective(chat.projectName, chat: chat.id).modelMode == .multi
         guard displayedCollaboration != multi else { return }
         displayedCollaboration = multi
         composer.modelBar.setWorkflowMode(multi)
@@ -1375,7 +1371,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func workflowItems(_ id: UUID, project: String?, choices: [WorkflowModel], quick: Bool) -> [UIMenuElement] {
-        let active = workflowSettings(project)
+        let active = WorkflowSettings.effective(project, chat: id)
         let labels = [ComposerMode.plan.pillTitle, ComposerMode.build.pillTitle, String(localized: "Review")]
         let describe: (WorkflowModel) -> String = { $0.provider.displayName + " / " + $0.model }
         let locked = project == nil || !canChangeWorkflow(id)
@@ -1388,9 +1384,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                            attributes: locked ? .disabled : (multi ? .keepsMenuPresented : []),
                            state: active.modelMode == (multi ? .multi : .single) ? .on : .off) { [weak self] _ in
                 guard let self, let project, self.canChangeWorkflow(id) else { return }
-                var next = self.workflowSettings(project)
+                var next = WorkflowSettings.effective(project, chat: id)
                 next.modelMode = multi ? .multi : .single
-                next.save(project: project)
+                next.save(project: project, chat: id)
                 if multi {
                     self.composer.modelBar.workflowButton.contextMenuInteraction?.updateVisibleMenu { [weak self] menu in
                         guard let self, self.chat?.id == id else { return menu }
@@ -1406,10 +1402,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                     UIKit.UIAction(title: describe(choice), attributes: locked ? .disabled : [],
                                    state: active.stages[i] == choice ? .on : .off) { [weak self] _ in
                         guard let self, self.canChangeWorkflow(id) else { return }
-                        var next = self.workflowSettings(project)
+                        var next = WorkflowSettings.effective(project, chat: id)
                         guard next.modelMode == .multi else { return }
                         next.stages[i] = choice
-                        next.save(project: project)
+                        next.save(project: project, chat: id)
                     }
                 }
                 items.append(UIMenu(title: labels[i], subtitle: active.stages[i].map(describe), children: models))
@@ -1422,7 +1418,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private func workflowActions(_ id: UUID, project: String?, choices: [WorkflowModel], labels: [String],
                                  describe: (WorkflowModel) -> String, locked: Bool) -> [UIMenuElement] {
         var items: [UIMenuElement] = []
-        let active = workflowSettings(project)
+        let active = WorkflowSettings.effective(project, chat: id)
         let status = runtime.workflowStatus(id)
         let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
         let configured = active.resolvedStages(single: single) ?? []

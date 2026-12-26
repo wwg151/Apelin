@@ -5,9 +5,16 @@ func checkWorkflowComposer() throws {
     let suite = UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    func settings(_ project: String?) -> WorkflowSettings {
-        WorkflowSettings.effective(project, defaults: defaults)
+    let first = UUID(), other = UUID()
+    func settings(_ project: String?, chat: UUID) -> WorkflowSettings {
+        WorkflowSettings.effective(project, chat: chat, defaults: defaults)
     }
+    func settings(_ project: String?) -> WorkflowSettings {
+        settings(project, chat: project == "one" ? first : other)
+    }
+    let revision = UUID()
+    defaults.set(try JSONEncoder().encode(WorkflowSettings(modelMode: .multi)), forKey: "workflow.project.one")
+    check(settings("one").modelMode == .single)
     let a = WorkflowModel(provider: .openAI, model: "a")
     let b = WorkflowModel(provider: .openAI, model: "b")
     let c = WorkflowModel(provider: .openAI, model: "c")
@@ -16,10 +23,12 @@ func checkWorkflowComposer() throws {
     defaults.set(try JSONEncoder().encode(multiSettings), forKey: "workflow.global")
     check(settings(nil).route(active: false) == .ordinary)
     check(settings("one").route(active: false) == .ordinary)
-    multiSettings.save(project: "one", defaults: defaults)
+    multiSettings.save(project: "one", chat: first, defaults: defaults)
     check(settings("one").route(active: false) == .workflow)
     check(settings("one").resolvedStages(single: nil) == [a, b, c])
     check(settings("two").route(active: false) == .ordinary)
+    check(settings("one", chat: other).modelMode == .single)
+    check(settings("one", chat: other).stages == [a, b, c])
     check(settings("one").route(active: true) == .blocked)
     check(settings("two").route(active: true) == .blocked)
     check(!multiSettings.available(in: [a, b]))
@@ -40,17 +49,20 @@ func checkWorkflowComposer() throws {
     check(!multiSettings.matches([a, b, c], single: b, editor: ComposerDraft(text: "goal"), live: ComposerDraft(text: "goal"), revision: UUID(), current: UUID()))
     var switched = multiSettings
     switched.modelMode = .single
-    switched.save(project: "one", defaults: defaults)
+    switched.save(project: "one", chat: first, defaults: defaults)
     check(settings("one").route(active: false) == .ordinary)
     switched = settings("one")
     switched.modelMode = .multi
-    switched.save(project: "one", defaults: defaults)
+    switched.save(project: "one", chat: first, defaults: defaults)
     check(settings("one").resolvedStages(single: c) == [a, b, c])
     let damaged = Data("{".utf8)
     defaults.set(damaged, forKey: "workflow.project.broken")
     check(settings("broken").modelMode == .single)
     check(defaults.data(forKey: "workflow.project.broken") == damaged)
-    multiSettings.save(project: "broken", defaults: defaults)
+    multiSettings.save(project: "broken", chat: other, defaults: defaults)
+    WorkflowSettings.forget(other, defaults: defaults)
+    check(settings("broken").modelMode == .single)
+    check(settings("one").modelMode == .multi)
     check(settings("broken").stages == [a, b, c])
     check(defaults.dictionaryRepresentation().contains { key, value in
         key.hasPrefix("workflow.unreadable.broken.") && (value as? Data) == damaged
@@ -59,7 +71,8 @@ func checkWorkflowComposer() throws {
     var legacyObject = try JSONSerialization.jsonObject(with: encodedLegacy) as! [String: Any]
     legacyObject["enabled"] = false
     defaults.set(try JSONSerialization.data(withJSONObject: legacyObject), forKey: "workflow.project.old")
-    check(settings("old").route(active: false) == .workflow)
+    check(settings("old").route(active: false) == .ordinary)
+    check(settings("old").stages == [a, b, c])
     legacyObject["enabled"] = true
     legacyObject.removeValue(forKey: "modelMode")
     let migratedLegacy = try JSONDecoder().decode(WorkflowSettings.self, from: JSONSerialization.data(withJSONObject: legacyObject))
@@ -68,7 +81,6 @@ func checkWorkflowComposer() throws {
     check(!legacyDisabled.enabled && legacyDisabled.modelMode == .single)
 
     let draft = ComposerDraft(text: "goal")
-    let revision = UUID()
     func current(_ live: ComposerDraft, _ config: WorkflowSettings, _ latest: UUID?) -> Bool {
         config.matches([a, b, c], editor: draft, live: live, revision: revision, current: latest)
     }
