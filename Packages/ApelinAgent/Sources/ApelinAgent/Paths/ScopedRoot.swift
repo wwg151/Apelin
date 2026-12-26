@@ -49,6 +49,9 @@ struct ScopedRoot: Sendable, Hashable {
 
     func resolveExisting(_ relative: String) throws -> String {
         let joined = try join(relative)
+        // A missing target must not hide an escape: resolve the longest existing
+        // parent first, so `../outside` is refused as outside even before it exists.
+        guard mayReach(joined) else { throw PathPolicyError.outsideRoot(relative) }
         guard let real = CanonicalPath.resolve(joined) else { throw PathPolicyError.notFound(relative) }
         guard contains(real) else { throw PathPolicyError.outsideRoot(relative) }
         return real

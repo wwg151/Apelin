@@ -46,6 +46,11 @@ struct PathEscapeTests {
             #expect(refused { _ = try tools.writeFile(["path": .string(path), "content": "x"]) }, "\(path)")
         }
         #expect(!FileManager.default.fileExists(atPath: home.dataRoot.projects.appendingPathComponent("escape.txt").path))
+        // A missing target is still an escape attempt; a missing path inside stays notFound.
+        for path in ["../outside", "Sources/../../outside"] {
+            #expect(throws: PathPolicyError.outsideRoot(path)) { _ = try tools.root.resolveExisting(path) }
+        }
+        #expect(throws: PathPolicyError.notFound("Sources/Missing.swift")) { _ = try tools.root.resolveExisting("Sources/Missing.swift") }
     }
 
     @Test
