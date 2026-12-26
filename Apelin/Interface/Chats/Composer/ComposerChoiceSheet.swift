@@ -58,7 +58,7 @@ final class ComposerChoiceSheet: UIViewController {
     private let stack = UIStackView()
     /// Each row with the height it asks for: a row sizes itself to its text,
     /// which needs the width it is given, and the stack asks before it has one.
-    private var rows: [(row: ChoiceRow, height: NSLayoutConstraint)] = []
+    private var rows: [(row: ComposerChoiceRow, height: NSLayoutConstraint)] = []
     private static let margin: CGFloat = 16
 
     init(heading: String, groups: [Group]) {
@@ -177,7 +177,7 @@ final class ComposerChoiceSheet: UIViewController {
                 stack.setCustomSpacing(4, after: label)
             }
             for choice in group.choices {
-                let row = ChoiceRow(title: choice.title, detail: choice.subtitle, icon: choice.icon, chosen: choice.isSelected)
+                let row = ComposerChoiceRow(title: choice.title, detail: choice.subtitle, icon: choice.icon, chosen: choice.isSelected)
                 row.isEnabled = !loading && failure == nil
                 if !row.isEnabled {
                     row.alpha = 0.55
@@ -209,7 +209,7 @@ final class ComposerChoiceSheet: UIViewController {
 
     /// The height `row` is held to, which `viewDidLayoutSubviews` keeps up to
     /// date: the stack asks for one before the row has a width to measure with.
-    private func fit(_ row: ChoiceRow) -> NSLayoutConstraint {
+    private func fit(_ row: ComposerChoiceRow) -> NSLayoutConstraint {
         let height = row.heightAnchor.constraint(equalToConstant: 44)
         height.priority = .required
         height.isActive = true
@@ -242,22 +242,30 @@ final class ComposerChoiceSheet: UIViewController {
     }
 }
 
-/// One choice of the sheet: its label over its detail, with the circle that
-/// says which one is set. A single element, read as its label and detail, a
-/// button, selected while chosen.
-private final class ChoiceRow: UIControl {
+/// Shared by the picker and inline questions. The marker occupies the same
+/// column before and after selection, independent of the symbol's image size.
+final class ComposerChoiceRow: UIControl {
+    enum Style {
+        case picker, singleChoice, multipleChoice
+    }
+
+    private let style: Style
     private let titleLabel = UILabel()
     private let detailLabel = UILabel()
     private let check = UIImageView()
     private let brand = UIImageView()
     private var brandSpace: CGFloat { brand.image == nil ? 0 : 36 }
-    private static let inset = UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+    private let inset: UIEdgeInsets
     private static let checkSize: CGFloat = 22
+    private static let checkSpace = checkSize + 10
 
-    init(title: String, detail: String?, icon: UIImage?, chosen: Bool) {
+    init(title: String, detail: String?, icon: UIImage?, chosen: Bool, style: Style = .picker) {
+        self.style = style
+        let vertical: CGFloat = style == .picker ? 12 : 8
+        inset = UIEdgeInsets(top: vertical, left: 14, bottom: vertical, right: 14)
         super.init(frame: .zero)
         backgroundColor = .tertiarySystemFill
-        layer.cornerRadius = 10
+        layer.cornerRadius = style == .picker ? 10 : 6
         layer.cornerCurve = .continuous
 
         titleLabel.text = title
@@ -269,11 +277,9 @@ private final class ChoiceRow: UIControl {
         detailLabel.text = detail
         detailLabel.font = .preferredFont(forTextStyle: .footnote)
         detailLabel.adjustsFontForContentSizeCategory = true
-        detailLabel.textColor = .secondaryLabel
+        detailLabel.textColor = style == .picker ? .secondaryLabel : .label
         detailLabel.numberOfLines = 0
         detailLabel.isHidden = detail?.isEmpty ?? true
-        check.image = UIImage(systemName: chosen ? "checkmark.circle.fill" : "circle")
-        check.tintColor = chosen ? .label : .tertiaryLabel
         check.contentMode = .scaleAspectFit
         brand.image = icon
         brand.contentMode = .scaleAspectFit
@@ -284,12 +290,20 @@ private final class ChoiceRow: UIControl {
 
         isAccessibilityElement = true
         accessibilityLabel = [title, detail].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        setChosen(chosen)
+    }
+
+    func setChosen(_ chosen: Bool) {
+        let shape = style == .multipleChoice ? "square" : "circle"
+        isSelected = chosen
+        check.image = UIImage(systemName: chosen ? "checkmark.\(shape).fill" : shape)
+        check.tintColor = style == .picker && !chosen ? .tertiaryLabel : .label
         accessibilityTraits = chosen ? [.button, .selected] : .button
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) {
-        fatalError("Use init(title:detail:chosen:)")
+        fatalError("Use init(title:detail:icon:chosen:style:)")
     }
 
     override var isHighlighted: Bool {
@@ -297,36 +311,38 @@ private final class ChoiceRow: UIControl {
     }
 
     private func textWidth(for width: CGFloat) -> CGFloat {
-        max(1, width - Self.inset.left - Self.inset.right - Self.checkSize - 10 - brandSpace)
+        max(1, width - inset.left - inset.right - Self.checkSpace - brandSpace)
+    }
+
+    private func measureText(width: CGFloat) -> (title: CGFloat, detail: CGFloat, total: CGFloat) {
+        let limit = CGSize(width: width, height: .greatestFiniteMagnitude)
+        let title = ceil(titleLabel.sizeThatFits(limit).height)
+        guard !detailLabel.isHidden else { return (title, 0, title) }
+        let detail = ceil(detailLabel.sizeThatFits(limit).height)
+        return (title, detail, title + 2 + detail)
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
-        let width = textWidth(for: size.width)
-        var height = ceil(titleLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        if !detailLabel.isHidden {
-            height += 2 + ceil(detailLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        }
-        return CGSize(width: size.width, height: max(44, height + Self.inset.top + Self.inset.bottom))
+        let height = measureText(width: textWidth(for: size.width)).total
+        return CGSize(width: size.width, height: max(44, height + inset.top + inset.bottom))
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = textWidth(for: bounds.width)
-        var y = Self.inset.top
-        let titleHeight = ceil(titleLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        titleLabel.frame = CGRect(x: Self.inset.left + (brand.image == nil ? Self.checkSize + 10 : brandSpace), y: y, width: width, height: titleHeight)
-        brand.frame = CGRect(x: Self.inset.left, y: (bounds.height - 26) / 2, width: 26, height: 26)
+        let (titleHeight, detailHeight, textHeight) = measureText(width: width)
+        let y = style == .picker ? inset.top : (bounds.height - textHeight) / 2
+        let x = inset.left + (brand.image == nil ? Self.checkSpace : brandSpace)
+        titleLabel.frame = CGRect(x: x, y: y, width: width, height: titleHeight)
+        brand.frame = CGRect(x: inset.left, y: (bounds.height - 26) / 2, width: 26, height: 26)
         check.frame = CGRect(
-            x: brand.image == nil ? Self.inset.left : bounds.width - Self.inset.right - Self.checkSize,
-            y: y + (titleHeight - Self.checkSize) / 2,
+            x: brand.image == nil ? inset.left : bounds.width - inset.right - Self.checkSize,
+            y: (style == .picker ? titleLabel.center.y : bounds.midY) - Self.checkSize / 2,
             width: Self.checkSize,
             height: Self.checkSize,
         )
-        y += titleHeight
         if !detailLabel.isHidden {
-            let detailHeight = ceil(detailLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-            y += 2
-            detailLabel.frame = CGRect(x: titleLabel.frame.minX, y: y, width: width, height: detailHeight)
+            detailLabel.frame = CGRect(x: x, y: titleLabel.frame.maxY + 2, width: width, height: detailHeight)
         }
         if effectiveUserInterfaceLayoutDirection == .rightToLeft {
             for view in [brand, check, titleLabel, detailLabel] {

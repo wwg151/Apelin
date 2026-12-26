@@ -255,9 +255,10 @@ class ComposerView: ComposerSectionView {
         let horizontal = ComposerMetrics.Input.inset.left
         let bottomRoom = ComposerMetrics.Input.inset.bottom
         if presenting {
+            approvalSection.setWidth(approvalWidth)
             let height = approvalSection.preferredHeight
             cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: height)
-            approvalSection.frame = cardView.frame.insetBy(dx: ChatMarkdownView.blockSpacing, dy: 0)
+            approvalSection.frame = CGRect(x: spacing + ChatMarkdownView.blockSpacing, y: cardTop, width: approvalWidth, height: height)
             dropContainer.frame = cardView.frame
         } else {
             var innerY = cardTop
@@ -295,8 +296,14 @@ class ComposerView: ComposerSectionView {
         preferredHeight = bottom + spacing
     }
 
+    private var approvalWidth: CGFloat {
+        max(0, bounds.width - 2 * (spacing + ChatMarkdownView.blockSpacing))
+    }
+
     func showApproval(_ message: ChatMessage?) {
         if message != nil {
+            // show() measures before the first presentation layout assigns a frame.
+            approvalSection.setWidth(approvalWidth)
             inputEditor.endEditing(true)
             controlPanel.close()
             contextPanel.setExpanded(false)

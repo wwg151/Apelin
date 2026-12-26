@@ -64,6 +64,14 @@ final class ComposerApprovalSection: ComposerSectionView {
         }
     }
 
+    /// Measure before the composer reads preferredHeight, even if the section
+    /// is still at zero height when a restored conversation gets its width.
+    func setWidth(_ width: CGFloat) {
+        guard width > 0, bounds.width != width else { return }
+        bounds.size.width = width
+        if request != nil { preferredHeight = layoutContent() }
+    }
+
     func show(_ message: ChatMessage?) {
         guard request != message else { return }
         endEditing(true)
@@ -152,14 +160,10 @@ final class ComposerApprovalSection: ComposerSectionView {
         other.placeholder = String(localized: "Other")
         other.accessibilityLabel = other.placeholder
         for option in question.options {
-            var config = UIButton.Configuration.gray()
-            config.title = option.label
-            config.subtitle = option.detail
-            config.titleLineBreakMode = .byWordWrapping
-            config.subtitleLineBreakMode = .byWordWrapping
-            config.imagePadding = 10
-            let button = UIButton(configuration: config)
-            button.contentHorizontalAlignment = .leading
+            let button = ComposerChoiceRow(
+                title: option.label, detail: option.detail, icon: nil, chosen: false,
+                style: question.multiple ? .multipleChoice : .singleChoice,
+            )
             button.addAction(UIAction { [weak self, weak other] _ in
                 guard let self else { return }
                 if !question.multiple {
@@ -188,10 +192,9 @@ final class ComposerApprovalSection: ComposerSectionView {
 
     private func updateOptions(_ question: AgentQuestion) {
         for (view, option) in zip(detailViews, question.options) {
-            guard let button = view as? UIButton else { continue }
-            button.isSelected = answer.selected.contains(option.label)
-            let shape = question.multiple ? "square" : "circle"
-            button.configuration?.image = UIImage(systemName: button.isSelected ? "checkmark.\(shape).fill" : shape)
+            guard let row = view as? ComposerChoiceRow else { continue }
+            let chosen = answer.selected.contains(option.label)
+            if row.isSelected != chosen { row.setChosen(chosen) }
         }
         approveButton.isEnabled = AgentQuestionRules.accepts(answer, for: question)
     }
@@ -234,10 +237,23 @@ final class ComposerApprovalSection: ComposerSectionView {
     @discardableResult
     private func layoutContent(for message: ChatMessage? = nil, revealAlwaysWithoutFrameAnimation: Bool = false) -> CGFloat {
         let target = message ?? request
-        let width = max(1, bounds.width)
+        // When restoring a conversation the composer may not have a width yet.
+        // Its first layout will supply one; don't wrap the question at one point.
+        let width = bounds.width
+        guard width > 0 else { return 0 }
         let spacing = ChatMarkdownView.blockSpacing
         func fit(_ view: UIView, y: CGFloat) -> CGFloat {
-            view.frame = CGRect(x: 0, y: y, width: width, height: ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height))
+            let height = ceil(view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+            let frame = CGRect(x: 0, y: y, width: width, height: height)
+            if view is ComposerChoiceRow, view.bounds.width == 0 {
+                // New rows must not spring from a zero-width frame on replacement.
+                UIView.performWithoutAnimation {
+                    view.frame = frame
+                    view.layoutIfNeeded()
+                }
+            } else {
+                view.frame = frame
+            }
             return view.frame.maxY
         }
 
