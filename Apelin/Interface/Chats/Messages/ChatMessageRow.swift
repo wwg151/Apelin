@@ -221,7 +221,7 @@ final class ChatMessageRow: ListRowView {
         showsActions = Self.showsActionBar(for: message)
         showsEditAction = isUser && showsActions
         let hideDuringStream = !isUser && isStreaming
-        let canCopy = !message.text.isEmpty
+        let canCopy = isUser ? !message.text.isEmpty : message.replyActionID != nil
         copyButton.isHidden = !showsActions || !canCopy
         editButton.isHidden = !showsEditAction
         moreButton.isHidden = copyButton.isHidden
@@ -335,7 +335,7 @@ final class ChatMessageRow: ListRowView {
             markdownView.frame = CGRect(x: content.minX, y: content.minY, width: content.width, height: textHeight)
             markdownView.trackedScrollView = superview as? UIScrollView
             attachmentsView.frame = CGRect(x: content.minX, y: content.minY + textHeight + gap, width: content.width, height: attachmentHeight)
-            if showsActions, !copyButton.isHidden {
+            if showsActions {
                 let actionY = content.minY + textHeight + gap + attachmentHeight + Self.actionBarTopSpacing
                 layoutFooter(in: content, y: actionY)
             }
@@ -345,7 +345,7 @@ final class ChatMessageRow: ListRowView {
     static func showsActionBar(for message: ChatMessage) -> Bool {
         switch message.role {
         case .user: !message.text.isEmpty || !message.attachments.isEmpty
-        case .assistant: !message.text.isEmpty
+        case .assistant: message.hasReplyFooter
         default: false
         }
     }

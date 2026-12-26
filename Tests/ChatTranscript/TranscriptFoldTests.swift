@@ -35,8 +35,51 @@ private func checkTurnPresentation() {
     }
 }
 
+private func checkTurnFooter() {
+    let progress = [
+        prompt(1, "Inspect"), event(2, "messageStarted"),
+        event(3, "replyUsage", ["input": .number(10), "read": .number(20), "output": .number(4)]),
+        textEvent(4, "message", "Looking"), toolCall(5, "t", "file_list"), toolResult(6, "t"),
+    ]
+    let live = progress + [
+        textEvent(7, "steer", "Check again"), event(8, "messageStarted"), textEvent(9, "text", "Do"),
+        event(10, "replyUsage", ["input": .number(5), "write": .number(5), "output": .number(6)]),
+        textEvent(11, "message", "Done"),
+    ]
+    var folded = ChatTranscript()
+    for item in live {
+        folded.append([item], attachment: { _ in nil })
+        check(!folded.turnRows.contains(where: \.hasReplyFooter))
+    }
+    let ends = [event(12, "finished"), stateEvent(13, .succeeded)]
+    folded.append(ends, attachment: { _ in nil })
+    check(folded.messages == transcript(live + ends).messages)
+    for expanded in [false, true] {
+        let rows = ChatProcessPresentation.rows(folded.turnRows) { _ in expanded }
+        check(rows.filter(\.hasReplyFooter).map(\.text) == ["Done"])
+        check(rows.last?.replyActionID == rows.last?.id && rows.last?.turnSeconds == 11)
+        check(rows.last?.turnUsage == ChatMessage.TurnUsage(input: 40, output: 10, read: 20))
+    }
+
+    // Tool boundaries and discarded attempts clear the streaming index, not the turn.
+    let retry = progress + [event(7, "messageStarted"), textEvent(8, "text", "Partial"), event(9, "messageDiscarded")]
+    let stopped = transcript(retry + [stateEvent(10, .cancelled)]).messages
+    check(stopped.filter(\.hasReplyFooter).map(\.text) == ["Looking"] && stopped.compactMap(\.turnSeconds) == [9])
+    let adjacent = transcript(live + [prompt(30, "Next"), textEvent(31, "message", "OK"), event(32, "finished")]).messages
+    check(adjacent.filter(\.hasReplyFooter).map(\.text) == ["Done", "OK"])
+    check(adjacent.compactMap(\.turnSeconds) == [10, 2] && adjacent.last?.turnUsage == nil)
+
+    let files = jsonValue(#"[{"path":"Attachments/1","name":"notes.pdf","mimeType":"application/pdf"}]"#)
+    let shown = transcript(progress + [toolCall(7, "f", "file_show"), toolResult(8, "f", attachments: files), event(9, "finished")],
+                           attachment: { ComposerAttachment(name: $0.name, data: Data([1]), isImage: false) }).messages
+    check(shown.filter(\.hasReplyFooter).count == 1 && shown.last?.attachments.first?.name == "notes.pdf")
+    check(shown.last?.replyActionID == shown.first(where: { $0.text == "Looking" })?.id)
+    check(shown.last?.turnSeconds == 8 && shown.last?.turnUsage?.output == 4)
+}
+
 func checkTranscriptFold() {
     checkTurnPresentation()
+    checkTurnFooter()
     checkPayloadReaders()
     var states = 0, mask: UInt16 = 0
     for seed in UInt64(1) ... 64 {

@@ -312,7 +312,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }.configure { [weak self] row, message, _ in
                 let chatID = self?.chat?.id
                 (row.attachmentHeightLimit, row.displayScale) = self?.rowMetrics ?? (0, 0)
-                let isStreaming = self?.chat?.isWorking == true
+                let isStreaming = !message.hasReplyFooter && self?.chat?.isWorking == true
                     && message.id == self?.messages.last(where: { $0.role == .assistant })?.id
                 row.show(message, isStreaming: isStreaming)
                 row.onAttachmentLayoutChanged = { [weak self] in
@@ -322,13 +322,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 }
                 row.onPreview = { [weak self] in self?.onComposerPreviewAttachment($0) }
                 row.onPreviewImages = { [weak self] in self?.previewAttachments($0, selectedID: $1) }
-                row.onMore = { [weak self, weak row, id = message.id] in
+                let actionID = message.replyActionID ?? message.id
+                let rowID = message.id
+                row.onMore = { [weak self, weak row] in
                     guard let self, row?.window != nil, chat?.id == chatID else { return }
-                    presentMessageMenu(for: id, row: row)
+                    presentMessageMenu(for: actionID, rowID: rowID, row: row)
                 }
                 row.onCopy = { [weak self, weak row] in
-                    guard let self, chat?.id == chatID else { return }
-                    copyMessage(message, row: row)
+                    guard let self, chat?.id == chatID,
+                          let target = messages.first(where: { $0.id == actionID }) else { return }
+                    copyMessage(target, rowID: rowID, row: row)
                 }
                 row.onRewind = { [weak self, id = message.id] in
                     guard let self, chat?.id == chatID else { return }
@@ -802,7 +805,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
-    private func presentMessageMenu(for id: UUID, row: ChatMessageRow?) {
+    private func presentMessageMenu(for id: UUID, rowID: UUID, row: ChatMessageRow?) {
         guard presentedViewController == nil, let chat,
               let message = messages.first(where: { $0.id == id }), !message.text.isEmpty else { return }
         let chatID = chat.id
@@ -816,7 +819,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         actions.append(.init(title: String(localized: "Copy Text"), symbol: "doc.on.doc") { [weak self, weak row] in
             guard let self, self.chat?.id == chatID else { return }
-            copyMessage(message, row: row)
+            copyMessage(message, rowID: rowID, row: row)
         })
         actions.append(.init(title: String(localized: "Fork from Here"), symbol: "arrow.triangle.branch"))
         if !chat.isWorking {
@@ -826,10 +829,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         MessageActionSheet.present(sheet, from: self)
     }
 
-    private func copyMessage(_ message: ChatMessage, row: ChatMessageRow?) {
+    private func copyMessage(_ message: ChatMessage, rowID: UUID, row: ChatMessageRow?) {
         guard !message.text.isEmpty else { return }
         UIPasteboard.general.string = message.text
-        row?.showCopied(for: message.id)
+        row?.showCopied(for: rowID)
         UIAccessibility.post(notification: .announcement, argument: String(localized: "Copied"))
     }
 

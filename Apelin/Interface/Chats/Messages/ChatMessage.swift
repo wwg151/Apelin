@@ -59,6 +59,8 @@ struct ChatMessage: Identifiable, Hashable {
     var sentAt: Date?
     var turnSeconds: Int?
     var turnUsage: TurnUsage?
+    var replyActionID: UUID?
+    var hasReplyFooter: Bool { replyActionID != nil || turnUsage != nil || turnSeconds != nil }
 
     struct TurnUsage: Hashable {
         var input = 0

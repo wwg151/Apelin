@@ -39,12 +39,23 @@ struct ChatTranscript {
     private var turnStart: Date?
     private var turnUsage: ChatMessage.TurnUsage?
 
+    // `assistant` tracks only the streaming segment. Tools clear it, and a
+    // discarded attempt can remove rows. Choose from surviving replies at the end.
+    private var turnRowStart = 0
+
     private mutating func stampReply(at date: Date) {
-        guard let assistant, rows.indices.contains(assistant), rows[assistant].role == .assistant else { return }
-        rows[assistant].turnUsage = turnUsage
+        guard let reply = rows[turnRowStart...].lastIndex(where: {
+            $0.role == .assistant && $0.failure == nil && (!$0.text.isEmpty || !$0.attachments.isEmpty)
+        }) else { return }
+        rows[reply].turnUsage = turnUsage
         if let turnStart, date >= turnStart {
-            rows[assistant].turnSeconds = Int(date.timeIntervalSince(turnStart))
+            rows[reply].turnSeconds = Int(date.timeIntervalSince(turnStart))
         }
+        // Keep the controls beside the totals even when a file follows the text.
+        let target = rows[turnRowStart...reply].last {
+            $0.role == .assistant && $0.failure == nil && !$0.text.isEmpty
+        }
+        rows[reply].replyActionID = target?.id
     }
     /// Streaming attempt range so `messageDiscarded` rolls back partial rows without duplicating replies.
     private var attempt: (rows: Int, unanswered: UUID?)?
@@ -76,6 +87,7 @@ struct ChatTranscript {
             let id = Self.rowID("event:\(index)")
             // Session progress isn't reply activity. Preserve rollback, recovery and quiet time.
             if event.kind == TaskEvent.stateKind && !Self.endsTask(event) { continue }
+            let previousEventTime = lastEventTime
             lastEventTime = event.time
             attempt = Self.endsAttempt.contains(event.kind) ? nil : attempt
             recovery = Self.endsRecovery.contains(event.kind) ? nil : recovery
@@ -89,9 +101,9 @@ struct ChatTranscript {
                     var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
                     message.continuesTurn = event.kind == "steer" && turnStart != nil
                     if !message.continuesTurn {
+                        // Replayed prompts can be adjacent without a finished event.
+                        endTurn(at: previousEventTime ?? event.time)
                         turnStart = event.time
-                        turnUsage = nil
-                        receivedTokens = nil
                     }
                     message.sentAt = event.time
                     message.sender = Self.sourceLine(payload?["source"]?.stringValue)
@@ -144,7 +156,6 @@ struct ChatTranscript {
                     add(ChatMessage(id: id, role: .assistant, text: ""))
                 }
                 rows[assistant!].text = event.kind == "message" ? text : rows[assistant!].text + text
-                if event.kind == "message" { stampReply(at: event.time) }
             case "toolCall":
                 isWorking = true
                 if thinking == nil, Self.standInAnchor(after: rows, unanswered: unanswered) != nil {
@@ -253,7 +264,8 @@ struct ChatTranscript {
 
     private mutating func endTurn(at date: Date) {
         finishThinking(at: date)
-        if turnStart != nil || turnUsage != nil { stampReply(at: date) }
+        stampReply(at: date)
+        turnRowStart = rows.count
         turnStart = nil
         turnUsage = nil
         assistant = nil
