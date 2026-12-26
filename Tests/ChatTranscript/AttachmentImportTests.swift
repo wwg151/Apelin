@@ -104,7 +104,9 @@ func checkAttachmentImport() async throws {
     let stagedFolder = root.appendingPathComponent("staged", isDirectory: true)
     try fm.createDirectory(at: stagedFolder, withIntermediateDirectories: true)
     let staged = try AttachmentFileReader.copySynchronously(from: droppedURL, into: stagedFolder)
-    check(staged.lastPathComponent == "dropped.bin" && (try Data(contentsOf: staged)) == droppedData)
+    check(staged.lastPathComponent == "dropped.bin")
+    let stagedData = try Data(contentsOf: staged)
+    check(stagedData == droppedData)
     do {
         _ = try AttachmentFileReader.copySynchronously(from: folderURL, into: stagedFolder)
         check(false, "folder copied as a video")
