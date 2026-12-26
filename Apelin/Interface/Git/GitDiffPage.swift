@@ -2,9 +2,8 @@ import SnapKit
 import Then
 import UIKit
 
-/// The diff page: two gutters, a marker, and every line of both versions of
-/// one file, added and removed lines tinted. Not a patch, and not a sheet —
-/// it is pushed over the Git screen with its own bar.
+/// Display both line numbers for a whole file or Git's patch hunks.
+/// The navigation controls stay above both scrolling axes.
 final class GitDiffPage: UIViewController {
     enum Source {
         case worktree(staged: Bool)
@@ -28,6 +27,10 @@ final class GitDiffPage: UIViewController {
     private let statsBar = UIView()
     private let addedLabel = UILabel()
     private let removedLabel = UILabel()
+    private let changeCount = UILabel()
+    private let previousChange = UIButton(type: .system)
+    private let nextChange = UIButton(type: .system)
+    private var changes = LineDiff.Changes([])
     private let hScroll = UIScrollView()
     private let table = UITableView(frame: .zero, style: .plain)
     private let spinner = UIActivityIndicatorView(style: .medium)
@@ -135,7 +138,7 @@ final class GitDiffPage: UIViewController {
         statsBar.snp.makeConstraints { make in
             make.top.equalTo(topBar.snp.bottom)
             make.leading.trailing.equalTo(view)
-            make.height.equalTo(36)
+            make.height.equalTo(44)
         }
         addedLabel.font = GitTheme.mono(12, .semibold)
         addedLabel.textColor = GitTheme.diffAdd
@@ -146,8 +149,32 @@ final class GitDiffPage: UIViewController {
             $0.spacing = GitTheme.Space.sm
         }
         statsBar.addSubview(stats)
+        changeCount.font = GitTheme.mono(12, .medium)
+        changeCount.textColor = GitTheme.onSurfaceVariant
+        changeCount.isAccessibilityElement = false // The buttons speak the progress.
+        for label in [addedLabel, removedLabel, changeCount] {
+            label.adjustsFontSizeToFitWidth = true
+            label.minimumScaleFactor = 0.5
+        }
+        previousChange.setImage(GitIcon.image("chevron.up", weight: .semibold), for: .normal)
+        previousChange.accessibilityLabel = String(localized: "Previous Change")
+        previousChange.addAction(UIAction { [weak self] _ in self?.jump(.previous) }, for: .touchUpInside)
+        nextChange.setImage(GitIcon.image(GitIcon.Name.chevronDown, weight: .semibold), for: .normal)
+        nextChange.accessibilityLabel = String(localized: "Next Change")
+        nextChange.addAction(UIAction { [weak self] _ in self?.jump(.next) }, for: .touchUpInside)
+        let navigation = UIStackView(arrangedSubviews: [changeCount, previousChange, nextChange])
+        statsBar.addSubview(navigation)
+        for button in [previousChange, nextChange] {
+            button.tintColor = GitTheme.primary
+            button.snp.makeConstraints { make in make.width.equalTo(44) }
+        }
+        navigation.snp.makeConstraints { make in
+            make.top.bottom.equalToSuperview()
+            make.trailing.equalTo(view.safeAreaLayoutGuide).offset(-4)
+        }
         stats.snp.makeConstraints { make in
-            make.leading.equalToSuperview().offset(16)
+            make.leading.equalTo(view.safeAreaLayoutGuide).offset(16)
+            make.trailing.lessThanOrEqualTo(navigation.snp.leading).offset(-8)
             make.centerY.equalToSuperview()
         }
 
@@ -211,26 +238,30 @@ final class GitDiffPage: UIViewController {
         statsBar.isHidden = true
         Task { @MainActor in
             do {
-                let versions: GitVersions
+                let result: LineDiff
                 switch source {
                 case let .worktree(staged):
-                    versions = try await session.fileVersions(path: path, staged: staged)
+                    result = try await session.worktreeDiff(path: path, staged: staged)
                 case let .commit(commit):
-                    versions = try await session.commitFileVersions(commit: commit, path: path)
+                    result = try await session.commitDiff(commit: commit, path: path)
                 }
                 spinner.stopAnimating()
-                if versions.isBinary {
+                if result.isBinary {
                     show(message: String(localized: "Binary file"), symbol: GitIcon.Name.file)
                     return
                 }
-                let diff = LineDiff.rows(old: versions.old, new: versions.new)
-                rows = diff
-                let added = diff.filter { $0.kind == .added }.count
-                let removed = diff.filter { $0.kind == .removed }.count
-                if diff.isEmpty || (added == 0 && removed == 0 && versions.old == versions.new) {
-                    show(message: String(localized: "No changes"), symbol: nil)
+                rows = result.rows
+                changes = LineDiff.Changes(rows)
+                guard changes.count > 0 else {
+                    let text = result.truncated
+                        ? String(localized: "The file was too long to compare in full.")
+                        : String(localized: "No changes")
+                    show(message: text, symbol: nil)
                     return
                 }
+                updateProgress()
+                let added = rows.lazy.filter { $0.kind == .added }.count
+                let removed = rows.lazy.filter { $0.kind == .removed }.count
                 addedLabel.text = "+\(added)"
                 removedLabel.text = "-\(removed)"
                 addedLabel.isAccessibilityElement = true
@@ -238,17 +269,41 @@ final class GitDiffPage: UIViewController {
                 removedLabel.isAccessibilityElement = true
                 removedLabel.accessibilityLabel = String(localized: "\(removed) removed lines")
                 statsBar.isHidden = false
-                if versions.truncated {
-                    // The cut is the worker's, and said so rather than drawn
-                    // as if the file ended there.
+                if result.truncated {
                     showFooterNote(String(localized: "The file was too long to compare in full."))
                 }
-                layoutDiff(diff)
+                layoutDiff(rows)
             } catch {
                 spinner.stopAnimating()
                 show(message: error.readableMessage, symbol: GitIcon.Name.error)
             }
         }
+    }
+
+    private func updateProgress() {
+        let progress = "\(changes.position) / \(changes.count)"
+        changeCount.text = progress
+        previousChange.accessibilityValue = progress
+        nextChange.accessibilityValue = progress
+        previousChange.isEnabled = changes.count > 1
+    }
+
+    /// Keep the cursor independent of scrolling: looking around a change
+    /// shouldn't skip a nearby one, even if both fit on screen together.
+    private func jump(_ direction: LineDiff.Changes.Direction) {
+        let previous = changes.currentRow
+        guard let row = changes.move(direction) else { return }
+        updateProgress()
+        if let previous, previous != row {
+            let old = table.cellForRow(at: IndexPath(row: previous, section: 0)) as? GitDiffLineCell
+            old?.markTarget(false)
+        }
+        let index = IndexPath(row: row, section: 0)
+        let target = table.cellForRow(at: index) as? GitDiffLineCell
+        target?.markTarget(true)
+        // Restore both gutters and the start of the code after a horizontal pan.
+        hScroll.setContentOffset(.zero, animated: false)
+        table.scrollToRow(at: index, at: .top, animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     private func showFooterNote(_ text: String) {
@@ -264,6 +319,9 @@ final class GitDiffPage: UIViewController {
         note.snp.makeConstraints { make in
             make.edges.equalToSuperview().inset(12)
         }
+        let width = max(1, view.bounds.width - 24)
+        let height = note.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        wrapper.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: ceil(height) + 24)
         table.tableFooterView = wrapper
     }
 
@@ -309,8 +367,12 @@ final class GitDiffPage: UIViewController {
     /// page's width; unwrapped, the longest line decides how far it scrolls.
     private func applyWrap() {
         guard !rows.isEmpty else { return }
-        table.reloadData()
+        let anchor = table.indexPathsForVisibleRows?.first
         layoutDiff(rows)
+        if let anchor {
+            view.layoutIfNeeded()
+            table.scrollToRow(at: anchor, at: .top, animated: false)
+        }
     }
 
     private static func width(of text: String) -> CGFloat {
@@ -339,11 +401,26 @@ extension GitDiffPage: UITableViewDataSource {
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "line", for: indexPath) as! GitDiffLineCell
         cell.configure(row: rows[indexPath.row], gutter: gutterWidth, width: contentWidth, wrapped: wraps)
+        cell.markTarget(indexPath.row == changes.currentRow)
         return cell
     }
 }
 
 private final class GitDiffLineCell: UITableViewCell {
+    /// Mark only the leading line of the current change. The code itself
+    /// keeps the usual deletion/insertion tint, including on short pages.
+    func markTarget(_ active: Bool) {
+        for number in [oldNumber, newNumber] {
+            number.backgroundColor = active ? GitTheme.primary : GitTheme.surfaceVariant.withAlphaComponent(0.5)
+            number.textColor = active ? GitTheme.onPrimary : GitTheme.onSurfaceVariant.withAlphaComponent(0.6)
+        }
+        if active {
+            accessibilityTraits.insert(.selected)
+        } else {
+            accessibilityTraits.remove(.selected)
+        }
+    }
+
     private let oldNumber = UILabel()
     private let newNumber = UILabel()
     private let divider = UIView()

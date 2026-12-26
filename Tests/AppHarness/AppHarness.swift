@@ -18,6 +18,7 @@ enum AppHarness {
         try await runGitHubDeviceFlowTests()
         try await runGitHubSkillsTests()
         try await runProjectCatalogMonitorTests()
-        print("ok: AppHarness (14 suites)")
+        runLineDiffTests()
+        print("ok: AppHarness (15 suites)")
     }
 }

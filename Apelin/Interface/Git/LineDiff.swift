@@ -1,13 +1,37 @@
 import Foundation
 
-/// The two texts of one file, line by line, in the order an LCS walk gives
-/// them.
-///
-/// This is deliberately not a patch. The diff page shows every line of both
-/// versions, unchanged ones included, with a number in each of two gutters;
-/// a patch carries three lines of context and one number, which is a
-/// different page.
+/// Display rows for a whole file or for the hunks Git returned.
 struct LineDiff {
+    var rows: [Row] = []
+    var isBinary = false
+    var truncated = false
+
+    /// Index the displayed rows, not either gutter: a deletion has no new
+    /// line number. Consecutive removals and additions are one replacement.
+    struct Changes {
+        enum Direction { case previous, next }
+
+        private let starts: [Int]
+        private(set) var position = 0
+        var count: Int { starts.count }
+        var currentRow: Int? { position == 0 ? nil : starts[position - 1] }
+
+        init(_ rows: [Row]) {
+            starts = rows.indices.filter { index in
+                rows[index].kind != .same && (index == 0 || rows[index].beginsHunk || rows[index - 1].kind == .same)
+            }
+        }
+
+        mutating func move(_ direction: Direction) -> Int? {
+            guard count > 0 else { return nil }
+            switch direction {
+            case .next: position = position == count ? 1 : position + 1
+            case .previous: position = position <= 1 ? count : position - 1
+            }
+            return currentRow
+        }
+    }
+
     enum Kind: Equatable {
         case same
         case added
@@ -21,11 +45,10 @@ struct LineDiff {
         /// The 1-based line in the new text, or nil for a line it lacks.
         let newNumber: Int?
         let text: String
+        var beginsHunk = false
     }
 
-    /// Above this many lines on either side the table is too big to be worth
-    /// building. The page refuses a file over 2000 lines long before it gets
-    /// here, so a direct caller is the only one this guards.
+    /// Above this bound, request Git's patch instead of allocating an LCS table.
     static let maximumLines = 4000
 
     /// The lines of `text`, without the newline that ends each one.
@@ -35,21 +58,15 @@ struct LineDiff {
     /// the text, so a CRLF file compares equal to its LF twin.
     static func lines(in text: String) -> [String] {
         guard !text.isEmpty else { return [] }
-        var lines = text.components(separatedBy: "\n")
-        if text.hasSuffix("\n") {
-            lines.removeLast()
-        }
-        return lines.map { line in
-            line.hasSuffix("\r") ? String(line.dropLast()) : line
-        }
+        var lines = text.split(omittingEmptySubsequences: false) { $0 == "\n" || $0 == "\r\n" }
+        if lines.last?.isEmpty == true { lines.removeLast() }
+        return lines.map { String($0) }
     }
 
-    static func rows(old: String, new: String) -> [Row] {
+    static func compare(old: String, new: String) -> [Row]? {
         let oldLines = lines(in: old)
         let newLines = lines(in: new)
-        guard oldLines.count <= maximumLines, newLines.count <= maximumLines else {
-            return replacingEverything(oldLines: oldLines, newLines: newLines)
-        }
+        guard oldLines.count <= maximumLines, newLines.count <= maximumLines else { return nil }
 
         // A suffix-length table, bottom-up, so the walk below can ask which
         // side loses fewer matches at every step. UInt16 is enough for the
@@ -99,16 +116,48 @@ struct LineDiff {
         return rows
     }
 
-    /// What a text too large to compare shows: every old line removed, then
-    /// every new one added. It is not a diff of the file, but it is bounded
-    /// work and the page refuses such a file before drawing it.
-    private static func replacingEverything(oldLines: [String], newLines: [String]) -> [Row] {
-        var rows = oldLines.enumerated().map { index, line in
-            Row(kind: .removed, oldNumber: index + 1, newNumber: nil, text: line)
+    /// Read Git's own hunk coordinates. Headers are metadata only outside a
+    /// hunk: a changed source line can itself start with two dashes or pluses.
+    static func fromPatch(_ patch: String) -> LineDiff {
+        var diff = LineDiff()
+        var old = 0, new = 0
+        var inHunk = false
+        var beginsHunk = false
+        for line in patch.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
+            if line.hasPrefix("diff --git ") {
+                inHunk = false
+            } else if line.hasPrefix("@@ ") {
+                let parts = line.split(separator: " ", maxSplits: 3)
+                guard parts.count == 4, parts[1].first == "-", parts[2].first == "+",
+                      let startOld = Int(parts[1].dropFirst().prefix { $0 != "," }),
+                      let startNew = Int(parts[2].dropFirst().prefix { $0 != "," })
+                else { inHunk = false; continue }
+                old = startOld
+                new = startNew
+                inHunk = true
+                beginsHunk = true
+            } else if line.hasPrefix("… diff cut at ") {
+                diff.truncated = true
+            } else if line.hasPrefix("Binary files ") || line == "GIT binary patch" {
+                return LineDiff(isBinary: true)
+            } else if inHunk {
+                let kind: Kind
+                switch line.first {
+                case " ": kind = .same
+                case "-": kind = .removed
+                case "+": kind = .added
+                default: continue // e.g. the missing-newline annotation
+                }
+                diff.rows.append(Row(
+                    kind: kind, oldNumber: kind == .added ? nil : old,
+                    newNumber: kind == .removed ? nil : new, text: String(line.dropFirst()),
+                    beginsHunk: beginsHunk,
+                ))
+                beginsHunk = false
+                if kind != .added { old += 1 }
+                if kind != .removed { new += 1 }
+            }
         }
-        rows.append(contentsOf: newLines.enumerated().map { index, line in
-            Row(kind: .added, oldNumber: nil, newNumber: index + 1, text: line)
-        })
-        return rows
+        return diff
     }
 }

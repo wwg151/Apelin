@@ -14,7 +14,6 @@ typealias GitStash = GitStashRow
 typealias GitCommit = GitCommitRow
 typealias GitRef = GitRefRow
 typealias GitFileChange = GitChangedFile
-typealias GitVersions = GitFileVersionsResponse
 typealias GitCommitDetail = GitCommitDetailResponse
 typealias GitResetMode = GitResetRequest.Mode
 
@@ -200,20 +199,35 @@ final class GitSession {
 
     // MARK: - Diffs
 
-    /// The two whole texts of one file, for the line-by-line page.
-    func fileVersions(path: String, staged: Bool) async throws -> GitFileVersionsResponse {
-        try await ApelinService.app.gitFileVersions(projectID: scopeID, path: path, staged: staged)
+    func worktreeDiff(path: String, staged: Bool) async throws -> LineDiff {
+        let projectID = scopeID
+        let versions = try await ApelinService.app.gitFileVersions(projectID: projectID, path: path, staged: staged)
+        guard !versions.isBinary else { return LineDiff(isBinary: true) }
+        if !versions.truncated {
+            let rows = await Task.detached(priority: .userInitiated) {
+                LineDiff.compare(old: versions.old, new: versions.new)
+            }.value
+            if let rows { return LineDiff(rows: rows) }
+        }
+        // Comparing prefixes can miss every change. Let Git locate the
+        // hunks when either side was cut or the LCS table would be too big.
+        let patch = try await ApelinService.app.gitDiff(projectID: projectID, path: path, staged: staged)
+        return await Self.parsePatch(patch.diff)
+    }
+
+    private static func parsePatch(_ patch: String) async -> LineDiff {
+        await Task.detached(priority: .userInitiated) { LineDiff.fromPatch(patch) }.value
     }
 
     func commitDetail(_ commit: String) async throws -> GitCommitDetailResponse {
         try await ApelinService.app.gitCommitDetail(projectID: scopeID, commit: commit)
     }
 
-    func commitFileVersions(commit: String, path: String) async throws -> GitFileVersionsResponse {
+    func commitDiff(commit: String, path: String) async throws -> LineDiff {
         let detail = try await ApelinService.app.gitCommitFileDiff(
             projectID: scopeID, commit: commit, path: path,
         )
-        return Self.versions(fromPatch: detail.diff)
+        return await Self.parsePatch(detail.diff)
     }
 
     // MARK: - Staging and committing
@@ -498,32 +512,6 @@ final class GitSession {
         }
         let short = branch.name.split(separator: "/").dropFirst().joined(separator: "/")
         return (String(first), short)
-    }
-
-    /// The two sides of a patch: every `-` line but the headers is the old
-    /// side, every `+` line but the headers the new one, and the context
-    /// lines belong to both.
-    static func versions(fromPatch patch: String) -> GitFileVersionsResponse {
-        var old: [String] = []
-        var new: [String] = []
-        for line in patch.split(separator: "\n", omittingEmptySubsequences: false) {
-            if line.hasPrefix("---") || line.hasPrefix("+++") || line.hasPrefix("@@")
-                || line.hasPrefix("diff ") || line.hasPrefix("index ")
-                || line.hasPrefix("new file") || line.hasPrefix("deleted file")
-                || line.hasPrefix("similarity index") || line.hasPrefix("rename ")
-            {
-                continue
-            }
-            if line.hasPrefix("-") {
-                old.append(String(line.dropFirst()))
-            } else if line.hasPrefix("+") {
-                new.append(String(line.dropFirst()))
-            } else if line.hasPrefix(" ") {
-                old.append(String(line.dropFirst()))
-                new.append(String(line.dropFirst()))
-            }
-        }
-        return GitFileVersionsResponse(old: old.joined(separator: "\n"), new: new.joined(separator: "\n"))
     }
 }
 
