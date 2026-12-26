@@ -1,4 +1,5 @@
 import ApelinCore
+import ApelinProtocol
 import UIKit
 
 /// Not `@main`: `main.swift` clears saved scenes before `UIApplicationMain`.
@@ -61,7 +62,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = RootInterfaceController()
         window.makeKeyAndVisible()
         self.window = window
-        DispatchQueue.main.async { [weak self] in self?.openURLs(connectionOptions.urlContexts, in: scene) }
+        // Keep the file grants and queue attachments before normal launch restoration can run.
+        openURLs(connectionOptions.urlContexts, in: scene)
     }
 
     @objc dynamic func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
@@ -70,8 +72,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     @objc private dynamic func openURLs(_ contexts: Set<UIOpenURLContext>, in scene: UIWindowScene) {
-        guard let context = contexts.first, !ApelinLinkRouter.open(context.url, in: scene) else { return }
-        TransferOpener.open(context.url, in: scene)
+        let batch = ExternalOpenBatch(contexts.map(\.url))
+        for url in batch.links { ApelinLinkRouter.open(url, in: scene) }
+        for url in batch.transfers {
+            // Give the scene a chance to connect before presenting the import sheet.
+            DispatchQueue.main.async { TransferOpener.open(url, in: scene) }
+        }
+        (window?.rootViewController as? RootInterfaceController)?.attachExternalFiles(batch.attachments)
     }
 }
 

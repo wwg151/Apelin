@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 enum ComposerImportAction {
     case camera, photos, files, web, paste
-    case text(String), image(UIImage), drop([NSItemProvider])
+    case text(String), image(UIImage), drop([NSItemProvider]), externalFiles([AttachmentImportRequest])
 }
 
 final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate,
@@ -31,6 +31,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
         case let .text(content): importText(content)
         case let .image(image): importImage(image)
         case let .drop(providers): drop(providers)
+        case let .externalFiles(requests): importFiles(requests)
         }
     }
 
@@ -93,20 +94,23 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     @objc dynamic func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         // Acquire each grant now, before dismissal, progress UI and any earlier files in the batch.
+        AttachmentFileReader.log.notice("Files selection received: \(urls.count, privacy: .public)")
+        importFiles(urls.map { AttachmentImportRequest(url: $0, securityScoped: true) })
+    }
+
+    private func importFiles(_ files: [AttachmentImportRequest]) {
         var sources: [VideoSource] = [], requests: [AttachmentImportRequest] = []
-        for url in urls {
-            let request = AttachmentImportRequest(url: url, securityScoped: true)
-            if Self.isVideo(url) {
+        for request in files {
+            if Self.isVideo(request.url) {
                 sources.append(.file(request))
             } else {
                 requests.append(request)
             }
         }
-        AttachmentFileReader.log.notice("Files selection received: \(urls.count, privacy: .public)")
         Task { @MainActor [self, requests, sources] in
             await pickerDidClose()
             guard let presenter else { return }
-            guard !urls.isEmpty else {
+            guard !requests.isEmpty || !sources.isEmpty else {
                 presenter.presentNotice(title: "Unable to Import File", message: AttachmentReadError.unreadable.message)
                 return
             }

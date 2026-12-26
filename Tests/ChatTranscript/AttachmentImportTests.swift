@@ -32,6 +32,22 @@ func checkAttachmentImport() async throws {
     check(noExtension.name == "README" && noExtension.data == plainBytes && !noExtension.isImage && noExtension.video == nil)
     check(noExtension.text == "plain text\n")
 
+    // A scene can deliver links, Apelin transfers and ordinary documents together.
+    let link = URL(string: "apelin://project/example")!
+    let transfers = ["a.apetc", "b.APESDK", "c.apeproj"].map { root.appendingPathComponent($0) }
+    let packages = try ["a.deb", "b.ipa", "c.zip"].map { try write($0, unknownBytes) }
+    let batch = ExternalOpenBatch([link, plainURL] + transfers + Array(packages.reversed()))
+    check(batch.links == [link] && batch.transfers == transfers)
+    let withDuplicateTransfer = ExternalOpenBatch([transfers[0], transfers[0]])
+    check(withDuplicateTransfer.transfers == [transfers[0]])
+    check(batch.attachments.map(\.url) == [plainURL] + packages)
+    check(batch.attachments.allSatisfy { $0.securityScoped && $0.coordinated })
+    await Task.yield()
+    let shared = await AttachmentFileReader.readBatch(batch.attachments, limit: limit)
+    check(shared.failures.isEmpty && shared.attachments.map(\.data) == [plainBytes, unknownBytes, unknownBytes, unknownBytes])
+    let sharedDraft = try roundTrip(ComposerDraft(text: "existing", attachments: shared.attachments))
+    check(sharedDraft.text == "existing" && sharedDraft.attachments.map(\.name) == ["README", "a.deb", "b.ipa", "c.zip"])
+
     // An empty file is still a regular file of zero bytes.
     let emptyURL = try write("empty.bin", Data())
     let empty = try await read(emptyURL)

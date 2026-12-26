@@ -1594,17 +1594,28 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     func onComposerImport(_ action: ComposerImportAction) {
-        guard let chat, presentedViewController == nil else { return }
-        if case .files = action, awaitingHydration == chat.id {
+        let (requiresDraft, isExternal): (Bool, Bool) = switch action {
+        case .externalFiles: (true, true)
+        case .files: (true, false)
+        default: (false, false)
+        }
+        guard let chat, isExternal || presentedViewController == nil else { return }
+        if requiresDraft, awaitingHydration == chat.id {
             Task { [weak self] in
                 let loaded = await self?.runtime.ensureLoaded(chat.id) ?? false
-                guard let self, self.chat?.id == chat.id, presentedViewController == nil else { return }
+                guard let self else { return }
+                guard self.chat?.id == chat.id else {
+                    if case .externalFiles = action {
+                        presentErrorIndicator(title: String(localized: "Unable to Import File"), message: String(localized: "The draft changed. Select the file again."), haptic: .warning)
+                    }
+                    return
+                }
                 guard loaded else {
                     presentErrorIndicator(title: String(localized: "Unable to Import File"), message: String(localized: "Unable to Load Chats"), haptic: .error)
                     return
                 }
                 restoreLoadedDraftIfNeeded(for: chat.id)
-                onComposerImport(.files)
+                onComposerImport(action)
             }
             return
         }
@@ -1638,7 +1649,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
             AttachmentFileReader.log.notice("Attachment accepted, active draft: \(active, privacy: .public)")
         }
-        attachmentImport = importer
+        if !isExternal { attachmentImport = importer }
         importer.perform(action)
     }
 

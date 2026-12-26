@@ -1,6 +1,7 @@
 "NSFaceIDUsageDescription" = "Confirma tu identidad antes de que el agente ejecute un comando como root.";
 "NSCameraUsageDescription" = "Haz fotos para adjuntarlas a tu chat.";
 "NSPhotoLibraryAddUsageDescription" = "Guarda en Fotos las tarjetas que crees.";
+"Chat Attachment" = "Archivo adjunto del chat";
 "Apelin Toolchain" = "Cadena de herramientas de Apelin";
 "Apelin SDK" = "SDK de Apelin";
 "Apelin Project" = "Proyecto de Apelin";

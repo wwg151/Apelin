@@ -33,7 +33,28 @@ struct AttachmentImportFailure: Equatable, Sendable {
     var message: String { reason.message }
 }
 
-/// Acquire the picker grant in its delegate callback. The batch and any queued
+/// Split the scene's unordered URLs before routing anything. Keep the original
+/// provider URLs and acquire their grants while the scene callback is still running.
+struct ExternalOpenBatch {
+    private(set) var links: [URL] = []
+    private(set) var transfers: [URL] = []
+    private(set) var attachments: [AttachmentImportRequest] = []
+
+    init(_ urls: [URL]) {
+        var seenTransfers = Set<String>()
+        for url in urls.sorted(by: { $0.absoluteString < $1.absoluteString }) {
+            if !url.isFileURL {
+                links.append(url)
+            } else if TransferKind(fileName: url.lastPathComponent) != nil {
+                if seenTransfers.insert(url.absoluteString).inserted { transfers.append(url) }
+            } else {
+                attachments.append(AttachmentImportRequest(url: url, securityScoped: true))
+            }
+        }
+    }
+}
+
+/// Acquire the file grant in the scene or picker callback. The batch and any queued
 /// video share this lifetime, including cancellation or an abandoned draft.
 final class AttachmentImportRequest: Sendable {
     let url: URL

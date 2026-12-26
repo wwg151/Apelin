@@ -143,7 +143,8 @@ extension ComposerAttachmentImport {
 
     private func present(_ notices: ArraySlice<VideoNotice>) {
         guard let notice = notices.first else { return }
-        let next: () -> Void = { [weak self] in self?.present(notices.dropFirst()) }
+        // An external import has no picker delegate retaining it between notices.
+        let next: () -> Void = { [self] in present(notices.dropFirst()) }
         switch notice {
         case let .framesOnly(name):
             presenter?.presentNotice(title: "Only Frames Attached", message: "“\(name)” is too large to send, so your agent gets pictures from it instead of the video.", onDismiss: next)

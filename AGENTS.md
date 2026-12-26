@@ -2979,7 +2979,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   Vietnamese and Chinese (Simplified and Traditional, Taiwan usage), all
   in the project's `knownRegions`. A key goes in with all twelve
   translations, and so does a key of `Apelin/Resources/<language>.lproj/
-  InfoPlist.strings` (the camera prompt and the three document type
+  InfoPlist.strings` (privacy prompts and the four document type
   names): `make check` runs `Scripts/check-translations.py`, which refuses
   a key missing one. Use the words the siblings already use for the same
   English string — Fila, Irisin, Xrash, iGhostVT and Inspector ship the
@@ -5240,7 +5240,11 @@ fragment. The chat's ListViewKit keeps its own update mechanism.
   `make harness`) parses and builds them; the scheme is declared in the
   partial `Apelin/Resources/Info.plist`. `SceneDelegate` hands an `apelin:`
   URL from the connection options or `openURLContexts` to `ApelinLinkRouter`
-  and anything else to `TransferOpener`, as before. A link tapped in a
+  and the three Apelin file types to `TransferOpener`. `ExternalOpenBatch`
+  acquires access to other files immediately; the root keeps the requests
+  through welcome and chat restoration. They go through the composer's Files
+  importer into the active or last chat (a new chat if neither exists),
+  never to the installer or directly to the agent. A link tapped in a
   transcript (`ChatMessageRow`'s `linkHandler`) goes there too, never through
   the system. `RootInterfaceController.open(_:)` resolves it with
   `ChatLinkTarget`: a session the app has no row for is taken in first

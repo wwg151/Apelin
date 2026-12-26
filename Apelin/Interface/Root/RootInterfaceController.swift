@@ -14,6 +14,7 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
     @objc private dynamic var restoredChat = false
     @objc private dynamic var opensChatAfterWelcome = false
     private var pendingLink: ApelinLink?
+    private var pendingExternalFiles: [AttachmentImportRequest] = []
     @objc private dynamic var isResolvingLink = false
     @objc private dynamic var isSidebarHidden = false
     @objc private dynamic var drawerProgress: CGFloat = 0
@@ -86,6 +87,24 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
             pendingLink = nil
             open(link)
             guard link.isImport else { return }
+        }
+        if !pendingExternalFiles.isEmpty {
+            // A share targets the active conversation, even when a normal launch starts a new one.
+            let target = restoredChat ? sidebar.selectedChat : Self.savedChatID.flatMap { chatRuntime.records[$0]?.summary }
+            guard target != nil || sidebar.hasLoadedProjects else { return }
+            // Creating a chat notifies onChange synchronously. Dequeue before doing that.
+            let requests = pendingExternalFiles
+            pendingExternalFiles.removeAll()
+            restoredChat = true
+            if let target {
+                open(target, picked: false)
+                sidebar.restoreSelection(target)
+            } else {
+                sidebar.startNewChat(picked: false)
+            }
+            if drawerProgress > 0 { setDrawerOpen(false) }
+            chatController.onComposerImport(.externalFiles(requests))
+            return
         }
         guard !restoredChat else { return }
         // What the reader chose in Settings ▸ Preferences decides between the
@@ -294,6 +313,12 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
         return true
     }
 
+    func attachExternalFiles(_ requests: [AttachmentImportRequest]) {
+        guard !requests.isEmpty else { return }
+        pendingExternalFiles.append(contentsOf: requests)
+        restoreChatIfReady()
+    }
+
     private func open(_ chat: ChatSummary?, picked: Bool) {
         defer { syncViewedChat() }
         guard let chat else {
@@ -334,8 +359,8 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
         Task { [weak self] in
             guard let self else { return }
             let destination = await ChatLinkTarget.resolve(link, in: chatRuntime)
-            isResolvingLink = false
             guard let destination else {
+                isResolvingLink = false
                 ChatLinkTarget.reportUnresolved(link)
                 restoreChatIfReady()
                 return
@@ -349,10 +374,14 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
                 chatRuntime.saveDraft(ComposerDraft(text: draft), for: summary.id)
             }
             sidebar.select(summary)
+            restoredChat = true
             setDrawerOpen(false)
-            guard draft != nil else { return }
-            chatController.restoreDraft(for: summary.id)
-            chatController.beginTyping()
+            isResolvingLink = false
+            if draft != nil {
+                chatController.restoreDraft(for: summary.id)
+                chatController.beginTyping()
+            }
+            if !pendingExternalFiles.isEmpty { restoreChatIfReady() }
         }
     }
 
