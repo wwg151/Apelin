@@ -1,6 +1,7 @@
 import ApelinCore
 import ApelinProtocol
 import ListViewKit
+import os
 import SnapKit
 import SPIndicator
 import UIKit
@@ -455,12 +456,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             Task { [weak self] in
                 let loaded = await self?.runtime.ensureLoaded(loadingID) ?? false
                 guard let self, loaded, self.chat?.id == loadingID else { return }
-                if awaitingHydration == loadingID {
-                    awaitingHydration = nil
-                    if let draft = runtime.records[loadingID]?.draft, !draft.text.isEmpty || !draft.attachments.isEmpty {
-                        composer.restore(draft: draft)
-                    }
-                }
+                restoreLoadedDraftIfNeeded(for: loadingID)
                 needsInitialScroll = true
                 refreshRuntime()
                 messageList.scrollToBottom(animated: false)
@@ -1543,14 +1539,43 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         runtime.saveDraft(draft, for: chat.id)
     }
 
+    private func restoreLoadedDraftIfNeeded(for id: UUID) {
+        guard awaitingHydration == id else { return }
+        awaitingHydration = nil
+        if let draft = runtime.records[id]?.draft, !draft.text.isEmpty || !draft.attachments.isEmpty {
+            composer.restore(draft: draft)
+        }
+    }
+
     func onComposerImport(_ action: ComposerImportAction) {
         guard let chat, presentedViewController == nil else { return }
+        if case .files = action, awaitingHydration == chat.id {
+            Task { [weak self] in
+                let loaded = await self?.runtime.ensureLoaded(chat.id) ?? false
+                guard let self, self.chat?.id == chat.id, presentedViewController == nil else { return }
+                guard loaded else {
+                    presentErrorIndicator(title: String(localized: "Unable to Import File"), message: String(localized: "Unable to Load Chats"), haptic: .error)
+                    return
+                }
+                restoreLoadedDraftIfNeeded(for: chat.id)
+                onComposerImport(.files)
+            }
+            return
+        }
         let draftID = composer.draft.id
+        var reportedDraftChange = false
         var reportedLimit = false
         let importer = ComposerAttachmentImport(presenter: self) { [weak self] item in
             guard let self else { return }
             let active = self.chat?.id == chat.id && composer.draft.id == draftID
-            guard var draft = active ? composer.draft : runtime.records[chat.id]?.draft, draft.id == draftID else { return }
+            guard var draft = active ? composer.draft : runtime.records[chat.id]?.draft, draft.id == draftID else {
+                if !reportedDraftChange {
+                    reportedDraftChange = true
+                    AttachmentFileReader.log.notice("Attachment rejected: draft changed")
+                    presentErrorIndicator(title: String(localized: "Unable to Import File"), message: String(localized: "The draft changed. Select the file again."), haptic: .warning)
+                }
+                return
+            }
             guard draft.attachments.count < AgentPromptRequest.maximumAttachments,
                   item.data.count <= ComposerBehavior.maxAttachmentBytes else {
                 if !reportedLimit {
@@ -1565,6 +1590,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 draft.attachments.append(item)
                 runtime.saveDraft(draft, for: chat.id)
             }
+            AttachmentFileReader.log.notice("Attachment accepted, active draft: \(active, privacy: .public)")
         }
         attachmentImport = importer
         importer.perform(action)

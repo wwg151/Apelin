@@ -1,4 +1,5 @@
 import ApelinProtocol
+import os
 import PhotosUI
 import ScrubberKit
 import UIKit
@@ -57,13 +58,14 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     @objc dynamic func files() {
         // Accept unknown types too; the attachment reader rejects folders and oversized files, not extensions.
-        // Ask Files to hand Apelin a local copy instead of an in-place URL. This
-        // avoids provider URLs whose security scope is unavailable to the app,
-        // and gives the importer a file it can read after the picker closes.
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        // Open in place so Files need not create an Inbox copy before notifying us.
+        // Keep the original URLs for the reader's scoped, coordinated access.
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
         picker.allowsMultipleSelection = true
         picker.delegate = self
-        presenter?.present(picker, animated: true)
+        presenter?.present(picker, animated: true) {
+            AttachmentFileReader.log.notice("Files picker presented")
+        }
     }
 
     @objc dynamic func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
@@ -98,16 +100,44 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
                 files.append(url)
             }
         }
-        importVideos(videos.map(VideoSource.file))
-        guard !files.isEmpty else { return }
-        let requests = files.map { AttachmentImportRequest(url: $0, coordinated: false) }
+        AttachmentFileReader.log.notice("Files selection received: \(urls.count, privacy: .public)")
+        let sources = videos.map(VideoSource.file)
+        let requests = files.map { AttachmentImportRequest(url: $0, securityScoped: true) }
         Task { @MainActor [self] in
-            let outcome = await AttachmentFileReader.readBatch(requests, limit: ComposerBehavior.maxAttachmentBytes)
-            for attachment in outcome.attachments {
-                receive(attachment)
+            await pickerDidClose()
+            guard let presenter else { return }
+            guard !urls.isEmpty else {
+                presenter.presentNotice(title: "Unable to Import File", message: AttachmentReadError.unreadable.message)
+                return
             }
-            presentFailures(outcome.failures)
+            guard !requests.isEmpty else {
+                importVideos(sources)
+                return
+            }
+            do {
+                let outcome = try await ProgressCard.run(
+                    title: String(localized: "Reading File"), message: "", cancellable: false, from: presenter,
+                ) { _ in
+                    await AttachmentFileReader.readBatch(requests, limit: ComposerBehavior.maxAttachmentBytes)
+                }
+                for attachment in outcome.attachments { receive(attachment) }
+                if outcome.failures.isEmpty {
+                    importVideos(sources)
+                } else {
+                    presenter.presentNotice(title: "Unable to Import File", message: AttachmentFileReader.summary(of: outcome.failures)) { [self] in
+                        importVideos(sources)
+                    }
+                }
+            } catch {
+                presenter.presentNotice(title: "Unable to Import File", message: AttachmentReadError.unreadable.message) { [self] in
+                    importVideos(sources)
+                }
+            }
         }
+    }
+
+    @objc dynamic func documentPickerWasCancelled(_: UIDocumentPickerViewController) {
+        AttachmentFileReader.log.notice("Files picker cancelled")
     }
 
     @objc dynamic func drop(_ providers: [NSItemProvider]) {
@@ -138,11 +168,6 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
             let message = (error as? AttachmentReadError)?.message ?? error.readableMessage
             presenter?.presentNotice(title: "Unable to Import File", message: message)
         }
-    }
-
-    private func presentFailures(_ failures: [AttachmentImportFailure]) {
-        guard !failures.isEmpty else { return }
-        presenter?.presentNotice(title: "Unable to Import File", message: AttachmentFileReader.summary(of: failures))
     }
 
     @objc dynamic func importImage(_ image: UIImage) {

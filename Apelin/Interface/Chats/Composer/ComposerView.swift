@@ -100,7 +100,11 @@ class ComposerView: ComposerSectionView {
             if busy, rewriteButton.isRewriting { rewriteButton.onCancel?() }
         }
         inputEditor.onImport = { [weak self] in self?.delegate?.onComposerImport($0) }
-        controlPanel.onImport = inputEditor.onImport
+        controlPanel.onImport = { [weak self] action in
+            guard let self else { return }
+            controlPanel.close()
+            delegate?.onComposerImport(action)
+        }
         inputEditor.onBeginEditing = { [weak self] in
             guard let self else { return }
             controlPanel.close()

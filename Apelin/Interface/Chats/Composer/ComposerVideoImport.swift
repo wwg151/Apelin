@@ -6,12 +6,12 @@ import UniformTypeIdentifiers
 enum VideoSource {
     case provider(NSItemProvider), file(URL)
 
-    /// Files delivers a local copy; a provider's file is gone once its handler returns.
+    /// Coordinate Files URLs while scoped. A provider's temporary file must be copied inside its handler.
     func copy(into folder: URL) async throws -> URL {
         switch self {
         case let .file(url):
             return try await Task.detached(priority: .userInitiated) {
-                try AttachmentFileReader.copySynchronously(from: url, into: folder, coordinated: false)
+                try AttachmentFileReader.copySynchronously(from: url, into: folder, securityScoped: true)
             }.value
         case let .provider(provider):
             let loading = Loading()
@@ -155,7 +155,7 @@ extension ComposerAttachmentImport {
     }
 
     /// A progress card cannot be presented until the picker has left the screen.
-    private func pickerDidClose() async {
+    func pickerDidClose() async {
         for _ in 0 ..< 40 where presenter?.presentedViewController != nil {
             do { try await Task.sleep(nanoseconds: 50_000_000) } catch { return }
         }

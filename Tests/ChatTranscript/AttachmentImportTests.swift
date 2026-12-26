@@ -63,6 +63,19 @@ func checkAttachmentImport() async throws {
     let copiedBytes = try Data(contentsOf: localCopy)
     check(copiedBytes == fakeVideoBytes && localCopy.lastPathComponent == fakeVideoURL.lastPathComponent)
 
+    // Files opens in place. A local URL can be readable even if it grants no additional scope.
+    let inPlace = await AttachmentFileReader.readBatch([
+        AttachmentImportRequest(url: plainURL, securityScoped: true),
+        AttachmentImportRequest(url: unknownURL, securityScoped: true),
+        AttachmentImportRequest(url: pngURL, securityScoped: true),
+    ], limit: limit)
+    check(inPlace.failures.isEmpty)
+    check(inPlace.attachments.map(\.name) == ["README", "archive.unknown+x", "pixel.png"])
+    check(inPlace.attachments.map(\.data) == [plainBytes, unknownBytes, png])
+    let scopedCopy = try AttachmentFileReader.copySynchronously(from: fakeVideoURL, into: root, securityScoped: true)
+    let scopedBytes = try Data(contentsOf: scopedCopy)
+    check(scopedBytes == fakeVideoBytes && scopedCopy.lastPathComponent == fakeVideoURL.lastPathComponent)
+
     // Draft restoration keeps the attachment's filename and bytes as they were imported.
     let draft = ComposerDraft(text: "", attachments: [unknown, script])
     let restored = try roundTrip(draft)

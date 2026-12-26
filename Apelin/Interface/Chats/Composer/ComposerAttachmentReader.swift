@@ -58,7 +58,7 @@ struct AttachmentImportOutcome: Sendable {
 /// scope and inside `NSFileCoordinator`'s read access, so resolving a bare path
 /// first fails before their bytes can be downloaded.
 enum AttachmentFileReader {
-    private static let log = Logger(subsystem: "wiki.qaq.apelin", category: "AttachmentImport")
+    static let log = Logger(subsystem: "wiki.qaq.apelin", category: "AttachmentImport")
 
     /// Reads off the main thread for a picker, keeping the URL's security scope for the read.
     static func read(at url: URL, name: String, limit: Int, securityScoped: Bool, coordinated: Bool = true) async throws -> ComposerAttachment {
