@@ -501,7 +501,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         // to its own session so even a delayed sheet dismissal cannot target another.
         let sessionID = runtime.records[chat.id]?.sessionID
         composer.queuePanel.onAction = { [weak self, runtime = self.runtime, id = chat.id, sessionID] action, messageID, text, order in
-            guard let sessionID, runtime.records[id]?.sessionID == sessionID else { throw CancellationError() }
+            guard let sessionID, let runtime, runtime.records[id]?.sessionID == sessionID else { throw CancellationError() }
             // Even after navigation, Cancel must release the original session's hold.
             if action != .resume || messageID == nil {
                 guard self?.chat?.id == id else { throw CancellationError() }
