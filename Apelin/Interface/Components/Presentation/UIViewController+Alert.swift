@@ -1,4 +1,3 @@
-import AlertController
 import UIKit
 
 extension UIViewController {
@@ -11,14 +10,20 @@ extension UIViewController {
     }
 
     func presentNotice(title: String.LocalizationValue, message: String.LocalizationValue, dismissTitle: String.LocalizationValue = "Dismiss", onDismiss: @escaping () -> Void = {}) {
-        topmostPresented.present(AlertViewController(title: title, message: message) { context in
-            context.addAction(title: dismissTitle) { context.dispose { onDismiss() } }
-        }, animated: true)
+        presentNotice(title: title, message: String(localized: message), dismissTitle: dismissTitle, onDismiss: onDismiss)
     }
 
     @_disfavoredOverload
     func presentNotice(title: String.LocalizationValue, message: String, dismissTitle: String.LocalizationValue = "Dismiss", onDismiss: @escaping () -> Void = {}) {
-        presentNotice(title: title, message: String.LocalizationValue(message), dismissTitle: dismissTitle, onDismiss: onDismiss)
+        let alert = UIAlertController(
+            title: String(localized: title),
+            message: message.isEmpty ? nil : message,
+            preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: dismissTitle), style: .cancel) { _ in
+            onDismiss()
+        })
+        topmostPresented.present(alert, animated: true)
     }
 
     func presentConfirmation(
@@ -26,34 +31,26 @@ extension UIViewController {
         cancelTitle: String.LocalizationValue = "Cancel", confirmTitle: String.LocalizationValue = "Confirm",
         destructive: Bool = false, onCancel: @escaping () -> Void = {}, onConfirm: @escaping () -> Void,
     ) {
-        let presenter = topmostPresented
-        let accent = AlertControllerConfiguration.accentColor
-        let accentForeground = AlertControllerConfiguration.accentForegroundColor
-        var restored = false
-        let restore = {
-            guard destructive, !restored else { return }
-            restored = true
-            AlertControllerConfiguration.accentColor = accent
-            AlertControllerConfiguration.accentForegroundColor = accentForeground
+        let messageText = String(localized: message)
+        let alert = UIAlertController(
+            title: String(localized: title),
+            message: messageText.isEmpty ? nil : messageText,
+            preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: cancelTitle), style: .cancel) { _ in
+            onCancel()
+        })
+        let confirm = UIAlertAction(
+            title: String(localized: confirmTitle),
+            style: destructive ? .destructive : .default,
+        ) { _ in
+            onConfirm()
         }
-        if destructive {
-            AlertControllerConfiguration.accentColor = .systemRed
-            AlertControllerConfiguration.accentForegroundColor = .white
+        alert.addAction(confirm)
+        if !destructive {
+            alert.preferredAction = confirm
         }
-        let alert = AlertViewController(title: title, message: message) { context in
-            context.addAction(title: cancelTitle) {
-                context.dispose { onCancel() }
-            }
-            context.addAction(title: confirmTitle, attribute: .accent) {
-                context.dispose { onConfirm() }
-            }
-        }
-        presenter.present(alert, animated: true) {
-            restore()
-        }
-        if alert.presentingViewController == nil {
-            restore()
-        }
+        topmostPresented.present(alert, animated: true)
     }
 
     /// Asks about a changed file that is about to be closed: stay on the
@@ -66,18 +63,47 @@ extension UIViewController {
         onDiscard: @escaping () -> Void,
         onSave: @escaping () -> Void,
     ) {
-        let alert = AlertViewController(title: title, message: message) { context in
-            context.addAction(title: "Cancel") { context.dispose() }
-            context.addAction(title: "Discard") { context.dispose { onDiscard() } }
-            context.addAction(title: "Save", attribute: .accent) { context.dispose { onSave() } }
+        let alert = UIAlertController(
+            title: String(localized: title), message: String(localized: message), preferredStyle: .alert,
+        )
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: String(localized: "Discard"), style: .destructive) { _ in
+            onDiscard()
+        })
+        let save = UIAlertAction(title: String(localized: "Save"), style: .default) { _ in
+            onSave()
         }
+        alert.addAction(save)
+        alert.preferredAction = save
         topmostPresented.present(alert, animated: true)
     }
 
     func presentTextInput(
         title: String.LocalizationValue, message: String.LocalizationValue, placeholder: String.LocalizationValue,
-        doneTitle: String.LocalizationValue, onConfirm: @escaping @MainActor (String) -> Void,
+        text: String = "", doneTitle: String.LocalizationValue,
+        onConfirm: @escaping @MainActor (String) -> Void,
     ) {
-        topmostPresented.present(AlertInputViewController(title: title, message: message, placeholder: placeholder, text: "", doneButtonText: doneTitle, onConfirm: onConfirm), animated: true)
+        let messageText = String(localized: message)
+        let placeholderText = String(localized: placeholder)
+        let alert = UIAlertController(
+            title: String(localized: title),
+            message: messageText.isEmpty ? nil : messageText,
+            preferredStyle: .alert,
+        )
+        alert.addTextField { field in
+            field.text = text
+            field.placeholder = placeholderText
+            field.clearButtonMode = .whileEditing
+            field.accessibilityLabel = placeholderText
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        let confirm = UIAlertAction(title: String(localized: doneTitle), style: .default) { [weak alert] _ in
+            MainActor.assumeIsolated {
+                onConfirm(alert?.textFields?.first?.text ?? "")
+            }
+        }
+        alert.addAction(confirm)
+        alert.preferredAction = confirm
+        topmostPresented.present(alert, animated: true)
     }
 }

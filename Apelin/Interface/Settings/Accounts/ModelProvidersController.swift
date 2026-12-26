@@ -1,4 +1,3 @@
-import AlertController
 import ApelinProtocol
 import Then
 import UIKit
@@ -171,17 +170,16 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
 
     private func renameAccount(_ account: AgentAccount) {
         let provider = account.provider
-        present(AlertInputViewController(
+        presentTextInput(
             title: "Rename Account",
             message: "Enter a custom name for this account, or leave it empty to use the default name.",
             placeholder: "Account Name",
             text: AccountNames.customName(for: provider) ?? "",
-            doneButtonText: "Rename",
-            onConfirm: { [weak self] name in
-                AccountNames.save(name, for: provider)
-                self?.regroup()
-            },
-        ), animated: true)
+            doneTitle: "Rename",
+        ) { [weak self] name in
+            AccountNames.save(name, for: provider)
+            self?.regroup()
+        }
     }
 
     private func addAccount(_ account: AgentAccount) {

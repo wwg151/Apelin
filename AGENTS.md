@@ -2510,8 +2510,8 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   worker before changing the device's enabled list; a long press offers
   Save Without Verification. A failure preserves the selection. These
   validation tasks use the existing sign-in task lifetime and cancellation.
-  `ProviderProgress` uses AlertController's progress view for discovery and
-  the existing AlertController-backed ProgressCard for cancellable work;
+  `TaskRunner.runProviderProgress` uses `ProgressCard` for both discovery
+  and cancellable work, enabling Cancel only when given a cancellation handler;
   Cancel stops both the UI task and backend task. Both dismiss before success.
   OAuth has no editable key, endpoint or custom-model controls. After OAuth,
   users only select enabled models; Copilot applies the selected IDs' policy
@@ -3108,7 +3108,7 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   except the system's selected checkmark. The toolbar is
   glass on iOS 26 and the toolbar's blur before it. Before iOS 26 the
   accent is black in the light and white in the dark, the window's tint
-  and AlertController's (`AppAccent`; owner, 2026-10-22); with Liquid Glass
+  and progress card's (`AppAccent`; owner, 2026-10-22); with Liquid Glass
   it stays the system's blue. With no project open
   the title is "Apelin" alone, with no subtitle (owner, 2026-10-21) and
   no menu, and New Chat starts a temporary
@@ -3371,10 +3371,10 @@ What `CHECKLIST.md` asked to be written down, and where the answer lives.
   ported from them compiles as it is. One reason each:
   *SPIndicator* 1.6.5 is the floating one-line confirmation ("Copied",
   "Deleted") every sibling shows; UIKit has none, and one by hand is a
-  window, a queue and haptics. *AlertController* 3.0.0 is the siblings'
-  alert, with input fields and progress, which `UIAlertController` cannot
-  host; it runs `String(localized:)` on every title and message, so pass
-  it catalogue keys, never already-localized text. *Then* 3.0.0 is the
+  window, a queue and haptics. Since 0.4.23 notices, confirmations and
+  input fields use `UIAlertController` via `UIViewController+Alert`; pass
+  already-localized messages to the `String` overload of `presentNotice`.
+  Progress lives in a separate `ProgressCard`. *Then* 3.0.0 is the
   `.then {}` the siblings' view code is written in. *SnapKit* 6.0.0 is
   their Auto Layout DSL; `remakeConstraints` and `updateConstraints` keep
   each view's constraints in one place where anchors would leave them to

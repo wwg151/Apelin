@@ -320,7 +320,7 @@ try SceneRestorationReset.removeSavedState(in: lib, bundleIdentifier: id)
 UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(AppDelegate.self))
 """)
             _write(root / "Apelin/Application/AppJournal.swift", "try Dog.shared.initialization(writableDir: root)\n")
-            _write(root / "Apelin/Interface/Components/Presentation/UIViewController+Alert.swift", "let a = AlertViewController(title: t)\n")
+            _write(root / "Apelin/Interface/Components/Presentation/UIViewController+Alert.swift", "let a = UIAlertController(title: t, message: m, preferredStyle: .alert)\n")
             _write(root / "Apelin/Interface/Components/Lists/TableController.swift", "class TableController: UITableViewController {}\n")
             _write(root / "Apelin/Interface/Components/SignInBrowser.swift", "final class SignInBrowser: NSObject {}\n")
             _write(root / "Apelin/Interface/Good.swift", """
@@ -344,6 +344,9 @@ func field(_ input: UIView, in cell: UITableViewCell) {
                 ("Apelin/Application/AppDelegate.swift", "@main\nclass AppDelegate: UIResponder {}\n"),
                 ("Apelin/Application/BadDog.swift", "try Dog.shared.initialization()\n"),
                 ("Apelin/Interface/BadAlert.swift", "let a = AlertViewController(title: \"Hi\")\n"),
+                ("Apelin/Interface/OldImport.swift", "import AlertController\n"),
+                ("Apelin/Interface/OldInput.swift", "let a = AlertInputViewController(title: t)\n"),
+                ("Apelin/Interface/OldProgress.swift", "let a = AlertProgressIndicatorViewController(title: t)\n"),
                 ("Apelin/Interface/BadTable.swift", "final class BadTable: UITableViewController {}\n"),
                 ("Apelin/Interface/BadA11y.swift", "UIAccessibility.post(notification: .layoutChanged, argument: nil)\n"),
                 ("Apelin/Interface/BadSignIn.swift", "final class AccountSignInViewController: UIViewController {}\n"),

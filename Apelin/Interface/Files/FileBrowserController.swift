@@ -1,4 +1,3 @@
-import AlertController
 import ApelinCore
 import QuickLook
 import SnapKit
@@ -851,12 +850,12 @@ final class FileBrowserController: UIViewController {
         current: String = "",
         onConfirm: @escaping (String) -> Void
     ) {
-        present(AlertInputViewController(
+        presentTextInput(
             title: title,
             message: "",
             placeholder: "Name",
             text: current,
-            doneButtonText: "Done"
+            doneTitle: "Done"
         ) { [weak self] name in
             guard let self else { return }
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -868,7 +867,7 @@ final class FileBrowserController: UIViewController {
                 return
             }
             onConfirm(trimmed)
-        }, animated: true)
+        }
     }
 
     // MARK: - Words
