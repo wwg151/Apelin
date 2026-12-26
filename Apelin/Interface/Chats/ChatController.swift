@@ -468,11 +468,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             }
         }
         let transcript = runtime.transcript(chat.id)
-        composer.queuePanel.onWithdraw = { [weak self, id = chat.id] messageID in
-            guard let self, self.chat?.id == id else { return }
-            self.runtime.withdraw(messageID, from: id)
-        }
-        composer.queuePanel.show(transcript, chat: chat.id)
+        composer.queuePanel.presenter = { [weak self] in self }
         messages = transcript.turnRows
         turnMessage = TurnFollowing.turnMessage(in: messages)
         followedTurn = runtime.records[chat.id]?.summary.isWorking == true ? turnMessage : nil
@@ -501,7 +497,23 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         titleView.setTitle(summary.displayTitle, animated: view.window != nil)
         let transcript = runtime.transcript(chat.id)
-        composer.queuePanel.show(transcript, chat: chat.id)
+        // A new chat may not have a session until its first send. Bind each snapshot
+        // to its own session so even a delayed sheet dismissal cannot target another.
+        let sessionID = runtime.records[chat.id]?.sessionID
+        composer.queuePanel.onAction = { [weak self, runtime = self.runtime, id = chat.id, sessionID] action, messageID, text, order in
+            guard let sessionID, runtime.records[id]?.sessionID == sessionID else { throw CancellationError() }
+            // Even after navigation, Cancel must release the original session's hold.
+            if action != .resume || messageID == nil {
+                guard self?.chat?.id == id else { throw CancellationError() }
+            }
+            if action == .resume, messageID == nil, let self, self.workflowActive(id) {
+                self.confirmQueueRetry(id)
+                return
+            }
+            try await runtime.manageQueue(in: id, sessionID: sessionID, action: action, messageID: messageID, text: text, order: order)
+        }
+        composer.queuePanel.show(transcript.pendingQueue, chat: chat.id,
+                                 running: transcript.isWorking && !transcript.pendingQueue.paused)
         composer.setContext(
             transcript.contextUsage,
             compactable: runtime.canCompact(chat.id),
@@ -1341,6 +1353,35 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         UIMenu(title: String(localized: "Collaborative Workflow"), image: ComposerModelBar.workflowIcon(true), children: [
             workflowOptions(id, project: project, quick: false),
         ])
+    }
+
+    @objc(apelin_confirmQueueRetry:) private dynamic func confirmQueueRetry(_ id: UUID) {
+        guard chat?.id == id, let sessionID = runtime.records[id]?.sessionID,
+              let status = runtime.workflowStatus(id), ["design", "implementation", "review"].contains(status.phase) else { return }
+        let title = String(localized: "Retry")
+        let stages = [status.choices.design, status.choices.implementation, status.choices.review]
+        let labels = [ComposerMode.plan.pillTitle, ComposerMode.build.pillTitle, String(localized: "Review")]
+        let models = zip(labels, stages).map { label, stage in
+            label + ": " + stage.provider.displayName + " / " + stage.model
+        }.joined(separator: "\n")
+        var parts = [String(localized: "Providers may receive chat, attachments, project context and long-term memory. Automatic batches may incur extra charges."), models]
+        if let checkpoint = status.checkpoint {
+            parts.append(String(localized: "Continue from this partially modified version?") + "\n" + checkpoint)
+        }
+        let alert = UIAlertController(title: title, message: parts.joined(separator: "\n\n"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))
+        alert.addAction(UIAlertAction(title: title, style: .default) { [weak self] _ in
+            guard let self, self.chat?.id == id, self.runtime.records[id]?.sessionID == sessionID,
+                  self.runtime.transcript(id).pendingQueue.paused else { return }
+            guard self.runtime.workflowStatus(id)?.revision == status.revision else {
+                self.presentNotice(title: "Collaborative Workflow", message: String(localized: "Refresh Workflow Status"))
+                return
+            }
+            var request = WorkflowRequest(action: .retry, design: stages[0], implementation: stages[1], review: stages[2])
+            request.revision = status.revision
+            self.submitMessage(ComposerDraft(text: title), workflow: request) {}
+        })
+        present(alert, animated: true)
     }
 
     private func workflowActive(_ id: UUID) -> Bool {

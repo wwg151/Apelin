@@ -23,10 +23,27 @@ struct ChatTranscript {
 
     private var rows: [ChatMessage] = []
     private var firstRows: [UUID: Int] = [:]
-    private var queued: [ChatMessage] = []
+    private(set) var pendingQueue = AgentQueueSnapshot()
 
-    func canWithdraw(_ id: UUID) -> Bool {
-        queued.contains { $0.id == id && $0.sender == nil }
+    static func queueSnapshot(_ event: TaskEvent) -> AgentQueueSnapshot? {
+        // persisted-read: project the queue without rewriting the original event
+        guard event.kind == "pendingQueue", let snapshot = try? event.payload?.decode(AgentQueueSnapshot.self),
+              Set(snapshot.messages.map(\.id)).count == snapshot.messages.count else { return nil }
+        return snapshot
+    }
+
+    // A snapshot acknowledges each draft separately, including its own file paths.
+    static func receipts(_ event: TaskEvent) -> [AgentQueueItem] {
+        if let snapshot = queueSnapshot(event) { return snapshot.messages }
+        guard let id = userMessageID(of: event) else { return [] }
+        return [.init(id: id, text: event.payload?["text"]?.stringValue ?? "",
+                      attachments: attachments(in: event.payload?["attachments"]))]
+    }
+
+    private mutating func pauseQueue() {
+        guard !pendingQueue.messages.isEmpty else { return }
+        pendingQueue.paused = true
+        for i in pendingQueue.messages.indices { pendingQueue.messages[i].editing = false }
     }
 
     private var lastEventTime: Date?
@@ -85,6 +102,15 @@ struct ChatTranscript {
             let payload = event.payload
             let text = payload?["text"]?.stringValue ?? ""
             let id = Self.rowID("event:\(index)")
+            // Queue changes do not count as reply activity or reset the quiet timer.
+            if event.kind == "pendingQueue" {
+                if var snapshot = Self.queueSnapshot(event) {
+                    snapshot.messages.removeAll { firstRows[$0.id] != nil }
+                    snapshot.paused = snapshot.paused && !snapshot.messages.isEmpty
+                    pendingQueue = snapshot
+                }
+                continue
+            }
             // Session progress isn't reply activity. Preserve rollback, recovery and quiet time.
             if event.kind == TaskEvent.stateKind && !Self.endsTask(event) { continue }
             let previousEventTime = lastEventTime
@@ -96,7 +122,8 @@ struct ChatTranscript {
                 finishThinking(at: event.time)
                 assistant = nil
                 let messageID = Self.userMessageID(of: event) ?? id
-                queued.removeAll { $0.id == messageID }
+                pendingQueue.messages.removeAll { $0.id == messageID }
+                if pendingQueue.messages.isEmpty { pendingQueue.paused = false }
                 if firstRows[messageID] == nil {
                     var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
                     message.continuesTurn = event.kind == "steer" && turnStart != nil
@@ -112,16 +139,14 @@ struct ChatTranscript {
                 }
                 (unanswered, isWorking) = (messageID, true)
             case "queued":
-                guard let messageID = Self.userMessageID(of: event),
-                      firstRows[messageID] == nil, !queued.contains(where: { $0.id == messageID }) else { break }
-                var message = Self.userMessage(id: messageID, text: text, payload: payload, attachment: attachment)
-                message.isQueued = true
-                message.sender = Self.sourceLine(payload?["source"]?.stringValue)
-                    ?? payload?["from"]?.stringValue.map { Self.senderLine(conversationTitle($0)) }
-                queued.append(message)
+                guard let messageID = Self.userMessageID(of: event), firstRows[messageID] == nil,
+                      !pendingQueue.messages.contains(where: { $0.id == messageID }) else { break }
+                pendingQueue.messages.append(.init(id: messageID, text: text,
+                    attachments: Self.attachments(in: payload?["attachments"]), source: payload?["source"]?.stringValue))
             case "queueDropped":
                 let ids = Self.identifiers(in: payload?["ids"])
-                queued.removeAll { ids.contains($0.id) }
+                pendingQueue.messages.removeAll { ids.contains($0.id) }
+                if pendingQueue.messages.isEmpty { pendingQueue.paused = false }
             case "messageStarted":
                 assistant = nil
                 finishThinking(at: event.time)
@@ -239,7 +264,10 @@ struct ChatTranscript {
                     contextUsage = usage
                 }
             case TaskEvent.stateKind, "finished":
-                if event.kind == TaskEvent.stateKind { isCompacting = false }
+                if event.kind == TaskEvent.stateKind {
+                    isCompacting = false
+                    pauseQueue()
+                }
                 endTurn(at: event.time)
             case "compactionStarted":
                 isCompacting = true
@@ -253,6 +281,7 @@ struct ChatTranscript {
             }
         }
         eventCount += events.count
+        if stoppedWithoutEnd { pauseQueue() }
         if stoppedWithoutEnd, isActive {
             isCompacting = false
             attempt = nil
@@ -288,10 +317,10 @@ struct ChatTranscript {
             }
             Self.keepTrailingSummaryRunning(&messages, receivedTokens: receivedTokens, recovery: recovery)
         }
-        messages += queued
-        // First optimistic send to an idle chat starts its turn with the same stand-in ID its echo will take.
-        var startsTurn = !isWorking
-        for draft in sending where !messages.contains(where: { $0.id == draft.id }) {
+        // A host receipt moves a draft to the panel, never a second bubble.
+        var startsTurn = !isWorking && pendingQueue.messages.isEmpty
+        let waiting = Set(pendingQueue.messages.map(\.id))
+        for draft in sending where !waiting.contains(draft.id) && !messages.contains(where: { $0.id == draft.id }) {
             var message = ChatMessage(id: draft.id, role: .user, text: draft.text, attachments: draft.attachments)
             message.isQueued = !startsTurn
             messages.append(message)

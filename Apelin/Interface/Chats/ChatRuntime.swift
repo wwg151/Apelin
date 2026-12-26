@@ -445,9 +445,8 @@ final class ChatRuntime {
         return path
     }
 
-    func submit(_ draft: ComposerDraft, to id: UUID, workflow: WorkflowRequest? = nil) -> Task<Void, Error> {
-        guard records[id] != nil else { return Task {} }
-        records[id]?.submit(draft)
+    func submit(_ message: ComposerDraft, to id: UUID, workflow: WorkflowRequest? = nil) -> Task<Void, Error> {
+        guard let draft = records[id]?.submit(message) else { return Task {} }
         records[id]?.summary.isWorking = true
         let pending = PendingSend(chat: id, draft: draft.id)
         pendingSends.append(pending)
@@ -547,20 +546,11 @@ final class ChatRuntime {
         try await ApelinService.app.agentApprove(sessionID: sessionID, approvalID: approvalID, decision: decision, ownerVerified: ownerVerified, answer: answer)
     }
 
-    private var withdrawing: Set<UUID> = []
-
-    func withdraw(_ messageID: UUID, from id: UUID) {
-        guard let sessionID = records[id]?.sessionID, transcript(id).canWithdraw(messageID),
-              withdrawing.insert(messageID).inserted else { return }
-        Task {
-            defer { withdrawing.remove(messageID) }
-            do {
-                // Only queueDropped restores text and attachments, never the RPC response.
-                try await ApelinService.app.agentWithdraw(sessionID: sessionID, messageID: messageID)
-            } catch {
-                if records[id]?.sessionID == sessionID, transcript(id).canWithdraw(messageID) { onError?(error) }
-            }
-        }
+    func manageQueue(in id: UUID, sessionID: String, action: AgentQueueRequest.Action, messageID: UUID?, text: String?, order: [UUID]?) async throws {
+        guard records[id]?.sessionID == sessionID else { throw CancellationError() }
+        let opened = try await open(id, workflowOnly: workflowStatus(id).map { $0.phase != "ended" } ?? false)
+        guard records[id]?.sessionID == sessionID, opened.sessionID == sessionID else { throw CancellationError() }
+        try await ApelinService.app.agentQueue(.init(sessionID: sessionID, action: action, messageID: messageID, text: text, order: order))
     }
 
     func stop(_ id: UUID) async throws {
@@ -744,9 +734,8 @@ final class ChatRuntime {
     @discardableResult
     private func settleSending(in id: UUID, against events: [TaskEvent]) -> Bool {
         guard let draftID = records[id]?.draft.id, let echoed = records[id]?.takeEchoed(by: events) else { return false }
-        for (draft, event) in echoed {
-            // persisted-read: one event's field, nothing written back from it
-            let saved = (try? event.payload?["attachments"]?.decode([AgentAttachment].self)) ?? []
+        for (draft, receipt) in echoed {
+            let saved = receipt.attachments
             let sent = ComposerAttachment.wireParts(of: draft.attachments)
             guard saved.count == sent.count else { continue }
             zip(saved, sent).forEach {

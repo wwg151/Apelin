@@ -6,10 +6,10 @@ func checkTurnFollowing() {
     let sent = ComposerDraft(text: "Build it"), busy = [prompt(1, "Earlier"), event(2, "messageStarted")]
     let local = transcript([], sending: [sent]), waiting = transcript(busy, sending: [sent])
     let hostQueued = transcript(busy + [event(3, "queued", ["id": .string(sent.id.uuidString), "text": .string("Build it")])], sending: [sent])
-    check(!waiting.canWithdraw(sent.id) && hostQueued.canWithdraw(sent.id))
+    check(waiting.pendingQueue.messages.isEmpty && hostQueued.pendingQueue.messages.map(\.id) == [sent.id])
     var dropped = hostQueued
     dropped.append([event(4, "queueDropped", ["ids": .array([.string(sent.id.uuidString)])])], attachment: { _ in nil })
-    check(!dropped.canWithdraw(sent.id) && !dropped.messages.contains { $0.isQueued })
+    check(dropped.pendingQueue.messages.isEmpty && !dropped.messages.contains { $0.isQueued })
     let fromRows = transcript([prompt(1, "Review", from: "s1"), prompt(2, "Own"), prompt(3, "Unknown", from: "s2")]).messages
     check(TurnFollowing.turnMessage(in: local.messages) == sent.id && TurnFollowing.turnMessage(in: waiting.messages) != sent.id && TurnFollowing.turnMessage(in: hostQueued.messages) == waiting.messages.first?.id && TurnFollowing.turnMessage(in: fromRows) == fromRows.last { $0.role == .user }?.id && TurnFollowing.turnMessage(in: []) == nil)
 

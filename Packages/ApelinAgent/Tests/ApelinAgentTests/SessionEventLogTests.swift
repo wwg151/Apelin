@@ -1,4 +1,6 @@
 @testable import ApelinAgentWorker
+import struct ApelinProtocol.AgentQueueSnapshot
+import struct ApelinProtocol.ApelinError
 import struct ApelinProtocol.WorkflowModel
 import struct ApelinProtocol.WorkflowRequest
 import Foundation
@@ -61,7 +63,267 @@ struct SessionEventLogTests {
         #expect(consumed == Set([first]))
         let events = try await reopened.records(afterSeq: 0).map(\.event)
         #expect(events.contains(.queuedMessagesDropped(ids: [removed])))
-        #expect(events.suffix(2).elementsEqual([.userMessage(id: first, text: "taken", attachments: [file.attachment]), .queuedMessagesDropped(ids: [second])]))
+        #expect(!events.contains(.queuedMessagesDropped(ids: [second])))
+        let paused = AgentQueueSnapshot(messages: [.init(id: second, text: "pending", attachments: [])], paused: true)
+        #expect(reopened.opened.pendingQueue == paused)
+        let boundary = try await reopened.replayBoundary()
+        #expect(boundary == reopened.opened.lastSeq + 1)
+        #expect(events.dropLast().last == .userMessage(id: first, text: "taken", attachments: [file.attachment]))
+        let live = try await reopened.records(afterSeq: boundary).map(\.event)
+        #expect(live == [.pendingQueue(paused)])
+        let seq = await reopened.lastSeq
+        _ = try await reopened.recoverSupplements(checkpoint)
+        #expect(await reopened.lastSeq == seq)
+        await #expect(throws: ApelinError.self) { _ = try await reopened.takeSupplement(for: checkpoint) }
+        await #expect(throws: ApelinError.self) {
+            try await reopened.manageSupplementQueue(.init(sessionID: id, action: .resume))
+        }
+        var retry = request
+        retry.action = .retry
+        let retried = try WorkflowState.decide(checkpoint, request: retry, text: "retry", id: UUID())
+        try await reopened.saveWorkflow(retried)
+        await reopened.openSupplements(for: retried)
+        await #expect(throws: ApelinError.self) {
+            try await reopened.enqueueSupplement(.init(id: UUID(), text: "late"), request: request)
+        }
+        request.revision = retried.revision
+        for duplicate in [first, second, removed] {
+            try await reopened.enqueueSupplement(.init(id: duplicate, text: "duplicate"), request: request) {
+                throw SessionStoreError.io("duplicate saved attachments")
+            }
+        }
+        #expect(try await reopened.takeSupplement(for: retried)?.id == second)
+        #expect(try await reopened.takeSupplement(for: retried) == nil)
+        await reopened.close()
+        let again = try Self.openLog(home, id)
+        let restored = try await again.readWorkflow()
+        let final = try #require(restored)
+        #expect(final.supplements?.map(\.id) == [first, second])
+        _ = try await again.recoverSupplements(final)
+        let emptyBoundary = try await again.replayBoundary()
+        let liveEmpty = try await again.records(afterSeq: emptyBoundary).map(\.event)
+        #expect(liveEmpty == [.pendingQueue(.init(messages: [], paused: false))])
+        let logEvents = try await again.records(afterSeq: 0).map(\.event)
+        #expect(logEvents.filter { $0 == .userMessage(id: first, text: "taken", attachments: [file.attachment]) }.count == 1)
+        #expect(logEvents.filter { $0 == .userMessage(id: second, text: "pending", attachments: []) }.count == 1)
+        await again.close()
+    }
+
+    private static func phase() -> (WorkflowState, WorkflowRequest) {
+        let model = WorkflowModel(provider: .openAI, model: "test")
+        var request = WorkflowRequest(action: .start, design: model, implementation: model, review: model)
+        let state = WorkflowState(requirement: "goal", choices: request)
+        request.action = .supplement
+        request.revision = state.revision
+        return (state, request)
+    }
+
+    @Test func workflowOrderSteerAndDelete() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let session = UUID().uuidString
+        let log = try Self.openLog(home, session)
+        let (state, request) = Self.phase()
+        await log.openSupplements(for: state)
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID()
+        for id in [a, b, c, d] {
+            try await log.enqueueSupplement(.init(id: id, text: id.uuidString), request: request)
+        }
+        let seq = await log.lastSeq
+        for order in [[a, b, c], [a, b, c, c], [a, b, c, UUID()], [a, b, c, d, d]] {
+            await #expect(throws: ApelinError.self) {
+                try await log.manageSupplementQueue(.init(sessionID: session, action: .reorder, order: order))
+            }
+        }
+        await #expect(throws: ApelinError.self) {
+            try await log.manageSupplementQueue(.init(sessionID: UUID().uuidString, action: .delete, messageID: a))
+        }
+        #expect(await log.lastSeq == seq)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .reorder, order: [c, b, d, a]))
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .delete, messageID: d))
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .steer, messageID: a))
+        try await log.saveWorkflow(state) // Stale worker checkpoint must not overwrite queue changes.
+        let saved = try await log.readWorkflow()
+        #expect(saved?.supplementQueue?.messages.map(\.id) == [a, c, b])
+        #expect(saved?.supplements == nil)
+        let before = try await log.records(afterSeq: 0).map(\.event)
+        #expect(before.allSatisfy { if case .pendingQueue = $0 { true } else { false } })
+        try await log.dropSupplements()
+        await log.close()
+
+        let reopened = try Self.openLog(home, session)
+        let loaded = try await reopened.readWorkflow()
+        let checkpoint = try #require(loaded)
+        _ = try await reopened.recoverSupplements(checkpoint)
+        await reopened.openSupplements(for: checkpoint)
+        try await reopened.enqueueSupplement(.init(id: d, text: "deleted"), request: request)
+        for id in [a, c, b] {
+            #expect(try await reopened.takeSupplement(for: checkpoint)?.id == id)
+        }
+        #expect(try await reopened.takeSupplement(for: checkpoint) == nil)
+        let events = try await reopened.records(afterSeq: 0).map(\.event)
+        #expect(events.last == .pendingQueue(AgentQueueSnapshot(messages: [], paused: false)))
+        #expect(!events.contains(.queuedMessagesDropped(ids: [d])))
+        await #expect(throws: ApelinError.self) {
+            try await reopened.enqueueSupplement(.init(id: UUID(), text: "late"), request: request)
+        }
+        await reopened.close()
+    }
+
+    private static func waitForEditor(_ log: SessionEventLog) async throws {
+        let until = ContinuousClock.now + .seconds(3)
+        while !(await log.waitingForSupplementEdit) {
+            guard ContinuousClock.now < until else { throw SessionStoreError.io("boundary did not wait for editor") }
+            await Task.yield()
+        }
+    }
+
+    @Test func workflowEditCharacterLimit() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let session = UUID().uuidString, id = UUID()
+        let log = try Self.openLog(home, session)
+        let (state, request) = Self.phase()
+        await log.openSupplements(for: state)
+        try await log.enqueueSupplement(.init(id: id, text: "original"), request: request)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .hold, messageID: id))
+        let seq = await log.lastSeq
+        let limit = String(repeating: "字", count: 199_999) + "👩‍💻"
+        do {
+            try await log.manageSupplementQueue(.init(sessionID: session, action: .edit, messageID: id, text: limit + "!"))
+            Issue.record("Accepted a 200,001-character follow-up")
+        } catch let error as ApelinError {
+            #expect(error.code == .badRequest)
+        }
+        let queue = try await log.readWorkflow()?.supplementQueue
+        #expect(queue?.editing == id && queue?.messages.first?.text == "original")
+        #expect(await log.lastSeq == seq)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .edit, messageID: id, text: limit))
+        #expect(try await log.takeSupplement(for: state)?.text == limit)
+        await log.close()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func workflowEditBlocksBoundaryAndKeepsFiles() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let session = UUID().uuidString, a = UUID(), b = UUID()
+        let log = try Self.openLog(home, session)
+        let (state, request) = Self.phase()
+        await log.openSupplements(for: state)
+        let root = try ScopedRoot(home.projectURL)
+        let file = try WorkflowFile.save(PromptFile(name: "a.txt", mimeType: "text/plain", data: Data([65])), in: root)
+        try await log.enqueueSupplement(.init(id: a, text: "draft", files: [file]), request: request)
+        try await log.enqueueSupplement(.init(id: b, text: "second"), request: request)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .hold, messageID: a))
+        let boundary = Task { try await log.takeSupplement(for: state) }
+        defer { boundary.cancel() }
+        try await Self.waitForEditor(log)
+        await #expect(throws: ApelinError.self) {
+            try await log.manageSupplementQueue(.init(sessionID: session, action: .resume, messageID: b))
+        }
+        await #expect(throws: ApelinError.self) {
+            try await log.manageSupplementQueue(.init(sessionID: session, action: .steer, messageID: a))
+        }
+        var advanced = state
+        advanced.phase = .approval
+        await #expect(throws: ApelinError.self) { try await log.saveWorkflow(advanced) }
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .hold, messageID: a))
+        await #expect(throws: ApelinError.self) {
+            try await log.manageSupplementQueue(.init(sessionID: session, action: .hold, messageID: b))
+        }
+        #expect(await log.waitingForSupplementEdit)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .edit, messageID: a, text: "updated"))
+        let item = try await boundary.value
+        #expect(item?.id == a && item?.text == "updated")
+        #expect(item?.attachments == [file.attachment])
+        #expect(try item?.files?.first?.read(in: root).data == Data([65]))
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .hold, messageID: b))
+        await #expect(throws: ApelinError.self) {
+            try await log.manageSupplementQueue(.init(sessionID: session, action: .edit, messageID: b, text: "  \n"))
+        }
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .resume, messageID: b))
+        #expect(try await log.takeSupplement(for: state)?.text == "second")
+        await log.close()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func workflowSteerPastEditorAndCancelWorkflow() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let session = UUID().uuidString, a = UUID(), b = UUID()
+        let log = try Self.openLog(home, session)
+        let (state, request) = Self.phase()
+        await log.openSupplements(for: state)
+        try await log.enqueueSupplement(.init(id: a, text: "held"), request: request)
+        try await log.enqueueSupplement(.init(id: b, text: "urgent"), request: request)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .hold, messageID: a))
+        let boundary = Task { try await log.takeSupplement(for: state) }
+        defer { boundary.cancel() }
+        try await Self.waitForEditor(log)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .steer, messageID: b))
+        #expect(try await boundary.value?.id == b)
+        let next = Task { try await log.takeSupplement(for: state) }
+        defer { next.cancel() }
+        try await Self.waitForEditor(log)
+        next.cancel()
+        await #expect(throws: CancellationError.self) { _ = try await next.value }
+        try await log.dropSupplements()
+        var cancel = request
+        cancel.action = .cancel
+        let ended = try WorkflowState.decide(state, request: cancel, text: "cancel", id: UUID())
+        try await log.saveWorkflow(ended)
+        let saved = try await log.readWorkflow()
+        #expect(saved?.supplementQueue?.messages.isEmpty == true)
+        #expect(saved?.supplements?.map(\.id) == [b])
+        let events = try await log.records(afterSeq: 0).map(\.event)
+        #expect(events.last == .pendingQueue(.init(messages: [], paused: false)))
+        await log.close()
+        let url = home.dataRoot.sessions.appendingPathComponent(session).appendingPathComponent("events.jsonl")
+        let data = try Data(contentsOf: url)
+        let previous = try #require(data.dropLast().lastIndex(of: 10))
+        try Data(data[...previous]).write(to: url)
+        let reopened = try Self.openLog(home, session)
+        #expect(try await reopened.readWorkflow()?.phase == .ended)
+        let repaired = try await reopened.records(afterSeq: 0).map(\.event)
+        #expect(repaired == events)
+        let historyEnd = try await reopened.replayBoundary()
+        #expect(historyEnd == reopened.opened.lastSeq)
+        let live = try await reopened.records(afterSeq: historyEnd).map(\.event)
+        #expect(live == [.pendingQueue(.init(messages: [], paused: false))])
+        await reopened.close()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func workflowAbortAndRecoveryDuringEdit() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let session = UUID().uuidString, id = UUID()
+        let log = try Self.openLog(home, session)
+        let (state, request) = Self.phase()
+        await log.openSupplements(for: state)
+        try await log.enqueueSupplement(.init(id: id, text: "original"), request: request)
+        try await log.manageSupplementQueue(.init(sessionID: session, action: .hold, messageID: id))
+        let boundary = Task { try await log.takeSupplement(for: state) }
+        defer { boundary.cancel() }
+        try await Self.waitForEditor(log)
+        try await log.dropSupplements()
+        await #expect(throws: ApelinError.self) { _ = try await boundary.value }
+        var paused = state
+        paused.revision = UUID()
+        try await log.saveWorkflow(paused)
+        await log.close()
+        // Simulate a crash between checkpoint rename and snapshot publication.
+        let url = home.dataRoot.sessions.appendingPathComponent(session).appendingPathComponent("events.jsonl")
+        try Data().write(to: url)
+        let reopened = try Self.openLog(home, session)
+        let saved = try await reopened.readWorkflow()
+        let checkpoint = try #require(saved)
+        let consumed = try await reopened.recoverSupplements(checkpoint)
+        #expect(consumed.isEmpty)
+        let events = try await reopened.records(afterSeq: 0).map(\.event)
+        #expect(events == [.pendingQueue(.init(messages: [.init(id: id, text: "original", attachments: [])], paused: true))])
+        await #expect(throws: ApelinError.self) { _ = try await reopened.takeSupplement(for: checkpoint) }
+        await reopened.openSupplements(for: checkpoint)
+        await #expect(throws: ApelinError.self) { _ = try await reopened.takeSupplement(for: state) }
+        #expect(try await reopened.takeSupplement(for: checkpoint)?.id == id)
         await reopened.close()
     }
 
@@ -157,7 +419,8 @@ struct SessionEventLogTests {
         }
         let needed: [AgentSessionEvent] = [
             .userMessage(id: UUID(), text: "Hi", attachments: []), .userMessageQueued(id: UUID(), text: "More", attachments: []),
-            .queuedMessagesDropped(ids: [UUID()]), .titleUpdated("A title"), .approvalRequested(Self.approval("asked")),
+            .queuedMessagesDropped(ids: [UUID()]), .pendingQueue(.init(messages: [], paused: false)),
+            .titleUpdated("A title"), .approvalRequested(Self.approval("asked")),
             .approvalResolved(requestID: "asked", decision: .deny(reason: "no")),
         ]
         let names = try needed.map(kind)

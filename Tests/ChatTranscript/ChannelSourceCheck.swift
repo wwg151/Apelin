@@ -27,9 +27,9 @@ func checkChannelConversationSource() {
         "id": .string(fromPhone.uuidString), "text": .string("From the phone"),
         "source": .string(ChatChannel.weChat),
     ])])
-    precondition(waitingPhone.messages.first { $0.id == fromPhone }?.sender == weChat
-                    && waitingPhone.messages.first { $0.id == fromPhone }?.isQueued == true,
-                 "a queued message from the phone is marked")
+    precondition(waitingPhone.messages.isEmpty && waitingPhone.pendingQueue.messages.first?.id == fromPhone
+                    && waitingPhone.pendingQueue.messages.first?.source == ChatChannel.weChat,
+                 "the queue preserves the source until delivery")
     let answeredPhone = transcript([
         event(1, "prompt", [
             "id": .string(fromPhone.uuidString), "text": .string("From the phone"),

@@ -458,6 +458,55 @@ public struct AgentSteerRequest: OperationRequest {
     }
 }
 
+/// A waiting message's files are already owned by the session. Editing replaces text only.
+public struct AgentQueueItem: Codable, Hashable, Sendable, Identifiable {
+    public var id: UUID
+    public var text: String
+    public var attachments: [AgentAttachment]
+    public var editing: Bool
+    public var source: String?
+
+    public init(id: UUID, text: String, attachments: [AgentAttachment] = [], editing: Bool = false, source: String? = nil) {
+        self.id = id
+        self.text = text
+        self.attachments = attachments
+        self.editing = editing
+        self.source = source
+    }
+}
+
+public struct AgentQueueSnapshot: Codable, Hashable, Sendable {
+    public var messages: [AgentQueueItem]
+    public var paused: Bool
+
+    public init(messages: [AgentQueueItem] = [], paused: Bool = false) {
+        self.messages = messages
+        self.paused = paused
+    }
+}
+
+public struct AgentQueueRequest: OperationRequest {
+    public typealias Response = Acknowledged
+    public static let operation = AppOperation.agentQueue
+    public enum Action: String, Codable, Hashable, Sendable {
+        case steer, edit, delete, reorder, hold, resume
+    }
+
+    public var sessionID: String
+    public var action: Action
+    public var messageID: UUID?
+    public var text: String?
+    public var order: [UUID]?
+
+    public init(sessionID: String, action: Action, messageID: UUID? = nil, text: String? = nil, order: [UUID]? = nil) {
+        self.sessionID = sessionID
+        self.action = action
+        self.messageID = messageID
+        self.text = text
+        self.order = order
+    }
+}
+
 public struct AgentWithdrawRequest: OperationRequest {
     public typealias Response = Acknowledged
     public static let operation = AppOperation.agentWithdraw
@@ -795,6 +844,10 @@ public enum ErrorDescription {
 public extension ApelinService {
     func agentOpen(_ request: AgentOpenRequest = AgentOpenRequest()) async throws -> AgentOpenResponse {
         try await send(request)
+    }
+
+    func agentQueue(_ request: AgentQueueRequest) async throws {
+        _ = try await send(request)
     }
 
     func agentWithdraw(sessionID: String, messageID: UUID) async throws {

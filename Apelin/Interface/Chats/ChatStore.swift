@@ -12,6 +12,20 @@ struct ChatRecord: Codable, Sendable {
     var events: [TaskEvent] = []
     /// Optimistic in-flight sends kept on disk until echoed, oldest first.
     var sending: [ComposerDraft]?
+    /// A delayed receipt may clear only the unmodified draft we put back.
+    struct Reclaimed: Codable, Sendable, Equatable {
+        let id: UUID
+        let text: String
+        let attachments: [UUID]
+
+        init(_ draft: ComposerDraft) {
+            id = draft.id
+            text = draft.text
+            attachments = draft.attachments.map(\.id)
+        }
+    }
+
+    var reclaimed: Reclaimed?
     /// Tracks a reopened session's history replay so `take` reads past duplicates.
     var replay: SessionReplay?
     /// A confirmed stop without a terminal event. Replayed duplicates don't start a new turn.
@@ -149,6 +163,9 @@ struct SessionReplay: Codable, Sendable {
 
     mutating func replays(_ event: TaskEvent) -> Bool {
         guard !ChatTranscript.endsTask(event) else { return false }
+        // A re-open republishes the authoritative list after replay, even
+        // when no prompt follows and even when the list is now empty.
+        if event.kind == "pendingQueue" { return event.payload?["historical"] == .bool(true) }
         if event.kind == Self.compactionKind {
             guard let remaining = compactions, remaining > 0 else { return false }
             compactions = remaining - 1
@@ -173,22 +190,34 @@ extension ChatRecord {
         replay?.cursor ?? events.last?.seq ?? .start
     }
 
-    mutating func submit(_ message: ComposerDraft, at now: Date = Date()) {
-        sending = (sending ?? []) + [message]
-        draft = draft.id == message.id ? ComposerDraft() : draft
+    @discardableResult
+    mutating func submit(_ message: ComposerDraft, at now: Date = Date()) -> ComposerDraft {
+        var outgoing = message
+        if let reclaimed, reclaimed.id == message.id {
+            // Keep the editor identity stable while files are importing. Only
+            // fork the wire ID when actually submitting a changed recovery.
+            if reclaimed != Reclaimed(message) { outgoing.id = UUID() }
+            self.reclaimed = nil
+        }
+        sending = (sending ?? []) + [outgoing]
+        if draft.id == message.id { draft = ComposerDraft() }
         summary.lastInteraction = now
         summary.markRead()
+        return outgoing
     }
 
-    mutating func takeEchoed(by events: [TaskEvent]) -> [(draft: ComposerDraft, event: TaskEvent)] {
-        var echoed: [(draft: ComposerDraft, event: TaskEvent)] = []
+    mutating func takeEchoed(by events: [TaskEvent]) -> [(draft: ComposerDraft, receipt: AgentQueueItem)] {
+        guard isSending || !draft.text.isEmpty || !draft.attachments.isEmpty else { return [] }
+        var echoed: [(draft: ComposerDraft, receipt: AgentQueueItem)] = []
         for event in events {
-            guard let id = ChatTranscript.userMessageID(of: event) else { continue }
-            if let index = sending?.firstIndex(where: { $0.id == id }), let draft = sending?.remove(at: index) {
-                echoed.append((draft, event))
-            }
-            if draft.id == id, draft.text == event.payload?["text"]?.stringValue ?? "" {
-                draft = ComposerDraft()
+            for receipt in ChatTranscript.receipts(event) {
+                if let index = sending?.firstIndex(where: { $0.id == receipt.id }), let sent = sending?.remove(at: index) {
+                    echoed.append((sent, receipt))
+                }
+                if draft.id == receipt.id, reclaimed == Reclaimed(draft) {
+                    draft = ComposerDraft()
+                    reclaimed = nil
+                }
             }
         }
         sending = sending?.isEmpty == true ? nil : sending
@@ -198,9 +227,12 @@ extension ChatRecord {
     mutating func takeBack(_ message: ComposerDraft) -> Bool {
         sending?.removeAll { $0.id == message.id }
         sending = sending?.isEmpty == true ? nil : sending
-        guard !events.contains(where: { ChatTranscript.userMessageID(of: $0) == message.id }),
+        guard !events.reversed().contains(where: { event in
+            ChatTranscript.receipts(event).contains { $0.id == message.id }
+        }),
               draft.text.isEmpty, draft.attachments.isEmpty else { return false }
         draft = message
+        reclaimed = Reclaimed(message)
         return true
     }
 
@@ -257,6 +289,7 @@ extension ChatRecord {
             text: parts.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n"),
             attachments: parts.flatMap(\.attachments),
         )
+        reclaimed = parts.count == 1 ? Reclaimed(draft) : nil
     }
 }
 

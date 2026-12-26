@@ -12,7 +12,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
     case logStream, crashList, crashOpen, crashSymbolicate
     case confirmLoaded, confirmLoadedAttach, confirmLoadedCancel, captureScreen, readUITree, uiAction
     case devicePasscodeState, devicePasscodeSave, devicePasscodeRemove
-    case agentOpen, agentPrompt, agentSteer, agentWithdraw, agentAbort, agentCompact, agentConfigure, agentApprove, agentUpdatePolicy, agentAttach, agentList, agentClose
+    case agentOpen, agentPrompt, agentSteer, agentQueue, agentWithdraw, agentAbort, agentCompact, agentConfigure, agentApprove, agentUpdatePolicy, agentAttach, agentList, agentClose
     case agentRunCode, agentCredentialImport, agentAccountList, agentRewritePrompt, agentSkillList, agentAPIConfiguration
     case agentModelList, agentModelActivate, agentSignIn, agentSignInRespond, agentSignInCancel, agentSignOut
     case toolHostOpen, toolHostClose, toolHostCall
@@ -46,7 +46,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .logStream, .crashList, .crashOpen, .crashSymbolicate: .logs
         case .confirmLoaded, .confirmLoadedAttach, .confirmLoadedCancel, .captureScreen, .readUITree, .uiAction,
              .devicePasscodeState, .devicePasscodeSave, .devicePasscodeRemove: .diagnostics
-        case .agentOpen, .agentPrompt, .agentSteer, .agentWithdraw, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach, .agentList,
+        case .agentOpen, .agentPrompt, .agentSteer, .agentQueue, .agentWithdraw, .agentAbort, .agentCompact, .agentConfigure, .agentApprove, .agentUpdatePolicy, .agentAttach, .agentList,
              .agentClose, .agentRunCode, .agentCredentialImport, .agentAccountList, .agentRewritePrompt, .agentSkillList, .agentAPIConfiguration,
              .agentModelList, .agentModelActivate, .agentSignIn, .agentSignInRespond, .agentSignInCancel, .agentSignOut: .agent
         case .toolHostOpen, .toolHostClose, .toolHostCall: .toolHost
@@ -119,6 +119,7 @@ public enum AppOperation: String, Codable, CaseIterable, Sendable {
         case .devicePasscodeRemove: DevicePasscodeRemoveRequest.self
         case .agentOpen: AgentOpenRequest.self
         case .agentPrompt: AgentPromptRequest.self
+        case .agentQueue: AgentQueueRequest.self
         case .agentWithdraw: AgentWithdrawRequest.self
         case .agentSteer: AgentSteerRequest.self
         case .agentAbort: AgentAbortRequest.self

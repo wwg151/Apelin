@@ -137,7 +137,13 @@ struct ScriptedSessionTests {
             let attachments = try #require(saved?.supplements?.first?.attachments)
             #expect(attachments.map(\.name) == ["logs.txt"])
             #expect(seen.withValue { $0 }.contains("logs.txt"))
-            #expect(events.filter { $0 == .userMessageQueued(id: id, text: "keep logs", attachments: attachments) }.count == 1)
+            let waiting = AgentQueueItem(id: id, text: "keep logs", attachments: attachments)
+            let snapshots = events.compactMap { event -> AgentQueueSnapshot? in
+                guard case let .pendingQueue(snapshot) = event else { return nil }
+                return snapshot
+            }
+            #expect(snapshots == [.init(messages: [waiting]), .init()])
+            #expect(!events.contains { if case .userMessageQueued = $0 { return true }; return false })
             #expect(events.filter { $0 == .userMessage(id: id, text: "keep logs", attachments: attachments) }.count == 1)
             let late = AgentPromptRequest(sessionID: session.id, text: "late", messageID: UUID(), workflow: request)
             await #expect(throws: ApelinError.self) {
@@ -481,7 +487,7 @@ struct ScriptedSessionTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `abort while waiting, queued message during run, and queued message dropped on abort behave cleanly`() async throws {
+    func `abort while waiting, legacy withdrawal, explicit steer and queue pause behave cleanly`() async throws {
         try await Self.withFaux { home, faux in
             faux.setResponses([Self.removalStep, .message(fauxAssistantMessage("never reached"))])
             let fake = FakeHost.standard()
@@ -499,17 +505,16 @@ struct ScriptedSessionTests {
                 try await s2.prompt("and keep the logs", messageID: withdrawn)
                 try await s2.prompt("and keep the logs", messageID: queuedID)
                 try await s2.withdraw(withdrawn)
+                try await s2.manageQueue(.init(sessionID: s2.id, action: .steer, messageID: queuedID))
                 try await s2.approve(requestID: req.id, decision: .approve(.once))
             }
             #expect(e2.contains(.queuedMessagesDropped(ids: [withdrawn])))
+            #expect(!e2.contains { if case .userMessageQueued = $0 { return true }; return false })
             #expect(!e2.contains(.userMessage(id: withdrawn, text: "and keep the logs", attachments: [])))
-            let queuedAt = try #require(e2.firstIndex {
-                if case .userMessageQueued(queuedID, "and keep the logs", _, _) = $0 {
-                    true
-                } else {
-                    false
-                }
-            })
+            let waiting = AgentQueueItem(id: queuedID, text: "and keep the logs")
+            let queuedAt = try #require(e2.firstIndex(of: .pendingQueue(.init(messages: [waiting]))))
+            #expect(e2.contains(.pendingQueue(.init())))
+            #expect(e2.filter { $0 == .userMessage(id: queuedID, text: waiting.text, attachments: []) }.count == 1)
             let takenAt = try #require(e2.firstIndex {
                 if case .userMessage(queuedID, "and keep the logs", _, _) = $0 {
                     true
@@ -534,7 +539,9 @@ struct ScriptedSessionTests {
                 try await s3.prompt("and keep the logs", messageID: droppedID)
                 await s3.abort()
             }
-            #expect(e3.contains(.queuedMessagesDropped(ids: [droppedID])))
+            let paused = AgentQueueSnapshot(messages: [.init(id: droppedID, text: "and keep the logs")], paused: true)
+            #expect(e3.contains(.pendingQueue(paused)))
+            #expect(!e3.contains { if case .queuedMessagesDropped = $0 { return true }; return false })
             await s3.waitForIdle()
             let recorded = try await s3.log.records(afterSeq: 0).map(\.event)
             #expect(recorded.count(where: { $0 == .finished(reason: .aborted) }) == 1 && !recorded.contains {
@@ -549,7 +556,7 @@ struct ScriptedSessionTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `a message queued when the run fails starts the next run, and is read once`() async throws {
+    func `a failed run pauses the queue until explicit resume then reads each message once`() async throws {
         try await Self.withFaux { home, faux in
             let entered = AsyncStream<Void>.makeStream()
             let queued = AsyncStream<Void>.makeStream()
@@ -586,6 +593,12 @@ struct ScriptedSessionTests {
             let later = UUID()
             try await session.prompt("and keep the logs", messageID: later)
             queued.continuation.yield()
+            await session.waitForIdle()
+            let paused = AgentQueueSnapshot(messages: [.init(id: later, text: "and keep the logs")], paused: true)
+            let beforeResume = try await session.log.records(afterSeq: 0).map(\.event)
+            #expect(beforeResume.suffix(2).elementsEqual([.pendingQueue(paused), .finished(reason: .failed)]))
+            #expect(seen.withValue { $0 }.isEmpty)
+            try await session.manageQueue(.init(sessionID: session.id, action: .resume))
             var events: [AgentSessionEvent] = []
             var finished: [FinishReason] = []
             for await record in stream {

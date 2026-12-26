@@ -130,6 +130,14 @@ func checkChatAdoption() {
     print("ok: agent conversation adoption")
 }
 
+private func queueEvent(_ seq: UInt64, _ items: [AgentQueueItem], paused: Bool = false, historical: Bool = false) throws -> TaskEvent {
+    let data = try JSONCoding.encode(items)
+    return event(seq, "pendingQueue", [
+        "messages": try JSONCoding.decode(JSONValue.self, from: data),
+        "paused": .bool(paused), "historical": historical ? .bool(true) : nil,
+    ])
+}
+
 func checkSendingAndReclaim() throws {
     let file = ComposerAttachment(name: "notes.md", data: Data("notes".utf8), text: "notes")
     let sent = ComposerDraft(text: "Build it", attachments: [file]), second = ComposerDraft(text: "And test it"), sentEcho = prompt(1, "Build it", id: sent.id)
@@ -147,6 +155,25 @@ func checkSendingAndReclaim() throws {
     _ = sending.takeEchoed(by: [event(2, "queued", ["id": .string(second.id.uuidString), "text": .string("And test it")])])
     check(sending.sending == nil)
 
+    let other = ComposerDraft(text: second.text, attachments: [ComposerAttachment(name: file.name, data: Data("other".utf8))])
+    var queued = rec([sent, other])
+    let items = [other, sent].map { draft in
+        AgentQueueItem(id: draft.id, text: draft.text, attachments: [
+            AgentAttachment(path: draft.id.uuidString, name: file.name, mimeType: "text/markdown"),
+        ])
+    }
+    let receipt = try queueEvent(1, items)
+    let invalid = try queueEvent(2, [items[0], items[0]])
+    check(queued.takeEchoed(by: [invalid]).isEmpty && queued.isSending)
+    let echoes = queued.takeEchoed(by: [receipt, receipt])
+    check(echoes.map(\.draft.id) == [other.id, sent.id] && !queued.isSending)
+    check(echoes.allSatisfy { $0.receipt.attachments.first?.path == $0.draft.id.uuidString })
+    queued.events.append(receipt)
+    check(!queued.takeBack(sent) && queued.draft.submission == nil)
+    var acknowledged = rec([sent, other], events: [receipt])
+    acknowledged.reclaimUnsent()
+    check(!acknowledged.isSending && acknowledged.draft.submission == nil)
+
     var failed = rec(), typedSince = rec(draft: ComposerDraft(text: "Next")), recordedFirst = rec(events: [sentEcho])
     check(failed.takeBack(sent) && failed.sending == nil && failed.draft.id == sent.id && failed.draft.text == "Build it" && failed.draft.attachments == [file] && transcript(failed.events, sending: failed.sending ?? []).messages.isEmpty)
     check(!typedSince.takeBack(sent) && typedSince.draft.text == "Next" && typedSince.sending == nil && !recordedFirst.takeBack(sent) && recordedFirst.draft.text.isEmpty)
@@ -160,6 +187,18 @@ func checkSendingAndReclaim() throws {
     merged.reclaimUnsent()
     settled.reclaimUnsent()
     check(edited.draft.text == "Build it twice" && merged.draft.text == "Build it\n\nTyped after" && merged.draft.attachments == [file] && settled.sending == nil && settled.draft.text.isEmpty)
+
+    var retry = rec()
+    retry.reclaimUnsent()
+    var replaced = try roundTrip(retry)
+    let replacement = ComposerAttachment(name: file.name, data: Data("changed".utf8))
+    replaced.draft.attachments = [replacement]
+    _ = replaced.takeEchoed(by: [sentEcho, sentEcho])
+    check(replaced.draft.id == sent.id && replaced.draft.attachments == [replacement])
+    let outgoing = replaced.submit(replaced.draft)
+    check(outgoing.id != sent.id && replaced.sending?.first?.id == outgoing.id && replaced.draft.attachments.isEmpty)
+    check(replaced.takeEchoed(by: [sentEcho]).isEmpty && replaced.isSending)
+    check(retry.submit(sent).id == sent.id && edited.submit(edited.draft).id != sent.id)
 
     let stored = try JSONEncoder().encode(killed), reread = try JSONDecoder().decode(ChatRecord.self, from: stored)
     var pending = killed
@@ -219,6 +258,32 @@ func checkReopenAndReplay() throws {
     var compacted = makeRecord("Long", events: compactionReplay, task: agentTask())
     compacted.reopen(as: agentTask())
     check(compacted.take(compactionReplay).isEmpty && compacted.take([event(15, "compactionStarted"), event(16, "compactionFinished", ["outcome": .string("tooShort")])]).map(\.kind) == ["compactionStarted", "compactionFinished"])
+    let waiting = AgentQueueItem(id: sent.id, text: sent.text, editing: true)
+    let cached = try queueEvent(1, [waiting])
+    let historicalEmpty = try queueEvent(1, [], historical: true)
+    let restored = try queueEvent(2, [.init(id: sent.id, text: sent.text)], paused: true)
+    var recovering = makeRecord(events: [cached], task: agentTask())
+    recovering.reopen(as: agentTask())
+    check(recovering.take([historicalEmpty]).isEmpty && recovering.cursor == EventSeq(1))
+    check(transcript(recovering.events).pendingQueue.messages == [waiting])
+    var restarted = try roundTrip(recovering)
+    check(restarted.take([historicalEmpty, restored]) == [restored])
+    let paused = transcript(restarted.events).pendingQueue
+    check(paused.paused && paused.messages.map(\.id) == [sent.id] && paused.messages.first?.editing == false)
+    restarted.reopen(as: agentTask())
+    let historicalItem = try queueEvent(2, [waiting], historical: true)
+    let cleared = try queueEvent(3, [])
+    check(restarted.take([historicalEmpty, historicalItem, cleared]) == [cleared])
+    check(restarted.take([cleared]).isEmpty && transcript(restarted.events).pendingQueue == AgentQueueSnapshot())
+
+    var stopped = ChatTranscript()
+    stopped.append([cached], stoppedWithoutEnd: true, attachment: { _ in nil })
+    check(stopped.pendingQueue == paused)
+    check(transcript([cached, stateEvent(2, .interrupted)]).pendingQueue == paused)
+    check(!transcript([cached, event(2, "finished")]).pendingQueue.paused)
+    let delivered = transcript([cached, prompt(2, sent.text, id: sent.id), restored])
+    check(delivered.pendingQueue == AgentQueueSnapshot())
+    check(delivered.messages.filter { $0.role == .user }.map(\.id) == [sent.id])
     print("ok: reopened session replay skips history and preserves row identities")
 }
 

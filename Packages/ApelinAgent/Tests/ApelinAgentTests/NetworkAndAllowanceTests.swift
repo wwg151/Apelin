@@ -353,7 +353,7 @@ struct SpentAllowanceTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `session stops on spent allowance, retries bursts, and drops messages queued behind spent allowance`() async throws {
+    func `session stops on spent allowance, retries bursts, and pauses messages queued behind spent allowance`() async throws {
         let started = Date()
         let (spentEvents, spentReqs) = try await Self.standInRun([Self.copilotAllowance])
         #expect(Date().timeIntervalSince(started) < 10 && spentReqs == 1 && !spentEvents.contains(.reconnecting))
@@ -369,7 +369,10 @@ struct SpentAllowanceTests {
             try await Task.sleep(for: .milliseconds(300))
             try await session.prompt("And this", messageID: queued)
         }, afterRun: { _ in try await Task.sleep(for: .milliseconds(300)) })
-        #expect(dropEvents.contains(.queuedMessagesDropped(ids: [queued])) && dropEvents.count(where: {
+        let waiting = AgentQueueItem(id: queued, text: "And this")
+        #expect(dropEvents.suffix(2).elementsEqual([.pendingQueue(.init(messages: [waiting], paused: true)), .finished(reason: .failed)]))
+        #expect(!dropEvents.contains { if case .queuedMessagesDropped = $0 { return true }; return false })
+        #expect(!dropEvents.contains(.userMessage(id: queued, text: waiting.text, attachments: [])) && dropEvents.count(where: {
             if case .finished = $0 {
                 true
             } else {

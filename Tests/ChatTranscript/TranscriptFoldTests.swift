@@ -138,7 +138,7 @@ private func noteCoverage(_ built: ChatTranscript, events: [TaskEvent], sending:
     let flags = [
         built.quietDeadline != nil, now != nil && built.isWorking && built.quietDeadline == nil && transcript(events).quietDeadline != nil,
         rows.contains { $0.receivedTokens != nil }, rows.contains(where: \.receivedSettles), built.isCompacting,
-        rows.contains { $0.role == .compaction && !$0.text.isEmpty }, rows.contains { r in r.isQueued && !sending.contains { $0.id == r.id } },
+        rows.contains { $0.role == .compaction && !$0.text.isEmpty }, !built.pendingQueue.messages.isEmpty,
         sending.contains { d in rows.contains { $0.id == d.id && $0.text == d.text } },
         rows.contains { $0.trace.contains { $0.role == .approval(.approve) || $0.role == .approval(.deny) } },
         rows.contains { $0.sender != nil }, rows.contains { !$0.attachments.isEmpty },
@@ -194,7 +194,8 @@ private func checkCache(seed: UInt64, states: inout Int, mask: inout UInt16) {
 }
 
 private func expectSame(_ folded: ChatTranscript, _ built: ChatTranscript, _ context: String) {
-    guard folded.messages == built.messages, folded.isWorking == built.isWorking, folded.isCompacting == built.isCompacting,
+    guard folded.messages == built.messages, folded.pendingQueue == built.pendingQueue,
+          folded.isWorking == built.isWorking, folded.isCompacting == built.isCompacting,
           folded.approvalIDs == built.approvalIDs, folded.quietDeadline == built.quietDeadline, folded.eventCount == built.eventCount,
           folded.messages.map(\.receivedTokens) == built.messages.map(\.receivedTokens)
     else {

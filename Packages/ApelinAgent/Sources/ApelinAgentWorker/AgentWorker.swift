@@ -51,7 +51,6 @@ public enum AgentWorker {
                 if let defaults = prompt.modelDefaults {
                     await session.setModelDefaults(defaults)
                 }
-                await session.applyRunMode(prompt.runMode ?? .build, approvalMode: prompt.approvalMode)
                 if let asks = prompt.asksBeforeScreen {
                     await session.setAsksBeforeScreen(asks)
                 }
@@ -67,7 +66,7 @@ public enum AgentWorker {
                 if let group = prompt.modelGroup, group.members.isEmpty {
                     throw ApelinError(.badRequest, "Empty model group / 模型组为空")
                 }
-                if let provider = prompt.modelGroup?.members.first?.provider ?? prompt.provider {
+                if let provider = prompt.modelGroup?.members.first?.provider ?? prompt.provider, await session.canConfigureModel {
                     do {
                         let applied = try await session.configure(
                             provider: AgentWorker.provider(AgentOpenRequest(provider: provider, model: prompt.modelGroup?.members.first?.model ?? prompt.model)),
@@ -85,9 +84,10 @@ public enum AgentWorker {
                 } else {
                     nil
                 }
-                try await session.prompt(prompt.text, messageID: prompt.messageID, files: files, from: sender, source: prompt.source, runMode: prompt.runMode)
+                try await session.prompt(prompt.text, messageID: prompt.messageID, files: files, from: sender, source: prompt.source, runMode: prompt.runMode, request: prompt)
                 await session.generateTitle(for: prompt.text)
             }
+        case .agentQueue: await serveAcknowledged(AgentQueueRequest.self, request) { try await state.session($0.sessionID).manageQueue($0) }
         case .agentWithdraw: await serveAcknowledged(AgentWithdrawRequest.self, request) { try await state.session($0.sessionID).withdraw($0.messageID) }
         case .agentSteer: await serveAcknowledged(AgentSteerRequest.self, request) { try await state.session($0.sessionID).steer($0.text) }
         case .agentAbort: await serveAcknowledged(AgentAbortRequest.self, request) { try await state.stop($0.sessionID) }
@@ -432,6 +432,7 @@ actor EventRelay {
         switch event {
         case let .userMessage(id, text, attachments, source): return messageEvent("prompt", id, text, attachments, source)
         case let .userMessageQueued(id, text, attachments, source): return messageEvent("queued", id, text, attachments, source)
+        case let .pendingQueue(snapshot): return [("pendingQueue", encode(snapshot))]
         case let .queuedMessagesDropped(ids): return [("queueDropped", .object(["ids": .array(ids.map { .string($0.uuidString) })]))]
         case let .promptSubmitted(text, from): return [("prompt", object(("text", .string(text)), ("from", from.map(ApelinCore.JSONValue.string))))]
         case let .titleUpdated(text): return [("title", .object(["text": .string(text)]))]

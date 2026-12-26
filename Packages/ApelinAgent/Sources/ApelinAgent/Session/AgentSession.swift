@@ -23,6 +23,7 @@ actor AgentSession {
     /// The run mode the composer's pill set for the messages coming in.
     private var runMode: AgentRunMode = .build
     private let agent: Agent
+    private let modelChoice: SessionModelChoice
     private let groupRouter: ModelGroupRouter
     private var modelGroup: AgentModelGroup?
     private var groupCredentials: any CredentialSource
@@ -32,8 +33,13 @@ actor AgentSession {
     private var toolExtensions: ToolExtensionOffer
     private var unsubscribe: Unsubscribe?
     private var runTask: Task<Void, Never>?
-    /// True after a run's loop returns until its end is recorded; prevents steering into a finishing run.
-    private var runEnding = false
+    // Reserve an idle send before the first log suspension. Only a live
+    // ordinary model loop accepts an explicit steer, never its preparation.
+    private var starting = false
+    private var activeRun: UUID?
+    private var closing = false
+    private var resumeAfterStop = false
+    private var queueWriteFailed = false
     private var workflowOpen = false
     private var workflowBusy = false
     private var workflowAgent: Agent?
@@ -54,7 +60,10 @@ actor AgentSession {
     private var projectContextGiven = false
     private var aborted = false
     private var submitted: Set<UUID> = []
-    private var queued: [QueuedMessage] = []
+    private var pendingQueue: PendingQueue
+    private var selection: PendingQueue.Selection
+    private var openingInput: PendingQueue.Entry?
+    private var steering: [(message: UserMessage, id: UUID?)] = []
     /// Snapshot of what the system prompt plus subsequent `<system-state>` deltas have told the model.
     private var told: PromptState
     /// Pending one-shot host-restart warning for the next message (`SystemState.restartNote`).
@@ -68,7 +77,7 @@ actor AgentSession {
     private var snapshotStale = false
     private var ownCalls: [String: (tool: AgentToolName, arguments: KWWKAI.JSONValue)] = [:]
     private var output = OutputTally()
-    private var runFailure: ApelinError.Reason?
+    private var runFailed = false
 
     static let maximumTitleMisses = 3
     static let maximumSkillProblemEvents = 3
@@ -76,17 +85,6 @@ actor AgentSession {
     static let maximumAttachmentBytes = 32 * 1024 * 1024
     private static let repositoryStatusWait: Double = 3
     private static let abandonedApproval = ApprovalDecision.deny(reason: "the session restarted")
-
-    private struct QueuedMessage {
-        var id: UUID
-        var text: String
-        var attachments: [AgentAttachment]
-        var injected: String
-        var told: PromptState
-        var restartUntold: Bool
-        /// The chat channel that sent it, when one did (`ChatChannel`).
-        var source: String?
-    }
 
     init(configuration: AgentSessionConfiguration, host: HostClient, digests: (any ApprovalDigestStore)? = nil, credentials: any CredentialSource) async throws {
         let projectURL = configuration.dataRoot.workspace(for: configuration.project.name, temporaryID: configuration.temporaryID)
@@ -104,6 +102,7 @@ actor AgentSession {
         }
 
         let log = try SessionEventLog(sessionsRoot: configuration.dataRoot.sessions, sessionID: configuration.id)
+        let pendingQueue = try PendingQueue(directory: log.directory, delivered: log.opened.userMessageIDs)
         let journal = SessionJournal.open(dataRoot: configuration.dataRoot, sessionID: configuration.id, installRoot: configuration.installRoot)
         let preview = try configuration.modelGroup?.preview()
         let previous = try await log.readMetadata()
@@ -192,18 +191,39 @@ actor AgentSession {
         self.configuration = configuration
         modelDefaults = configuration.modelDefaults
         contextNote = ContextNote(automaticThreshold: configuration.modelDefaults.automaticCompressionThreshold ?? AgentContextBudget.automaticCompaction)
+        self.pendingQueue = pendingQueue
+        modelChoice = host.modelChoice
+        selection = .init(provider: configuration.provider, group: configuration.modelGroup, thinking: configuration.thinking.rawValue,
+                          tier: configuration.serviceTier?.rawValue, limits: configuration.modelLimits)
         self.log = log
         self.journal = journal
         self.agent = agent
         self.gate = gate
         self.runner = runner
         self.toolExtensions = toolExtensions
-        submitted = log.opened.userMessageIDs
+        submitted = log.opened.userMessageIDs.union(pendingQueue.state.deleted)
+        submitted.formUnion(pendingQueue.state.messages.map(\.id))
+        // readWorkflow may itself clear a cancelled phase's stale snapshot.
+        // Never publish an empty ordinary queue over a workflow recovery.
+        let beforeWorkflowRead = await log.lastSeq
         if let saved = try await log.readWorkflow() {
             workflowOpen = saved.phase != .ended
             if workflowOpen {
                 let consumed = try await log.recoverSupplements(saved)
                 submitted.formUnion(consumed)
+                // Reconnects may only read events after their last cursor. Replay
+                // the checkpoint without the revision change of a status command.
+                await publishWorkflow(saved)
+            }
+        }
+        if !workflowOpen, pendingQueue.hasFile {
+            // Even an unchanged paused list needs a new event for clients
+            // reconnecting from the last sequence of the previous process.
+            let restored = pendingQueue.state.snapshot
+            // The app might have missed the last deletion before disconnecting.
+            // An empty snapshot in history alone cannot clear its cached panel.
+            if await log.lastSeq == beforeWorkflowRead || !restored.messages.isEmpty {
+                try await log.restoreOrdinaryQueue(restored)
             }
         }
         hasTitle = log.opened.hasTitle
@@ -219,9 +239,15 @@ actor AgentSession {
         }
     }
 
+    // A paused queue or a held head has no run task, but its turns still
+    // own their model choices. Only select(_:) may switch them at admission.
+    var canConfigureModel: Bool {
+        runTask == nil && !starting && !workflowBusy && compaction == nil && pendingQueue.state.messages.isEmpty
+    }
+
     @discardableResult
     func configure(provider: ProviderConfiguration, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource, modelGroup group: AgentModelGroup? = nil) async throws -> Bool {
-        guard runTask == nil, !workflowBusy, compaction == nil else { return false }
+        guard canConfigureModel else { return false }
         let model: Model
         var replacement: ResolvedProvider?
         if let group {
@@ -237,15 +263,16 @@ actor AgentSession {
                 model = resolved.model
             }
         }
-        guard runTask == nil, !workflowBusy, compaction == nil else { return false }
+        guard canConfigureModel else { return false }
         if modelGroup != group || resolvedFrom.provider != provider {
             try await log.updateSelection(provider: provider, group: group)
-            guard runTask == nil, !workflowBusy, compaction == nil else { return false }
+            guard canConfigureModel else { return false }
         }
         if let replacement {
             agent.authResolver = replacement.authResolver
             resolvedFrom = (provider, replacement.credentials)
         }
+        selection = .init(provider: provider, group: group, thinking: thinking.rawValue, tier: serviceTier?.rawValue, limits: modelLimits)
         modelGroup = group
         groupCredentials = credentials
         groupRouter.install(nil)
@@ -313,6 +340,13 @@ actor AgentSession {
     // MARK: - Control & Prompting
 
     func setApprovalMode(_ mode: ApprovalMode) async {
+        // An explicit settings change supersedes any pre-automatic mode,
+        // even when the runner is already using the requested mode.
+        approvalModeBeforeAuto = nil
+        await applyApprovalMode(mode)
+    }
+
+    private func applyApprovalMode(_ mode: ApprovalMode) async {
         guard await runner.setMode(mode) else { return }
         journal.modeChanged(to: mode)
         try? await log.updateMode(mode)
@@ -340,12 +374,12 @@ actor AgentSession {
             } else if approvalModeBeforeAuto == nil {
                 approvalModeBeforeAuto = await runner.approvalMode
             }
-            await setApprovalMode(implied)
+            await applyApprovalMode(implied)
         } else {
             let chosen = approvalMode ?? approvalModeBeforeAuto
             approvalModeBeforeAuto = nil
             if let chosen {
-                await setApprovalMode(chosen)
+                await applyApprovalMode(chosen)
             }
         }
     }
@@ -400,7 +434,7 @@ actor AgentSession {
 
     /// Refreshes extension tools only between runs and compactions so an active run keeps stable tools.
     private func refreshToolExtensions() {
-        guard runTask == nil, compaction == nil else { return }
+        guard activeRun == nil, compaction == nil else { return }
         let installed = ToolExtensionOffer.read(installRoot: configuration.installRoot, policy: configuration.toolExtensionPolicy)
         guard installed != toolExtensions else { return }
         installed.logLeftOut()
@@ -583,77 +617,152 @@ actor AgentSession {
         }
     }
 
-    /// Starts a run or queues a steering message if a run is already active; records the event before slower work.
-    func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil, source: String? = nil, runMode: AgentRunMode? = nil) async throws {
+    /// Persist arrivals in actor order before suspension. No prompt state,
+    /// project context, model credentials or system-state deltas are captured
+    /// for a waiting input: those belong to the turn that actually runs it.
+    func prompt(_ text: String, messageID: UUID? = nil, files: [PromptFile] = [], from sender: ConversationSender? = nil,
+                source: String? = nil, runMode: AgentRunMode? = nil, request: AgentPromptRequest? = nil) async throws {
         try requireOrdinaryChat()
-        try requireResolvedModel()
+        if let messageID, submitted.contains(messageID) { return }
+        if request?.modelGroup?.members.isEmpty == true {
+            throw ApelinError(.badRequest, "Empty model group / 模型组为空")
+        }
+        if request?.provider == nil, request?.modelGroup == nil { try requireResolvedModel() }
+        try requireWritableQueue()
         sending += 1
         defer { sending -= 1 }
-        if let runMode {
-            await setRunMode(runMode)
+        let waiting = starting || runTask != nil || compaction != nil || !pendingQueue.state.messages.isEmpty
+        var choice = selection
+        if let request, let provider = request.modelGroup?.members.first?.provider ?? request.provider {
+            let model = request.modelGroup?.members.first?.model ?? request.model
+            choice = .init(provider: try AgentWorker.provider(AgentOpenRequest(provider: provider, model: model)),
+                           group: request.modelGroup, thinking: request.reasoningEffort?.rawValue ?? "off",
+                           tier: request.serviceTier?.rawValue, limits: request.modelLimits)
         }
-        // Claim before the first suspension so concurrent retries with the same ID are deduplicated.
-        if let messageID, !submitted.insert(messageID).inserted {
+        let saved = try files.map { try WorkflowFile.save($0, in: workspace) }
+        let entry = PendingQueue.Entry(id: messageID ?? UUID(), text: text, files: saved, source: source,
+                                       senderPrefix: sender?.prefix, selection: choice,
+                                       runMode: runMode ?? request?.runMode ?? (request == nil ? self.runMode : .build))
+        if waiting || choice != selection {
+            // Only a fresh local send can restart a stopped conversation. A
+            // channel delivery, another agent or a retried ID must not do so.
+            let wake = request != nil && request?.fromSessionID == nil && sender == nil && source == nil && request?.source == nil
+            try pendingQueue.update { next in
+                next.messages.append(entry)
+                if wake { next.paused = false }
+            }
+            if wake, aborted, runTask != nil || starting { resumeAfterStop = true }
+            submitted.insert(entry.id)
+            defer { pump() }
+            try await log.append(.pendingQueue(pendingQueue.state.snapshot))
             return
         }
-        let queues = messageID != nil && runTask != nil && !runEnding
-        let attachments: [AgentAttachment]
+
+        starting = true
+        aborted = false
+        runFailed = false
+        if let messageID { submitted.insert(messageID) }
         do {
-            attachments = try files.map { try saveAttachment(name: $0.name, mimeType: $0.mimeType, data: $0.data, video: $0.video) }
             if let messageID {
-                try await log.append(queues
-                    ? .userMessageQueued(id: messageID, text: text, attachments: attachments, source: source)
-                    : .userMessage(id: messageID, text: text, attachments: attachments, source: source))
+                try await log.append(.userMessage(id: messageID, text: text, attachments: entry.item.attachments, source: source))
             } else {
                 try await log.append(.promptSubmitted(text: text, from: sender?.sessionID))
             }
         } catch {
-            if let messageID {
-                submitted.remove(messageID)
-            }
+            if let messageID { submitted.remove(messageID) }
+            starting = false
+            await pausePending()
             throw error
         }
-        let shown = PromptImages(files, limit: PromptImages.limit(for: agent.state.model))
-        let images = shown.images
-        let typed = PromptFile.appendingManifest(to: text, files: files, saved: attachments, videoNote: shown.note)
-        if !queues {
-            while let compaction {
-                await compaction.value
-            }
-            if snapshotStale, runTask == nil || runEnding {
-                takeSnapshot()
-            }
-        }
-        let repository = !queues && needsProjectContext ? await runner.repositoryStatus(within: Self.repositoryStatusWait) : nil
-        let (prompt, toldBefore, restartUntoldBefore) = await withSystemState(sender.map { $0.prefix + "\n" + typed } ?? typed, delta: true)
-        let message = UserMessage(content: [.text(TextContent(text: prompt))] + images.map { .image($0) })
-        await waitForEndingRun()
-        if queues, let messageID {
-            if runTask != nil {
-                queued.append(QueuedMessage(id: messageID, text: text, attachments: attachments, injected: prompt, told: toldBefore, restartUntold: restartUntoldBefore, source: source))
-                enqueueSteering(message, id: messageID)
-                return
-            }
-            // The run finished while this message was being recorded; promote it to start the next run.
-            await record(.userMessage(id: messageID, text: text, attachments: attachments, source: source))
-            await waitForEndingRun()
-        }
-        // Final suspension point before starting the run.
-        while let compaction {
-            await compaction.value
-        }
-        if runTask != nil {
-            agent.followUp(message); return
-        }
+        starting = false
+        runTask = Task { await self.run(entry, direct: files, approvalMode: request?.approvalMode) }
+    }
+
+    private func pump() {
+        guard !starting, runTask == nil, compaction == nil, !workflowBusy, !workflowOpen, !closing,
+              !queueWriteFailed, !pendingQueue.state.paused, let head = pendingQueue.state.messages.first,
+              !head.editing, !head.handoff else { return }
         aborted = false
-        applyCompactionSettings()
-        await recordContextUsageIfChanged()
-        beginGroupTurn()
-        let (agent, opening) = (self.agent, withProjectContext(prompt, repository: repository))
-        runTask = Task { [weak self] in
-            do { try await agent.prompt(opening, images: images) } catch { await self?.recordRunError(error) }
-            await self?.runEnded()
+        runFailed = false
+        runTask = Task { await self.runNext() }
+    }
+
+    private func runNext() async {
+        // A hold or a reorder can arrive between scheduling and admission.
+        guard !aborted, !pendingQueue.state.paused, let head = pendingQueue.state.messages.first,
+              !head.editing, !head.handoff else {
+            runTask = nil
+            resumeAfterStop = false
+            pump()
+            return
         }
+        do {
+            try pendingQueue.update { $0.messages[0].handoff = true }
+        } catch {
+            await recordRunError(error)
+            await runEnded()
+            return
+        }
+        await run(head, direct: nil)
+    }
+
+    private func select(_ choice: PendingQueue.Selection) async throws {
+        guard choice != selection else { return }
+        let resolved: ResolvedProvider
+        if let group = choice.group {
+            resolved = try ResolvedProvider(model: group.preview())
+        } else {
+            resolved = try await ProviderResolver.resolve(choice.provider, credentials: groupCredentials, network: configuration.network)
+        }
+        guard !aborted else { throw CancellationError() }
+        try await log.updateSelection(provider: choice.provider, group: choice.group)
+        modelGroup = choice.group
+        groupRouter.install(nil)
+        agent.authResolver = resolved.authResolver
+        resolvedFrom = (choice.provider, resolved.credentials)
+        agent.state.thinkingLevel = ThinkingLevel(rawValue: choice.thinking) ?? .off
+        agent.state.serviceTier = choice.tier.flatMap { ServiceTier(rawValue: $0) }
+        useModel(resolved.model, limits: choice.limits)
+        selection = choice
+        // Child sessions must inherit the admitted turn, not the worker's
+        // opening selection or a model still waiting behind this one.
+        await modelChoice.set(provider: choice.wireProvider, model: choice.group?.members.first?.model ?? choice.provider.modelID,
+                              reasoningEffort: AgentReasoningEffort(rawValue: choice.thinking),
+                              serviceTier: choice.tier.flatMap { AgentServiceTier(rawValue: $0) },
+                              modelLimits: choice.limits, modelGroup: choice.group)
+    }
+
+    private func input(_ entry: PendingQueue.Entry, files: [PromptFile]) -> (String, [ImageContent]) {
+        let shown = PromptImages(files, limit: PromptImages.limit(for: agent.state.model))
+        let typed = PromptFile.appendingManifest(to: entry.text, files: files, saved: entry.item.attachments, videoNote: shown.note)
+        return (entry.senderPrefix.map { $0 + "\n" + typed } ?? typed, shown.images)
+    }
+
+    private func run(_ entry: PendingQueue.Entry, direct: [PromptFile]?, approvalMode: ApprovalMode? = nil) async {
+        do {
+            guard !aborted else { throw CancellationError() }
+            let files = try direct ?? entry.files.map { try $0.read(in: workspace) }
+            try await select(entry.selection)
+            guard !aborted else { throw CancellationError() }
+            // Never restore stale approval preferences from the queue. A queued
+            // mode applies only when this turn starts, not to its predecessor.
+            await applyRunMode(entry.runMode, approvalMode: approvalMode)
+            if snapshotStale { takeSnapshot() }
+            let repository = needsProjectContext ? await runner.repositoryStatus(within: Self.repositoryStatusWait) : nil
+            let (typed, images) = input(entry, files: files)
+            let prepared = await withSystemState(typed, delta: true)
+            applyCompactionSettings()
+            await recordContextUsageIfChanged()
+            guard !aborted else {
+                told = prepared.toldBefore
+                restartUntold = restartUntold || prepared.restartUntoldBefore
+                throw CancellationError()
+            }
+            openingInput = direct == nil ? entry : nil
+            beginGroupTurn()
+            try await agent.prompt(withProjectContext(prepared.text, repository: repository), images: images)
+        } catch { await recordRunError(error) }
+        await runEnded()
     }
 
     func workflow(_ request: WorkflowRequest, prompt: AgentPromptRequest, credentials: any CredentialSource, files: [PromptFile] = []) async throws {
@@ -680,7 +789,8 @@ actor AgentSession {
             try await log.enqueueSupplement(.init(id: id, text: text), request: request, save: save)
             return
         }
-        guard let id = prompt.messageID, !configuration.project.isTemporary, runTask == nil, sending == 0, !workflowBusy, compaction == nil else {
+        guard let id = prompt.messageID, !configuration.project.isTemporary, !closing, !starting,
+              runTask == nil, sending == 0, !workflowBusy, compaction == nil, pendingQueue.state.messages.isEmpty else {
             throw ApelinError(.badRequest, "Workflow requires an idle project chat / 请在空闲的项目会话中操作")
         }
         workflowBusy = true
@@ -812,7 +922,7 @@ actor AgentSession {
         } catch {
             end = aborted ? .aborted : .failed
             do { try await log.dropSupplements() }
-            catch { await record(.error(message: "无法撤回排队的补充消息 / Could not return queued follow-ups")) }
+            catch { await record(.error(message: "无法暂停排队的补充消息 / Could not pause queued follow-ups")) }
             if state.phase == .implementation, startedImplementation {
                 state.mergeEvidence(await runner.workflowBuildStatus())
                 if let current = try? WorkflowSnapshot.capture(root: root) {
@@ -886,7 +996,7 @@ actor AgentSession {
     private func workflowEvent(_ event: AgentEvent, expected: String) async {
         switch event {
         case .agentEnd: return // Never replace the ordinary chat transcript with a phase's private context.
-        case .agentStart: output = OutputTally(); runFailure = nil; return
+        case .agentStart: output = OutputTally(); runFailed = false; return
         case let .messageEnd(.assistant(reply)) where reply.model != expected:
             workflowMismatch = true
             workflowAgent?.abort()
@@ -911,59 +1021,128 @@ actor AgentSession {
     func endOrdinarySend() { sending -= 1 }
 
     private func requireOrdinaryChat() throws {
-        guard !workflowOpen, !workflowBusy else {
+        guard !workflowOpen, !workflowBusy, !closing else {
             throw ApelinError(.badRequest, "Use … → Collaborative Workflow / 请通过 … → 协作工作流 操作")
         }
     }
 
-    // kwwk drains from the front. Only this actor appends, so a successful
-    // pop always corresponds to the tail ID, even during a concurrent drain.
-    private var steeringIDs: [UUID?] = []
-
-    private func enqueueSteering(_ message: UserMessage, id: UUID?) {
-        steeringIDs = Array(steeringIDs.suffix(agent.queuedSteeringCount()))
-        steeringIDs.append(id)
-        agent.steer(message)
+    private func requireWritableQueue() throws {
+        guard !queueWriteFailed else { throw SessionStoreError.io("Reopen the conversation to recover the queue / 请重新打开会话以恢复队列") }
     }
 
+    func manageQueue(_ request: AgentQueueRequest) async throws {
+        guard request.sessionID == id, !closing else { throw ApelinError(.notFound, "Session unavailable / 会话不可用") }
+        if workflowOpen || workflowBusy {
+            try await log.manageSupplementQueue(request)
+            return
+        }
+        try requireWritableQueue()
+        if request.action == .steer {
+            try await steerPending(request)
+            return
+        }
+        if request.action == .resume, request.messageID == nil, pendingQueue.state.messages.isEmpty { return }
+        try pendingQueue.update { try $0.manage(request) }
+        if request.action == .resume, request.messageID == nil {
+            if aborted, runTask != nil || starting { resumeAfterStop = true }
+        }
+        defer { pump() }
+        try await log.append(.pendingQueue(pendingQueue.state.snapshot))
+    }
+
+    private func steerPending(_ request: AgentQueueRequest) async throws {
+        let inactive = ApelinError(.conflict, "No active reply / 当前没有进行中的回复")
+        guard let token = activeRun, !aborted, !runFailed else { throw inactive }
+        let entry = try pendingQueue.state.messages[pendingQueue.state.index(request.messageID)]
+        guard !entry.editing else { throw ApelinError(.conflict, "Finish editing first / 请先完成编辑") }
+        let (typed, images) = try input(entry, files: entry.files.map { try $0.read(in: workspace) })
+        // A steer may never reach the agent. Don't consume one-shot deltas
+        // or the host restart notice just for preparing it.
+        let injected = await withSystemState(typed, delta: false).text
+        guard activeRun == token, !aborted, !runFailed else { throw inactive }
+        let current = try pendingQueue.state.messages[pendingQueue.state.index(entry.id)]
+        guard current.item == entry.item else { throw ApelinError(.conflict, "Message changed / 消息已变化") }
+        try pendingQueue.update { try $0.manage(request) }
+        let message = UserMessage(content: [.text(TextContent(text: injected))] + images.map { .image($0) })
+        steering.append((message, entry.id))
+        agent.steer(message)
+        try await log.append(.pendingQueue(pendingQueue.state.snapshot))
+    }
+
+    /// Legacy withdrawal still asks the pre-queue composer to restore a draft.
+    /// The new delete operation only publishes the replacement snapshot.
     func withdraw(_ id: UUID) async throws {
-        if workflowBusy {
+        if workflowBusy || workflowOpen {
             try await log.withdrawSupplement(id)
             return
         }
-        let conflict = ApelinError(.conflict, "Message no longer queued / 消息已不在等待队列中")
-        guard let index = queued.firstIndex(where: { $0.id == id && $0.source == nil }),
-              let target = steeringIDs.lastIndex(of: id) else { throw conflict }
-        var suffix: [KWWKAI.Message] = []
-        do {
-            defer { for message in suffix.reversed() { agent.steer(message) } }
-            for _ in steeringIDs.indices.dropFirst(target + 1) {
-                guard let message = agent.popLastSteeringMessage() else { throw conflict }
-                suffix.append(message)
-            }
-            guard agent.popLastSteeringMessage() != nil else { throw conflict }
+        try requireOrdinaryChat()
+        try requireWritableQueue()
+        let i = try pendingQueue.state.index(id)
+        guard pendingQueue.state.messages[i].source == nil else {
+            throw ApelinError(.conflict, "Not a local message / 不是本地消息")
         }
-        steeringIDs.remove(at: target)
-        let removed = queued.remove(at: index)
-        // Re-announce any state delta the removed prompt would have carried.
-        told = removed.told
-        restartUntold = restartUntold || removed.restartUntold
-        if index < queued.count {
-            queued[index].told = removed.told
-            queued[index].restartUntold = restartUntold
-        }
-        try await log.append(.queuedMessagesDropped(ids: [id]))
+        let request = AgentQueueRequest(sessionID: self.id, action: .delete, messageID: id)
+        try pendingQueue.update { try $0.manage(request) }
+        defer { pump() }
+        try await log.withdrawOrdinary(id, snapshot: pendingQueue.state.snapshot)
     }
 
     func steer(_ text: String) async throws {
         try requireOrdinaryChat()
-        sending += 1
-        defer { sending -= 1 }
-        guard runTask != nil else { return try await prompt(text) }
-        try await log.append(.steered(text: text))
-        // Omit delta so a dropped steer on abort never swallows state changes.
+        guard let token = activeRun, !aborted, !runFailed else {
+            throw ApelinError(.conflict, "No active reply / 当前没有进行中的回复")
+        }
         let prompt = await withSystemState(text, delta: false).text
-        enqueueSteering(UserMessage(text: prompt), id: nil)
+        guard activeRun == token, !aborted, !runFailed else {
+            throw ApelinError(.conflict, "Reply ended / 回复已结束")
+        }
+        let message = UserMessage(text: prompt)
+        steering.append((message, nil))
+        agent.steer(message)
+        try await log.append(.steered(text: text))
+    }
+
+    /// KWWK announces user input here, not when steer() returns. Identical
+    /// steers (including the old text-only API) are consumed in enqueue order.
+    private func accepted(_ user: UserMessage) async {
+        let entry: PendingQueue.Entry
+        if activeRun == nil {
+            activeRun = UUID()
+            guard let openingInput else { return }
+            entry = openingInput
+            self.openingInput = nil
+        } else {
+            guard let first = steering.first, first.message.content == user.content else { return }
+            steering.removeFirst()
+            guard let id = first.id, let pending = pendingQueue.state.messages.first(where: { $0.id == id && $0.handoff }) else { return }
+            entry = pending
+        }
+        do {
+            try await log.append(.userMessage(id: entry.id, text: entry.text, attachments: entry.item.attachments, source: entry.source))
+            do { try pendingQueue.update { $0.messages.removeAll { $0.id == entry.id } } }
+            catch {
+                // Already delivered. Do not make this claim runnable again;
+                // reopening reconciles it against the durable user event.
+                queueWriteFailed = true
+                throw error
+            }
+            try await log.append(.pendingQueue(pendingQueue.state.snapshot))
+        } catch {
+            agent.abort()
+            await recordRunError(error)
+        }
+    }
+
+    private func pausePending() async {
+        guard !pendingQueue.state.messages.isEmpty, !pendingQueue.state.paused else { return }
+        do {
+            try pendingQueue.update { $0.paused = true }
+            try await log.append(.pendingQueue(pendingQueue.state.snapshot))
+        } catch {
+            queueWriteFailed = true
+            await record(.error(message: "Could not pause the queue / 无法暂停队列: \(error.localizedDescription)"))
+        }
     }
 
     // MARK: - Compaction
@@ -976,7 +1155,7 @@ actor AgentSession {
 
     func compact() throws {
         try requireResolvedModel()
-        guard runTask == nil, compaction == nil, !workflowBusy else {
+        guard runTask == nil, !starting, compaction == nil, !workflowBusy else {
             throw ApelinError(.conflict, "Wait for the current reply to finish, then compact the chat.")
         }
         aborted = false
@@ -1004,6 +1183,7 @@ actor AgentSession {
     private func compactionEnded(_ outcome: AgentContextCompactionOutcome) async {
         await finishCompaction(outcome, stopped: aborted)
         compaction = nil
+        pump()
     }
 
     @discardableResult
@@ -1136,12 +1316,14 @@ actor AgentSession {
     @discardableResult
     func abort() async -> StoppedWork {
         let stopped = StoppedWork([runTask, compaction].compactMap(\.self))
+        resumeAfterStop = false
         aborted = true
         workflowAgent?.abort()
         titleTask?.cancel()
         agent.clearSteeringQueue()
-        await dropQueued()
         agent.abort()
+        if workflowBusy { try? await log.dropSupplements() }
+        else if !workflowOpen { await pausePending() }
         await gate.cancelAll(reason: "aborted")
         return stopped
     }
@@ -1164,12 +1346,14 @@ actor AgentSession {
     }
 
     func waitForIdle() async {
-        while let task = runTask ?? compaction {
-            await task.value
+        while starting || runTask != nil || compaction != nil {
+            if let task = runTask ?? compaction { await task.value }
+            else { await Task.yield() }
         }
     }
 
     func close() async {
+        closing = true
         await abort()
         await titleTask?.value
         await waitForIdle()
@@ -1187,22 +1371,12 @@ actor AgentSession {
         switch event {
         case .agentStart:
             output = OutputTally()
-            runFailure = nil
             journal.runStarted(model: agent.state.model, messages: agent.state.messages.count)
         case let .messageStart(message):
             switch message {
             case .assistant: output.startMessage(); await record(.messageStarted)
-            case let .user(user) where !queued.isEmpty && user.source != .runtime:
-                let injected = user.content.compactMap {
-                    if case let .text(c) = $0 {
-                        c.text
-                    } else {
-                        nil
-                    }
-                }.joined()
-                guard let index = queued.firstIndex(where: { $0.injected == injected }) else { break }
-                let taken = queued.remove(at: index)
-                await record(.userMessage(id: taken.id, text: taken.text, attachments: taken.attachments, source: taken.source))
+            case let .user(user) where !workflowBusy && user.source != .runtime && user.source != .compaction:
+                await accepted(user)
             default: break
             }
         case let .messageUpdate(_, update):
@@ -1232,7 +1406,7 @@ actor AgentSession {
             if assistant.stopReason == .error {
                 journal.replyFailed(assistant)
                 let reason = assistant.providerFailure.flatMap { FailureReason.of($0, hasRoute: hasRoute) }
-                runFailure = reason
+                runFailed = true
                 await record(.error(message: assistant.errorMessage.map(ErrorDescription.localized) ?? "The model provider returned an error. Try again.", reason: reason))
             }
         case .streamRewind: journal.replyDiscarded(); await record(.messageDiscarded)
@@ -1267,8 +1441,9 @@ actor AgentSession {
             await record(.toolCallFinished(ToolResultRecord(id: id, name: name, output: Self.summarize(result), isError: isError, attachments: attachments)))
             await recordContextUsageIfChanged()
         case .agentEnd:
+            activeRun = nil
             do { try await log.writeTranscript(agent.state.messages) }
-            catch { await record(.error(message: "Unable to save the conversation history: \(error.localizedDescription)")) }
+            catch { runFailed = true; await record(.error(message: "Unable to save the conversation history: \(error.localizedDescription)")) }
             await recordContextUsageIfChanged()
         default: break
         }
@@ -1279,16 +1454,6 @@ actor AgentSession {
         let path = "Attachments/" + UUID().uuidString.lowercased()
         try workspace.resolveForWrite(path).commit(data, exclusive: true)
         return AgentAttachment(path: path, name: String(name.prefix(255)), mimeType: mimeType, video: video)
-    }
-
-    private func dropQueued() async {
-        guard !queued.isEmpty else { return }
-        let ids = queued.map(\.id)
-        told = queued[0].told
-        restartUntold = queued[0].restartUntold
-        queued.removeAll()
-        submitted.subtract(ids)
-        await record(.queuedMessagesDropped(ids: ids))
     }
 
     private func record(_ event: AgentSessionEvent) async {
@@ -1305,52 +1470,42 @@ actor AgentSession {
         configuration.network.isSatisfied()
     }
 
-    private func waitForEndingRun() async {
-        while runEnding, let runTask {
-            await runTask.value
-        }
-    }
-
     private func recordRunError(_ error: Error) async {
         guard !aborted else { return }
         journal.runFailed(error.localizedDescription)
         let reason = FailureReason.of(error, hasRoute: hasRoute)
-        runFailure = reason
+        runFailed = true
         await record(.error(message: ErrorDescription.localized(error.localizedDescription), reason: reason))
     }
 
-    private func runEnded(carrying carried: [UUID] = []) async {
-        runEnding = true
-        let failed = if case let .assistant(message)? = agent.state.messages.last {
-            message.stopReason == .error
-        } else {
-            false
-        }
-        let reason: FinishReason = aborted ? .aborted : (failed ? .failed : .completed)
-        // Carry over undrained queued messages unless aborted, stalled on the same queue, or out of quota (#67).
-        let waiting = queued.map(\.id)
-        let next = aborted || waiting == carried || runFailure == .quota ? [] : waiting
-        if next.isEmpty {
-            agent.clearSteeringQueue(); await dropQueued()
-        }
+    private func runEnded() async {
+        activeRun = nil
+        agent.clearSteeringQueue()
+        steering.removeAll()
+        if openingInput != nil { runFailed = true; openingInput = nil }
+        if case let .assistant(reply)? = agent.state.messages.last, reply.stopReason != .stop { runFailed = true }
         await runner.turnEnded()
         compactionAsked = false
+        let reason: FinishReason = aborted ? .aborted : (runFailed ? .failed : .completed)
+        if !queueWriteFailed, !pendingQueue.state.messages.isEmpty {
+            let pause = reason != .completed && !resumeAfterStop
+            let before = pendingQueue.state.snapshot
+            do {
+                try pendingQueue.update { next in
+                    for i in next.messages.indices { next.messages[i].handoff = false }
+                    if pause { next.paused = true }
+                }
+                if before != pendingQueue.state.snapshot { try await log.append(.pendingQueue(pendingQueue.state.snapshot)) }
+            } catch {
+                queueWriteFailed = true
+                await record(.error(message: "Could not restore the queue / 无法恢复队列: \(error.localizedDescription)"))
+            }
+        }
         journal.runEnded(reason)
         await record(.finished(reason: reason))
-        runTask = next.isEmpty || aborted ? nil : carryOver(next)
-        runEnding = false
-    }
-
-    private func carryOver(_ ids: [UUID]) -> Task<Void, Never> {
-        beginGroupTurn()
-        if snapshotStale {
-            takeSnapshot()
-        }
-        let agent = agent
-        return Task { [weak self] in
-            do { try await agent.continue() } catch { await self?.recordRunError(error) }
-            await self?.runEnded(carrying: ids)
-        }
+        resumeAfterStop = false
+        runTask = nil
+        pump()
     }
 
     private static func text(of content: [AssistantBlock]) -> String {
@@ -1382,5 +1537,14 @@ actor AgentSession {
     private var goesOnFromNativeSummary: Bool {
         guard case let .user(recap)? = agent.state.messages.first else { return false }
         return recap.nativeCompaction != nil
+    }
+}
+
+// A reentrant send must not insert a newer snapshot between the legacy
+// withdrawal and the replacement queue.
+private extension SessionEventLog {
+    func withdrawOrdinary(_ id: UUID, snapshot: AgentQueueSnapshot) throws {
+        try append(.queuedMessagesDropped(ids: [id]))
+        try append(.pendingQueue(snapshot))
     }
 }

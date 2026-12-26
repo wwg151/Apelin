@@ -79,7 +79,7 @@ struct SessionPromptBehaviorTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `host restart note is sent once on resumed history, omitted on fresh chats, and preserved across dropped queued messages`() async throws {
+    func `host restart note is sent once on resumed history, omitted on fresh chats, and preserved across paused and deleted messages`() async throws {
         try await Self.withFaux { home, provider in
             let root = home.home.path + "/jb"
             let requests = LockedBox<[[Message]]>([])
@@ -118,11 +118,12 @@ struct SessionPromptBehaviorTests {
             ])
             let dropped = try await home.session(provider: .registered(provider.getModel()), mode: .confirm, installRoot: root)
             let stream = try await dropped.events(afterSeq: 0)
+            let waiting = UUID()
             try await dropped.prompt("remove it")
             for await record in stream {
                 if case .approvalRequested = record.event {
                     await dropped.tellHostRestart()
-                    try await dropped.prompt("and keep the logs", messageID: UUID())
+                    try await dropped.prompt("and keep the logs", messageID: waiting)
                     await dropped.abort()
                 }
                 if case .finished = record.event {
@@ -130,6 +131,9 @@ struct SessionPromptBehaviorTests {
                 }
             }
             await dropped.waitForIdle()
+            let paused = AgentQueueSnapshot(messages: [.init(id: waiting, text: "and keep the logs")], paused: true)
+            #expect(try await dropped.log.records(afterSeq: 0).contains { $0.event == .pendingQueue(paused) })
+            try await dropped.manageQueue(.init(sessionID: dropped.id, action: .delete, messageID: waiting))
             for text in ["one", "two"] {
                 try await Self.sendPrompt(dropped, text)
             }
@@ -190,7 +194,7 @@ struct SessionPromptBehaviorTests {
             let id = UUID()
             let refresh = try SlowRefresh(home)
             let sending = Task { try await session.prompt("Second", messageID: id) }
-            #expect(try await Self.recorded(in: session) { $0 == .userMessageQueued(id: id, text: "Second", attachments: []) } != nil)
+            #expect(try await Self.recorded(in: session) { $0 == .pendingQueue(.init(messages: [.init(id: id, text: "Second")])) } != nil)
             refresh.release(); try await sending.value; release.yield(); await session.waitForIdle()
             #expect(try await session.log.records(afterSeq: 0).contains { $0.event == .userMessage(id: id, text: "Second", attachments: []) })
             await session.close()

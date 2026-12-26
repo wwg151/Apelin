@@ -1,5 +1,6 @@
 @testable import ApelinAgentWorker
 import ApelinCore
+import struct ApelinProtocol.AgentQueueSnapshot
 import Foundation
 import KWWKAgent
 import KWWKAI
@@ -236,7 +237,7 @@ struct PromptCacheTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `a change a dropped message carried is told again, and a compaction takes the prompt afresh`() async throws {
+    func `a change an unconsumed steer would carry is told again, and a compaction takes the prompt afresh`() async throws {
         try await Self.withRecorder { home, provider, requests in
             let store = MemoryStore(root: home.dataRoot.url)
             let long = String(repeating: "The build log says the hook loaded. ", count: 1200)
@@ -248,11 +249,16 @@ struct PromptCacheTests {
                 Self.capture(requests, fauxAssistantMessage("Carrying on from the summary.")),
             ])
             let session = try await home.session(provider: .registered(provider.getModel()), mode: .confirm)
+            let waiting = UUID()
             try await Self.runRemoval(session) { _ in
                 try store.save(MemoryRecord(title: "Logs", body: "Keep the logs."), revision: store.read().revision)
-                try await session.prompt("and keep the logs", messageID: UUID())
+                try await session.prompt("and keep the logs", messageID: waiting)
+                try await session.manageQueue(.init(sessionID: session.id, action: .steer, messageID: waiting))
                 await session.abort()
             }
+            let paused = AgentQueueSnapshot(messages: [.init(id: waiting, text: "and keep the logs")], paused: true)
+            #expect(try await session.log.records(afterSeq: 0).contains { $0.event == .pendingQueue(paused) })
+            try await session.manageQueue(.init(sessionID: session.id, action: .delete, messageID: waiting))
             for text in ["one", "two", "three"] {
                 try await Self.send(session, text)
             }
@@ -292,6 +298,9 @@ struct PromptCacheTests {
             await session.close()
             let sent = requests.withValue { $0 }
             try #require(sent.count == 4)
+            let atSteer = sent[1].messages.compactMap(Self.text)
+            #expect(atSteer.last?.hasSuffix("and say which") == true && !atSteer.contains { $0.hasSuffix("and keep the logs") })
+            #expect(sent[2].messages.compactMap(Self.text).last?.hasSuffix("and keep the logs") == true)
             let lastMessages = try #require(sent.last).messages
             let users = lastMessages.compactMap(Self.text)
             for typed in ["remove it", "and keep the logs", "and say which", sender.prefix + "\nReview it"] {

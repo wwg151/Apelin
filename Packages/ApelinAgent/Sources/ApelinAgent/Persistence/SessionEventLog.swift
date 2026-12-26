@@ -1,4 +1,6 @@
 import struct ApelinProtocol.AgentModelGroup
+import struct ApelinProtocol.AgentQueueRequest
+import struct ApelinProtocol.AgentQueueSnapshot
 import struct ApelinProtocol.ApelinError
 import struct ApelinProtocol.WorkflowRequest
 import Foundation
@@ -62,12 +64,14 @@ actor SessionEventLog {
     struct Summary: Sendable, Equatable {
         var lastSeq: UInt64 = 0
         var userMessageIDs: Set<UUID> = []
+        // Legacy queued bubbles and the new waiting list have different replay semantics.
         var pendingMessageIDs: [UUID] = []
+        var pendingQueue: AgentQueueSnapshot?
         var hasTitle = false
         var openApprovals: [String] = []
 
         /// Event kinds decoded during the opening scan (all others are skipped by byte inspection).
-        static let kinds: Set<String> = ["userMessage", "userMessageQueued", "queuedMessagesDropped", "titleUpdated", "approvalRequested", "approvalResolved"]
+        static let kinds: Set<String> = ["userMessage", "userMessageQueued", "queuedMessagesDropped", "pendingQueue", "titleUpdated", "approvalRequested", "approvalResolved"]
 
         init() {}
         init(_ records: [SessionEventRecord]) {
@@ -77,6 +81,11 @@ actor SessionEventLog {
         mutating func add(_ record: SessionEventRecord) {
             lastSeq = record.seq
             switch record.event {
+            case let .pendingQueue(snapshot):
+                pendingQueue = snapshot
+                // A full snapshot supersedes legacy echoes, including deleted
+                // IDs that must never be returned as drafts on a later reopen.
+                pendingMessageIDs.removeAll()
             case let .userMessageQueued(id, _, _, _): pendingMessageIDs.append(id)
             case let .queuedMessagesDropped(ids):
                 let dropped = Set(ids)
@@ -131,6 +140,7 @@ actor SessionEventLog {
         self.events = events
         self.handle = handle
         opened = scan.summary
+        current = scan.summary
         nextSeq = scan.summary.lastSeq + 1
         length = UInt64(scan.length)
         decodes = scan.decodes
@@ -144,10 +154,18 @@ actor SessionEventLog {
         nextSeq - 1
     }
 
-    /// The on-disk boundary a worker marks as historical when reopening.
+    // The worker asks after session initialization. Repaired user messages are
+    // history, but the restored queue and the following workflow status are live.
+    private var supplementReplayBoundary: UInt64?
+
+    func restoreOrdinaryQueue(_ snapshot: AgentQueueSnapshot) throws {
+        try append(.pendingQueue(snapshot))
+        if supplementReplayBoundary == nil { supplementReplayBoundary = lastSeq - 1 }
+    }
+
     func replayBoundary() throws -> UInt64 {
         try flush()
-        return lastSeq
+        return supplementReplayBoundary ?? lastSeq
     }
 
     func append(_ event: AgentSessionEvent) throws {
@@ -186,6 +204,7 @@ actor SessionEventLog {
     }
 
     func close() {
+        try? dropSupplements()
         try? flush()
         for subscriber in subscribers.values {
             subscriber.replay?.cancel(); subscriber.continuation.finish()
@@ -254,6 +273,7 @@ actor SessionEventLog {
         }
         length += UInt64(line.count)
         nextSeq += 1
+        current.add(record)
         for subscriber in subscribers.values {
             if subscriber.held == nil {
                 subscriber.continuation.yield(record)
@@ -290,87 +310,257 @@ actor SessionEventLog {
         try writeAtomically(encoder.encode(messages), name: "transcript.json")
     }
 
-    // The queue and its event stream share one actor. A send racing the last
-    // reply either lands before the drain or sees a closed revision.
+    // workflow.json owns both sides of a dequeue. events.jsonl is a projection:
+    // after a crash, repair missing events from the checkpoint, never the reverse.
+    private var current: Summary
+    private var workflow: WorkflowState?
     private var supplementRequest: WorkflowRequest?
-    private var pendingSupplements: [WorkflowState.Supplement] = []
-    private var phaseMessageIDs: Set<UUID> = []
+    private var editWaiter: AsyncStream<Void>.Continuation?
+    var waitingForSupplementEdit: Bool { editWaiter != nil }
 
-    func openSupplements(for state: WorkflowState) {
-        guard state.model != nil, let revision = state.revision else {
-            supplementRequest = nil
-            phaseMessageIDs.removeAll()
-            return
-        }
+    private var phaseChanged: ApelinError {
+        ApelinError(.conflict, "Workflow phase changed / 协作阶段已变化，请重新发送")
+    }
+
+    private static func admission(_ state: WorkflowState) -> WorkflowRequest? {
+        guard state.model != nil, let revision = state.revision else { return nil }
         var request = state.choices
         request.action = .supplement
         request.revision = revision
         request.changeModels = nil
+        return request
+    }
+
+    func openSupplements(for state: WorkflowState) {
+        if workflow == nil { workflow = state }
+        guard handle != nil, let workflow, state.phase == workflow.phase,
+              let request = Self.admission(state), request == Self.admission(workflow) else {
+            try? dropSupplements()
+            return
+        }
         supplementRequest = request
+        // A retry reopens the paused list. Its checkpoint already exists and
+        // subsequent mutations/recovery also reconcile the displayed snapshot.
+        try? publishSupplements()
+    }
+
+    private func publishSupplements(recovering: Bool = false) throws {
+        let firstRecovery = recovering && supplementReplayBoundary == nil
+        guard let workflow, firstRecovery || workflow.supplementQueue != nil else { return }
+        let queue = workflow.supplementQueue ?? .init()
+        let snapshot = AgentQueueSnapshot(messages: queue.messages.map {
+            .init(id: $0.id, text: $0.text, attachments: $0.attachments, editing: queue.editing == $0.id)
+        }, paused: !queue.messages.isEmpty && supplementRequest == nil)
+        guard firstRecovery || current.pendingQueue != snapshot else { return }
+        // A reconnect may skip the last page of history. Publish even an
+        // unchanged or empty queue once per open, only marking success on write.
+        try append(.pendingQueue(snapshot))
+        if firstRecovery { supplementReplayBoundary = lastSeq - 1 }
+    }
+
+    private func commitQueue(_ queue: WorkflowState.SupplementQueue, in state: WorkflowState) throws {
+        var saved = state
+        saved.supplementQueue = queue
+        try checkpoint(saved)
+        // A different item can become the head (e.g. steer) while the
+        // previous head is being edited. Never consume the held item itself.
+        if queue.editing == nil || queue.editing != queue.messages.first?.id { finishEditWait() }
+        try publishSupplements()
     }
 
     func enqueueSupplement(_ item: WorkflowState.Supplement, request: WorkflowRequest, save: @Sendable () throws -> [WorkflowFile]? = { nil }) throws {
-        guard handle != nil, request == supplementRequest else {
-            throw ApelinError(.conflict, "Workflow phase changed / 协作阶段已变化，请重新发送")
+        guard handle != nil, request == supplementRequest, let workflow else { throw phaseChanged }
+        var queue = workflow.supplementQueue ?? .init()
+        guard !current.userMessageIDs.contains(item.id), workflow.decisions[item.id] == nil,
+              workflow.supplements?.contains(where: { $0.id == item.id }) != true,
+              workflow.uploads?.contains(where: { $0.id == item.id }) != true,
+              !queue.deleted.contains(item.id), !queue.messages.contains(where: { $0.id == item.id }) else {
+            try publishSupplements()
+            return
         }
-        guard !phaseMessageIDs.contains(item.id) else { return }
         var item = item
         if item.files == nil { item.files = try save() }
-        try append(.userMessageQueued(id: item.id, text: item.text, attachments: item.attachments))
-        phaseMessageIDs.insert(item.id)
-        pendingSupplements.append(item)
+        queue.messages.append(item)
+        try commitQueue(queue, in: workflow)
     }
 
-    func takeSupplement(for state: WorkflowState) throws -> WorkflowState.Supplement? {
-        guard let item = pendingSupplements.first else {
-            supplementRequest = nil
-            phaseMessageIDs.removeAll()
-            return nil
+    func manageSupplementQueue(_ request: AgentQueueRequest) throws {
+        let conflict = ApelinError(.conflict, "Queue changed / 等待队列已变化，请刷新")
+        guard handle != nil, request.sessionID == directory.lastPathComponent,
+              let workflow, workflow.model != nil, var queue = workflow.supplementQueue else { throw conflict }
+        switch request.action {
+        case .reorder:
+            guard let order = request.order, order.count == queue.messages.count else { throw conflict }
+            var byID = Dictionary(queue.messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            queue.messages = try order.map { id in
+                guard let item = byID.removeValue(forKey: id) else { throw conflict }
+                return item
+            }
+        case .resume where request.messageID == nil:
+            // A queue action has neither a revision nor workflow credentials.
+            // It cannot retry a failed phase or release somebody else's edit.
+            guard supplementRequest != nil, queue.editing == nil else {
+                throw ApelinError(.conflict, "Retry the workflow phase / 请重试当前协作阶段")
+            }
+            try publishSupplements()
+            return
+        default:
+            guard let id = request.messageID, let index = queue.messages.firstIndex(where: { $0.id == id }) else { throw conflict }
+            switch request.action {
+            case .hold:
+                guard queue.editing == nil || queue.editing == id else { throw conflict }
+                queue.editing = id
+            case .edit:
+                guard queue.editing == id else { throw conflict }
+                let item = queue.messages[index]
+                guard let text = request.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !item.attachments.isEmpty else {
+                    throw ApelinError(.badRequest, "Empty follow-up / 补充消息不能为空")
+                }
+                guard text.count <= 200_000 else {
+                    throw ApelinError(.badRequest, "Follow-up cannot exceed 200,000 characters / 补充消息不能超过 200000 个字符")
+                }
+                queue.messages[index] = .init(id: id, text: text, files: item.files)
+                queue.editing = nil
+            case .resume:
+                guard queue.editing == id else { throw conflict }
+                queue.editing = nil
+            case .delete:
+                queue.messages.remove(at: index)
+                queue.deleted.insert(id)
+                if queue.editing == id { queue.editing = nil }
+            case .steer:
+                guard queue.editing != id else { throw conflict }
+                let item = queue.messages.remove(at: index)
+                queue.messages.insert(item, at: 0)
+            case .reorder: throw conflict
+            }
         }
-        // Commit the input before acknowledging consumption. Recovery can
-        // reconstruct a missing user event if interrupted between the writes.
-        var saved = state
-        saved.supplements = (state.supplements ?? []) + [item]
-        try saveWorkflow(saved)
-        pendingSupplements.removeFirst()
-        return item
+        try commitQueue(queue, in: workflow)
     }
 
+    private func finishEditWait() {
+        editWaiter?.finish()
+        editWaiter = nil
+    }
+
+    func takeSupplement(for state: WorkflowState) async throws -> WorkflowState.Supplement? {
+        // nil closes the phase. An edit is NOT an empty queue: suspend this
+        // boundary without blocking the actor, then recheck admission on wake.
+        while true {
+            try Task.checkCancellation()
+            guard handle != nil, let request = supplementRequest, request == Self.admission(state),
+                  let workflow, workflow.phase == state.phase, editWaiter == nil else { throw phaseChanged }
+            guard var queue = workflow.supplementQueue, !queue.messages.isEmpty else {
+                supplementRequest = nil
+                return nil
+            }
+            if queue.editing == queue.messages.first?.id {
+                let (stream, continuation) = AsyncStream<Void>.makeStream()
+                editWaiter = continuation
+                for await _ in stream {}
+                if Task.isCancelled { finishEditWait(); throw CancellationError() }
+                continue
+            }
+            let item = queue.messages.removeFirst()
+            var saved = state
+            saved.supplements = (workflow.supplements ?? []) + [item]
+            try commitQueue(queue, in: saved)
+            return item
+        }
+    }
+
+    // Only the legacy withdraw command asks the client to restore a draft.
     func withdrawSupplement(_ id: UUID) throws {
-        guard let index = pendingSupplements.firstIndex(where: { $0.id == id }) else {
-            throw ApelinError(.conflict, "Message no longer queued / 消息已不在等待队列中")
-        }
+        try manageSupplementQueue(.init(sessionID: directory.lastPathComponent, action: .delete, messageID: id))
         try append(.queuedMessagesDropped(ids: [id]))
-        pendingSupplements.remove(at: index)
-        phaseMessageIDs.remove(id)
     }
 
+    // The old failure/abort entry point now pauses rather than discards.
     func dropSupplements() throws {
+        guard supplementRequest != nil || editWaiter != nil else { return }
         supplementRequest = nil
-        phaseMessageIDs.removeAll()
-        guard !pendingSupplements.isEmpty else { return }
-        let ids = pendingSupplements.map(\.id)
-        pendingSupplements.removeAll()
-        try append(.queuedMessagesDropped(ids: ids))
+        finishEditWait()
+        try publishSupplements()
     }
 
     func recoverSupplements(_ state: WorkflowState) throws -> Set<UUID> {
-        let saved = (state.uploads ?? []) + (state.supplements ?? [])
+        guard handle != nil, supplementRequest == nil else { throw phaseChanged }
+        if workflow == nil { workflow = state }
+        guard var workflow, workflow.revision == state.revision else { throw phaseChanged }
+        // The old editor did not survive the process. Keep the last committed
+        // text, but release its orphaned lock while the phase is still paused.
+        if workflow.supplementQueue?.editing != nil {
+            workflow.supplementQueue?.editing = nil
+            try checkpoint(workflow)
+        }
+        let saved = (workflow.uploads ?? []) + (workflow.supplements ?? [])
         var consumed = Set<UUID>()
-        for item in saved where consumed.insert(item.id).inserted && !opened.userMessageIDs.contains(item.id) {
+        for item in saved where consumed.insert(item.id).inserted && !current.userMessageIDs.contains(item.id) {
             try append(.userMessage(id: item.id, text: item.text, attachments: item.attachments))
         }
-        let dropped = opened.pendingMessageIDs.filter { !consumed.contains($0) }
-        if !dropped.isEmpty { try append(.queuedMessagesDropped(ids: dropped)) }
+        // Only pre-queue versions emitted queued bubbles (no stored file digest).
+        if workflow.supplementQueue == nil {
+            let dropped = current.pendingMessageIDs.filter { !consumed.contains($0) }
+            if !dropped.isEmpty { try append(.queuedMessagesDropped(ids: dropped)) }
+        }
+        try publishSupplements(recovering: true)
         return consumed
     }
 
     func readWorkflow() throws -> WorkflowState? {
-        try readJSON("workflow.json")
+        if let workflow { return workflow }
+        let saved: WorkflowState? = try readJSON("workflow.json")
+        if let saved, let queue = saved.supplementQueue {
+            let ids = Set(queue.messages.map(\.id))
+            guard ids.count == queue.messages.count, ids.isDisjoint(with: queue.deleted),
+                  ids.isDisjoint(with: (saved.supplements ?? []).map(\.id)),
+                  ids.isDisjoint(with: (saved.uploads ?? []).map(\.id)), ids.isDisjoint(with: saved.decisions.keys),
+                  ids.isEmpty || Self.admission(saved) != nil,
+                  queue.editing.map({ ids.contains($0) }) ?? true else { throw SessionStoreError.corrupt("workflow.json") }
+            // The session skips recoverSupplements for an ended workflow. If
+            // cancel committed just before a crash, clear its stale panel only.
+            if handle != nil, saved.phase == .ended, let visible = current.pendingQueue, !visible.messages.isEmpty,
+               visible.messages.allSatisfy({ queue.deleted.contains($0.id) }) {
+                try append(.pendingQueue(.init(messages: [], paused: false)))
+                supplementReplayBoundary = lastSeq - 1
+            }
+        }
+        workflow = saved
+        return saved
+    }
+
+    private func checkpoint(_ state: WorkflowState) throws {
+        guard handle != nil else { throw phaseChanged }
+        try writeAtomically(encoder.encode(state), name: "workflow.json")
+        workflow = state
     }
 
     func saveWorkflow(_ state: WorkflowState) throws {
-        try writeAtomically(encoder.encode(state), name: "workflow.json")
+        // The worker's copy can predate concurrent edits, or even a successful
+        // dequeue whose event write failed. Only this actor owns these fields.
+        var saved = state
+        if let old = try readWorkflow(), old.phase != .ended {
+            saved.supplementQueue = old.supplementQueue
+            saved.supplements = old.supplements
+            if let queue = old.supplementQueue, !queue.messages.isEmpty {
+                let pending = Set(queue.messages.map(\.id))
+                guard pending.isDisjoint(with: state.decisions.keys) else { throw phaseChanged }
+                if state.phase == .ended {
+                    saved.supplementQueue = .init(deleted: queue.deleted.union(pending))
+                } else {
+                    // Only a validated same-phase retry may reset review batches.
+                    let resetReview = state.batches == nil && old.choices.review != state.choices.review
+                    guard old.phase == state.phase, Self.admission(state) != nil,
+                          old.batches?.count == state.batches?.count || resetReview else { throw phaseChanged }
+                }
+            }
+        }
+        try checkpoint(saved)
+        if supplementRequest != Self.admission(saved) {
+            supplementRequest = nil
+            finishEditWait()
+        }
+        try publishSupplements()
     }
 
     func readTranscript() throws -> [Message] {

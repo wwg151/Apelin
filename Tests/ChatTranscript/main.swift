@@ -277,7 +277,8 @@ private func checkCoreTranscript() throws {
     check(twoSent.map(\.role) == [.user, .thinking(seconds: nil, tools: 0), .user] && !twoSent[0].isQueued && twoSent[2].id == chaser.id && twoSent[2].isQueued)
     check(transcript([prompt(1, "Earlier"), event(2, "error", ["message": .string("failed")]), event(3, "finished")], sending: [sent]).messages.suffix(2).map(\.id) == local.messages.map(\.id))
     let busy = [prompt(1, "Earlier"), event(2, "messageStarted")], hostQueued = transcript(busy + [event(3, "queued", ["id": .string(sent.id.uuidString), "text": .string("Build it")])], sending: [sent])
-    check(transcript(busy, sending: [sent]).messages.last?.id == sent.id && transcript(busy, sending: [sent]).messages.last?.isQueued == true && hostQueued.messages.filter { $0.id == sent.id }.count == 1 && hostQueued.messages.last?.isQueued == true)
+    check(transcript(busy, sending: [sent]).messages.last?.id == sent.id && transcript(busy, sending: [sent]).messages.last?.isQueued == true)
+    check(!hostQueued.messages.contains { $0.id == sent.id } && hostQueued.pendingQueue.messages.map(\.id) == [sent.id])
 
     // Compaction row
     let baseHistory = [prompt(1, "Hi"), textEvent(2, "message", "Noted."), event(3, "finished")]

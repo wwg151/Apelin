@@ -34,7 +34,13 @@ struct StopTests {
                 false
             }
         }
-        #expect(droppedQueued && queuedEvents.count(where: Self.isFinished) == 1 && queuedEvents.last == .finished(reason: .aborted))
+        let snapshots = queuedEvents.compactMap { event -> AgentQueueSnapshot? in
+            guard case let .pendingQueue(snapshot) = event else { return nil }
+            return snapshot
+        }
+        let item = try #require(snapshots.first?.messages.first)
+        #expect(item.text == "And this" && snapshots == [.init(messages: [item]), .init(messages: [item], paused: true)])
+        #expect(!droppedQueued && queuedEvents.count(where: Self.isFinished) == 1 && queuedEvents.last == .finished(reason: .aborted))
     }
 
     @Test(.timeLimit(.minutes(1)))

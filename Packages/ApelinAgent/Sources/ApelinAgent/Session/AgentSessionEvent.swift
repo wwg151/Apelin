@@ -8,6 +8,7 @@ enum AgentSessionEvent: Sendable, Hashable, Codable {
     /// with the event so a replayed transcript still marks it.
     case userMessage(id: UUID, text: String, attachments: [AgentAttachment], source: String? = nil)
     case userMessageQueued(id: UUID, text: String, attachments: [AgentAttachment], source: String? = nil)
+    case pendingQueue(AgentQueueSnapshot)
     case queuedMessagesDropped(ids: [UUID])
     case titleUpdated(String)
     case projectNameSuggested(String)

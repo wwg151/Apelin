@@ -14,6 +14,17 @@ struct WorkflowState: Codable, Sendable {
     // Optional for checkpoints written before in-flight messages were supported.
     var supplements: [Supplement]?
 
+    // Pending and consumed inputs must change in one workflow.json rename.
+    // A phase only runs while the log holds a live admission request; a
+    // checkpoint on disk is always paused until that phase is explicitly retried.
+    var supplementQueue: SupplementQueue?
+
+    struct SupplementQueue: Codable, Sendable {
+        var messages: [Supplement] = []
+        var editing: UUID?
+        var deleted: Set<UUID> = []
+    }
+
     // Draft-bearing decisions (start, revise, repair) are separate from queued
     // messages: recovery must not replay them as follow-ups.
     var uploads: [Supplement]?

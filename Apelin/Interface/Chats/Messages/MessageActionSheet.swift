@@ -138,3 +138,156 @@ final class MessageActionSheet: UIViewController {
         presenter.present(sheet, animated: true)
     }
 }
+
+/// Editing changes the text only. The session keeps the message's attachments.
+final class EditMessageSheet: UIViewController, UITextViewDelegate, UIAdaptivePresentationControllerDelegate {
+    private static let limit = 200_000
+    private let original: String
+    private let hasAttachments: Bool
+    private let onSave: (String) async throws -> Void
+    private var onCancel: (() -> Void)?
+    private let editor = UITextView()
+    private let counter = UILabel()
+    @objc private dynamic var saving = false
+
+    init(text: String, hasAttachments: Bool, onSave: @escaping (String) async throws -> Void, onCancel: @escaping () -> Void) {
+        original = text
+        self.hasAttachments = hasAttachments
+        self.onSave = onSave
+        self.onCancel = onCancel
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError("Use init(text:hasAttachments:onSave:onCancel:)") }
+
+    @objc dynamic func presentEditor(from presenter: UIViewController) {
+        let navigation = UINavigationController(rootViewController: self)
+        if presenter.traitCollection.horizontalSizeClass == .compact {
+            navigation.modalPresentationStyle = .pageSheet
+            navigation.sheetPresentationController?.detents = [.medium(), .large()]
+            navigation.sheetPresentationController?.prefersGrabberVisible = true
+            navigation.sheetPresentationController?.prefersEdgeAttachedInCompactHeight = true
+        } else {
+            navigation.modalPresentationStyle = .formSheet
+            navigation.preferredContentSize = CGSize(width: 540, height: 420)
+        }
+        navigation.presentationController?.delegate = self
+        presenter.present(navigation, animated: true)
+        if navigation.presentingViewController == nil { releaseHold() }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        title = String(localized: "Edit Message")
+        navigationItem.leftBarButtonItem = UIBarButtonItem(title: String(localized: "Cancel"), style: .plain, target: self, action: #selector(cancelEditing))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: String(localized: "Save"), style: .done, target: self, action: #selector(saveEditing))
+        view.backgroundColor = .systemBackground
+        editor.font = .preferredFont(forTextStyle: .body)
+        editor.adjustsFontForContentSizeCategory = true
+        editor.accessibilityLabel = title
+        editor.text = original
+        editor.delegate = self
+        editor.keyboardDismissMode = .interactive
+        editor.backgroundColor = .clear
+        counter.font = .preferredFont(forTextStyle: .footnote)
+        counter.adjustsFontForContentSizeCategory = true
+        counter.textAlignment = .right
+        counter.numberOfLines = 0
+        view.addSubview(editor)
+        view.addSubview(counter)
+        editor.snp.makeConstraints { make in
+            make.top.equalTo(view.safeAreaLayoutGuide).offset(8)
+            make.leading.trailing.equalTo(view.layoutMarginsGuide)
+            make.bottom.equalTo(counter.snp.top).offset(-8)
+        }
+        counter.snp.makeConstraints { make in
+            make.leading.trailing.equalTo(view.layoutMarginsGuide)
+            make.bottom.equalTo(view.keyboardLayoutGuide.snp.top).offset(-8)
+        }
+        updateControls()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !saving { editor.becomeFirstResponder() }
+    }
+
+    @objc dynamic func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText replacement: String) -> Bool {
+        guard !saving else { return false }
+        // UTF-16 is a cheap upper bound, not the character count. Never split
+        // a composed character or truncate a paste to make it fit.
+        let text = textView.text ?? ""
+        let limit = Self.limit
+        if replacement.isEmpty || textView.markedTextRange != nil || text.utf16.count - range.length + replacement.utf16.count <= limit {
+            return true
+        }
+        guard let selection = Range(range, in: text) else { return false }
+        let count = text.replacingCharacters(in: selection, with: replacement).count
+        guard count > limit, count >= text.count else { return true }
+        presentNotice(title: "Unable to Save Message", message: String(localized: "Messages can contain up to \(limit) characters."))
+        return false
+    }
+
+    @objc dynamic func textViewDidChange(_: UITextView) {
+        updateControls()
+    }
+
+    @objc private dynamic func updateControls() {
+        let text = editor.text ?? ""
+        let count = text.count
+        let limit = Self.limit
+        counter.text = "\(count.formatted())/\(limit.formatted())"
+        counter.accessibilityLabel = String(localized: "\(count) of \(limit) characters")
+        counter.textColor = count > limit ? .systemRed : .secondaryLabel
+        let valid = count <= limit && text != original && (hasAttachments || text.contains { !$0.isWhitespace })
+        navigationItem.rightBarButtonItem?.isEnabled = valid && !saving && editor.markedTextRange == nil
+        navigationItem.leftBarButtonItem?.isEnabled = !saving
+        navigationController?.isModalInPresentation = saving
+        editor.isEditable = !saving
+    }
+
+    @objc private dynamic func saveEditing() {
+        guard !saving, onCancel != nil else { return }
+        updateControls()
+        guard navigationItem.rightBarButtonItem?.isEnabled == true else { return }
+        let text = editor.text ?? ""
+        saving = true
+        updateControls()
+        Task {
+            do {
+                try await onSave(text)
+                // A successful edit releases the hold on the host.
+                onCancel = nil
+                dismiss(animated: true)
+            } catch {
+                saving = false
+                updateControls()
+                presentNotice(title: "Unable to Save Message", message: error.readableMessage) { [weak self] in
+                    self?.editor.becomeFirstResponder()
+                }
+            }
+        }
+    }
+
+    @objc private dynamic func cancelEditing() {
+        guard !saving, onCancel != nil else { return }
+        dismiss(animated: true) { self.releaseHold() }
+    }
+
+    @objc dynamic func presentationControllerDidDismiss(_: UIPresentationController) {
+        releaseHold()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // A parent can dismiss the whole stack without a presentation delegate call.
+        if isBeingDismissed || navigationController?.isBeingDismissed == true { releaseHold() }
+    }
+
+    @objc private dynamic func releaseHold() {
+        guard !saving, let cancel = onCancel else { return }
+        onCancel = nil
+        cancel()
+    }
+}
