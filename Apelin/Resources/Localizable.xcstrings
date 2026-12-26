@@ -25588,82 +25588,6 @@
         }
       }
     },
-    "Choose a regular file smaller than 32 MB.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اختر ملفًا عاديًا أصغر من 32 ميغابايت."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wähle eine normale Datei unter 32 MB."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elige un archivo normal de menos de 32 MB."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choisissez un fichier standard de moins de 32 Mo."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scegli un file normale più piccolo di 32 MB."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "32 MB未満の通常ファイルを選択してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "32 MB보다 작은 일반 파일을 선택하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escolha um arquivo comum com menos de 32 MB."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Выберите обычный файл меньше 32 МБ."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chọn tệp thông thường nhỏ hơn 32 MB."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请选择小于 32 MB 的普通文件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "請選擇小於 32 MB 的一般檔案。"
-          }
-        }
-      }
-    },
     "Choose an Owner": {
       "extractionState": "manual",
       "localizations": {
@@ -68186,82 +68110,6 @@
         }
       }
     },
-    "No picture could be read from this video, and it is too large to attach as a file. Choose another video, or a file smaller than 32 MB.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تعذّرت قراءة أي صورة من هذا الفيديو، وحجمه أكبر من أن يُرفق كملف. اختر فيديو آخر أو ملفًا أصغر من 32 ميغابايت."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aus diesem Video konnte kein Bild gelesen werden, und als Datei ist es zu groß. Wähle ein anderes Video oder eine Datei unter 32 MB."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se ha podido leer ninguna imagen de este vídeo y es demasiado grande para adjuntarlo como archivo. Elige otro vídeo o un archivo de menos de 32 MB."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucune image n’a pu être lue dans cette vidéo, et elle est trop volumineuse pour être jointe comme fichier. Choisissez une autre vidéo ou un fichier de moins de 32 Mo."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile leggere immagini da questo video, che è anche troppo grande per essere allegato come file. Scegli un altro video o un file più piccolo di 32 MB."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このビデオから画像を読み取れず、ファイルとして添付するにはサイズが大きすぎます。別のビデオか、32 MB未満のファイルを選択してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 비디오에서 이미지를 읽을 수 없으며, 파일로 첨부하기에는 너무 큽니다. 다른 비디오나 32 MB보다 작은 파일을 선택하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível ler nenhuma imagem deste vídeo, e ele é grande demais para ser anexado como arquivo. Escolha outro vídeo ou um arquivo com menos de 32 MB."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось прочитать ни одного кадра из этого видео, а для отправки файлом оно слишком велико. Выберите другое видео или файл меньше 32 МБ."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không đọc được hình ảnh nào từ video này và video quá lớn để đính kèm dưới dạng tệp. Chọn video khác hoặc tệp nhỏ hơn 32 MB."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法从这个视频中读取画面，而且它太大，不能作为文件附加。请换一个视频，或选择小于 32 MB 的文件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法從這部影片中讀取畫面，而且它太大，不能以檔案附加。請換一部影片，或選擇小於 32 MB 的檔案。"
-          }
-        }
-      }
-    },
     "No picture could be read from “%@”, so your agent gets only the file.": {
       "localizations": {
         "ar": {
@@ -102536,89 +102384,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "與 Apelin 背景服務的連線已中斷，請再試一次。"
-          }
-        }
-      }
-    },
-    "The dropped item could not be read.": {
-      "extractionState": "manual",
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تعذّرت قراءة العنصر الذي تم إفلاته."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das abgelegte Objekt konnte nicht gelesen werden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The dropped item could not be read."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se ha podido leer el elemento soltado."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’élément déposé n’a pas pu être lu."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile leggere l’elemento trascinato."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ドロップした項目を読み取れませんでした。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "드롭한 항목을 읽을 수 없습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível ler o item arrastado."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось прочитать перетащенный объект."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể đọc mục được thả vào."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法读取拖入的项目。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法讀取拖放的項目。"
           }
         }
       }
@@ -143049,6 +142814,310 @@
           "stringUnit": {
             "state": "translated",
             "value": "重新整理工作區"
+          }
+        }
+      }
+    },
+    "Folders cannot be attached. Choose a file instead.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن إرفاق المجلدات. اختر ملفًا بدلاً من ذلك."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner können nicht angehängt werden. Wähle stattdessen eine Datei."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pueden adjuntar carpetas. Elige un archivo en su lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les dossiers ne peuvent pas être joints. Choisissez plutôt un fichier."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le cartelle non possono essere allegate. Scegli un file."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダは添付できません。ファイルを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더는 첨부할 수 없습니다. 대신 파일을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastas não podem ser anexadas. Escolha um arquivo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папки нельзя прикрепить. Выберите файл."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể đính kèm thư mục. Hãy chọn tệp thay thế."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法添加文件夹，请选择文件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法加入檔案夾，請選擇檔案。"
+          }
+        }
+      }
+    },
+    "Apelin does not have permission to read this file. Allow access and try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس لدى Apelin إذن لقراءة هذا الملف. اسمح بالوصول وحاول مرة أخرى."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin hat keine Berechtigung, diese Datei zu lesen. Erlaube den Zugriff und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin no tiene permiso para leer este archivo. Permite el acceso e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin n’a pas l’autorisation de lire ce fichier. Autorisez l’accès et réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin non ha l’autorizzazione per leggere questo file. Consenti l’accesso e riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin にはこのファイルを読み取る権限がありません。アクセスを許可して、もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin에 이 파일을 읽을 권한이 없습니다. 접근을 허용한 후 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Apelin não tem permissão para ler este arquivo. Permita o acesso e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У Apelin нет разрешения на чтение этого файла. Разрешите доступ и повторите попытку."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin không có quyền đọc tệp này. Hãy cho phép truy cập và thử lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin 没有读取此文件的权限，请允许访问后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apelin 沒有讀取此檔案的權限，請允許存取後再試一次。"
+          }
+        }
+      }
+    },
+    "The file could not be downloaded from its storage location. Make it available on this device, then try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تنزيل الملف من موقع تخزينه. اجعله متاحًا على هذا الجهاز ثم حاول مرة أخرى."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei konnte nicht von ihrem Speicherort geladen werden. Mache sie auf diesem Gerät verfügbar und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido descargar el archivo desde su ubicación de almacenamiento. Hazlo disponible en este dispositivo e inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier n’a pas pu être téléchargé depuis son emplacement de stockage. Rendez-le disponible sur cet appareil, puis réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile scaricare il file dalla sua posizione di archiviazione. Rendilo disponibile su questo dispositivo e riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ストレージの場所からファイルをダウンロードできませんでした。このデバイスで利用できるようにしてから、もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장 위치에서 파일을 다운로드할 수 없습니다. 이 기기에서 사용할 수 있게 한 후 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível baixar o arquivo do local de armazenamento. Deixe-o disponível neste dispositivo e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось загрузить файл из его хранилища. Сделайте его доступным на этом устройстве и повторите попытку."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể tải tệp xuống từ vị trí lưu trữ. Hãy làm cho tệp khả dụng trên thiết bị này rồi thử lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法从存储位置下载该文件，请先将其下载到此设备，然后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法從儲存位置下載該檔案，請先將其下載到此裝置，然後再試一次。"
+          }
+        }
+      }
+    },
+    "Video": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فيديو"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidéo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ビデオ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비디오"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vídeo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Видео"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "视频"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "影片"
           }
         }
       }

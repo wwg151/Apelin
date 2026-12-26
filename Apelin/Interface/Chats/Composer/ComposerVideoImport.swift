@@ -1,5 +1,3 @@
-import ApelinCore
-import ApelinProtocol
 import UIKit
 import UniformTypeIdentifiers
 
@@ -13,13 +11,7 @@ enum VideoSource {
         switch self {
         case let .file(url):
             return try await Task.detached(priority: .userInitiated) {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer {
-                    if scoped {
-                        url.stopAccessingSecurityScopedResource()
-                    }
-                }
-                return try Self.ownCopy(of: url, in: folder)
+                try AttachmentFileReader.copySynchronously(from: url, into: folder, securityScoped: true)
             }.value
         case let .provider(provider):
             let loading = Loading()
@@ -27,8 +19,13 @@ enum VideoSource {
                 try await withCheckedThrowingContinuation { copied in
                     loading.progress = provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, error in
                         copied.resume(with: Result {
-                            guard let url else { throw error ?? ApelinError(.badRequest, String(localized: "The selected file could not be read.")) }
-                            return try Self.ownCopy(of: url, in: folder)
+                            guard let url else {
+                                if let error {
+                                    throw AttachmentFileReader.failure(error, coordinated: true)
+                                }
+                                throw AttachmentReadError.unreadable
+                            }
+                            return try AttachmentFileReader.copySynchronously(from: url, into: folder)
                         })
                     }
                 }
@@ -36,19 +33,11 @@ enum VideoSource {
         }
     }
 
-    private nonisolated static func ownCopy(of url: URL, in folder: URL) throws -> URL {
-        guard let path = CanonicalPath.resolve(url.path) else {
-            throw ApelinError(.badRequest, String(localized: "The selected file could not be read."))
+    var name: String {
+        switch self {
+        case let .file(url): url.lastPathComponent
+        case let .provider(provider): provider.suggestedName ?? String(localized: "Video")
         }
-        let source = URL(fileURLWithPath: path)
-        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-            throw ApelinError(.badRequest, String(localized: "The selected file could not be read."))
-        }
-        let own = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
-        let copy = own.appendingPathComponent(url.lastPathComponent)
-        try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: copy)
-        return copy
     }
 
     private final class Loading: @unchecked Sendable {
@@ -90,6 +79,7 @@ extension ComposerAttachmentImport {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             var notices: [VideoNotice] = []
+            var failures: [(name: String, message: String)] = []
             do {
                 try await ProgressCard.run(
                     title: String(localized: "Preparing Video"), message: String(localized: "Loading the video…"), cancellable: true, from: presenter,
@@ -102,11 +92,15 @@ extension ComposerAttachmentImport {
                             let video = try await ComposerVideoReader.read(file, limit: ComposerBehavior.maxAttachmentBytes) { stage in
                                 await update(Self.status(stage, count: count))
                             }
-                            // The system also takes a TypeScript file for a video, by its `ts` extension.
+                            // A `.ts` script or a binary with a video extension has no video track and is kept as an ordinary file.
                             let attachment = if let video {
                                 video
                             } else {
-                                try await Task.detached(priority: .userInitiated) { try Self.readAttachment(at: file, name: file.lastPathComponent) }.value
+                                try await Task.detached(priority: .userInitiated) {
+                                    try AttachmentFileReader.readDelivered(
+                                        at: file, name: file.lastPathComponent, limit: ComposerBehavior.maxAttachmentBytes,
+                                    )
+                                }.value
                             }
                             try Task.checkCancellation()
                             receive(attachment)
@@ -118,14 +112,17 @@ extension ComposerAttachmentImport {
                         } catch {
                             // A loader stopped by Cancel reports its own error.
                             try Task.checkCancellation()
-                            notices.append(.failed(error.readableMessage))
+                            failures.append((name: source.name, message: Self.failureMessage(error)))
                         }
                     }
                 }
             } catch is CancellationError {
                 return
             } catch {
-                notices.append(.failed(error.readableMessage))
+                failures.append((name: sources.count == 1 ? sources[0].name : String(localized: "Video"), message: Self.failureMessage(error)))
+            }
+            if !failures.isEmpty {
+                notices.append(.failed(failures.map { "“\($0.name)”: \($0.message)" }.joined(separator: "\n")))
             }
             present(notices[...])
         }
@@ -136,6 +133,10 @@ extension ComposerAttachmentImport {
         case let .frames(fraction): .init(subtitle: String(localized: "Taking frames for your agent…"), fraction: fraction, count: count)
         case let .compressing(fraction): .init(subtitle: String(localized: "Compressing to fit 32 MB…"), fraction: fraction, count: count)
         }
+    }
+
+    private static func failureMessage(_ error: Error) -> String {
+        (error as? AttachmentReadError)?.message ?? error.readableMessage
     }
 
     private enum VideoNotice { case framesOnly(String), fileOnly(String), failed(String) }

@@ -1,4 +1,3 @@
-import ApelinProtocol
 import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -23,14 +22,9 @@ enum ComposerVideoReader {
         let frames = hasPicture ? try await frames(of: asset, duration: duration, onStage: onStage) : []
         try Task.checkCancellation()
 
+        guard !frames.isEmpty else { return nil }
         let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? .max
         let name = file.lastPathComponent
-        guard !frames.isEmpty else {
-            guard size <= limit else {
-                throw ApelinError(.badRequest, String(localized: "No picture could be read from this video, and it is too large to attach as a file. Choose another video, or a file smaller than 32 MB."))
-            }
-            return nil
-        }
         let video = ComposerVideo(duration: duration, frames: frames)
         if size <= limit {
             return try ComposerAttachment(name: name, data: Data(contentsOf: file), video: video)

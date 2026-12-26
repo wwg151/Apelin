@@ -1,4 +1,3 @@
-import ApelinCore
 import ApelinProtocol
 import PhotosUI
 import ScrubberKit
@@ -57,7 +56,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     }
 
     @objc dynamic func files() {
-        // Accept unknown types too; readAttachment rejects directories and oversized files.
+        // Accept unknown types too; the attachment reader rejects folders and oversized files, not extensions.
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
         picker.allowsMultipleSelection = true
         picker.delegate = self
@@ -88,27 +87,44 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     }
 
     @objc dynamic func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        importVideos(urls.filter(Self.isVideo).map(VideoSource.file))
-        Task { @MainActor [self] in
-            for url in urls where !Self.isVideo(url) {
-                await deliver(Task.detached(priority: .userInitiated) {
-                    Result { try Self.readAttachment(at: url, name: url.lastPathComponent, securityScoped: true) }
-                }.value)
+        var videos: [URL] = [], files: [URL] = []
+        for url in urls {
+            if Self.isVideo(url) {
+                videos.append(url)
+            } else {
+                files.append(url)
             }
+        }
+        importVideos(videos.map(VideoSource.file))
+        guard !files.isEmpty else { return }
+        let requests = files.map { AttachmentImportRequest(url: $0, name: $0.lastPathComponent, securityScoped: true) }
+        Task { @MainActor [self] in
+            let outcome = await AttachmentFileReader.readBatch(requests, limit: ComposerBehavior.maxAttachmentBytes)
+            for attachment in outcome.attachments {
+                receive(attachment)
+            }
+            presentFailures(outcome.failures)
         }
     }
 
     @objc dynamic func drop(_ providers: [NSItemProvider]) {
-        importVideos(providers.filter(Self.isVideo).map(VideoSource.provider))
         for provider in providers where !Self.isVideo(provider) {
             provider.loadFileRepresentation(forTypeIdentifier: UTType.item.identifier) { [self] url, error in
                 let result = Result { () throws -> ComposerAttachment in
-                    guard let url else { throw error ?? ApelinError(.badRequest, String(localized: "The dropped item could not be read.")) }
-                    return try Self.readAttachment(at: url, name: url.lastPathComponent)
+                    guard let url else {
+                        if let error {
+                            throw AttachmentFileReader.failure(error, coordinated: true)
+                        }
+                        throw AttachmentReadError.unreadable
+                    }
+                    return try AttachmentFileReader.readSynchronously(
+                        at: url, name: url.lastPathComponent, limit: ComposerBehavior.maxAttachmentBytes, securityScoped: false,
+                    )
                 }
                 Task { @MainActor in deliver(result) }
             }
         }
+        importVideos(providers.filter(Self.isVideo).map(VideoSource.provider))
     }
 
     private func deliver(_ result: Result<ComposerAttachment, any Error>) {
@@ -116,33 +132,14 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
             // A file representation already has a name and bytes; don't flatten a dropped GIF or PNG to JPEG.
             receive(try result.get())
         } catch {
-            presenter?.presentNotice(title: "Unable to Import File", message: error.readableMessage)
+            let message = (error as? AttachmentReadError)?.message ?? error.readableMessage
+            presenter?.presentNotice(title: "Unable to Import File", message: message)
         }
     }
 
-    nonisolated static func readAttachment(at url: URL, name: String, securityScoped: Bool = false) throws -> ComposerAttachment {
-        let scoped = securityScoped && url.startAccessingSecurityScopedResource()
-        defer {
-            if scoped {
-                url.stopAccessingSecurityScopedResource()
-            }
-        }
-        guard let path = CanonicalPath.resolve(url.path) else {
-            throw ApelinError(.badRequest, String(localized: "The selected file could not be read."))
-        }
-        let source = URL(fileURLWithPath: path)
-        let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true, let size = values.fileSize, size <= ComposerBehavior.maxAttachmentBytes else {
-            throw ApelinError(.badRequest, String(localized: "Choose a regular file smaller than 32 MB."))
-        }
-        let data = try Data(contentsOf: source)
-        guard data.count <= ComposerBehavior.maxAttachmentBytes else {
-            throw ApelinError(.badRequest, String(localized: "Choose a file smaller than 32 MB."))
-        }
-        if ComposerAttachment.verifiedImageMIMEType(data) != nil {
-            return ComposerAttachment(name: name, data: data, isImage: true)
-        }
-        return .document(name: name, data: data)
+    private func presentFailures(_ failures: [AttachmentImportFailure]) {
+        guard !failures.isEmpty else { return }
+        presenter?.presentNotice(title: "Unable to Import File", message: AttachmentFileReader.summary(of: failures))
     }
 
     @objc dynamic func importImage(_ image: UIImage) {
