@@ -220,18 +220,23 @@ final class ChatRuntime {
                 }
             }
         } catch { onError?(error) }
-        for record in records.values where record.summary.id != selected && isUntouchedForCleanup(record) {
-            try? await removeRecord(record.summary.id)
-            // Remove empty temporary folder left by Open Terminal/Files; rmdir skips non-empty ones.
-            if record.summary.projectName == nil {
-                rmdir(DataFolder.app.temporaryFolder(of: record.summary.id).path)
-            }
-        }
-        let currentSummaries = summaries
-        let gone = await Task.detached(priority: .utility) { DeletedProjects.gone(from: currentSummaries, in: .app) }.value
-        await forget(gone)
+        // Publish the loaded records as soon as the selected conversation is available.
+        // Empty-chat cleanup and deleted-project bookkeeping do not gate the first page.
         isLoaded = true
         onChange?()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for record in Array(records.values) where record.summary.id != selected && isUntouchedForCleanup(record) {
+                try? await removeRecord(record.summary.id)
+                // Remove empty temporary folder left by Open Terminal/Files; rmdir skips non-empty ones.
+                if record.summary.projectName == nil {
+                    rmdir(DataFolder.app.temporaryFolder(of: record.summary.id).path)
+                }
+            }
+            let currentSummaries = summaries
+            let gone = await Task.detached(priority: .utility) { DeletedProjects.gone(from: currentSummaries, in: .app) }.value
+            await forget(gone)
+        }
 
         let live = await (try? ApelinService.app.agentList().sessions) ?? []
         listedSessions = live

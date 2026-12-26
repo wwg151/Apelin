@@ -6,6 +6,10 @@ final class DetailNavigator: UINavigationController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .pageBackground
+        // Keep a real first page while the last conversation is loading. An
+        // empty navigation controller leaves a hairline at the top and gives
+        // the user no visual handoff into the restored chat.
+        viewControllers = [NothingSelectedController()]
         navigationBar.prefersLargeTitles = false
     }
 
@@ -29,7 +33,7 @@ final class DetailNavigator: UINavigationController {
         placeholder.isUserInteractionEnabled = false
         placeholder.accessibilityElementsHidden = true
         view.addSubview(placeholder)
-        UIView.animate(withDuration: 0.2, animations: { placeholder.alpha = 0 }, completion: { _ in placeholder.removeFromSuperview() })
+        UIView.animate(withDuration: 0.1, animations: { placeholder.alpha = 0 }, completion: { _ in placeholder.removeFromSuperview() })
     }
 }
 
