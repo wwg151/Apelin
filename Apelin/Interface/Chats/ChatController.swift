@@ -441,7 +441,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         titleView.setTitle(chat.displayTitle, animated: previous != nil && view.window != nil)
         guard previous?.id != chat.id else { return }
         cancelRewrite()
-        (isSwitchingChat, needsInitialScroll, holdsLatestMessage, readingPlace) = (true, true, false, nil)
+        stopLatestMessageMotion()
+        // Stay pinned while rows and the composer settle, until the reader drags.
+        (isSwitchingChat, needsInitialScroll, holdsLatestMessage, readingPlace) = (true, true, true, nil)
         pausedThought = nil
         // What a thought the other conversation was writing had drawn is
         // nothing to this one.
