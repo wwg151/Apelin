@@ -65,9 +65,10 @@ struct SessionEventLogTests {
         #expect(events.contains(.queuedMessagesDropped(ids: [removed])))
         #expect(!events.contains(.queuedMessagesDropped(ids: [second])))
         let paused = AgentQueueSnapshot(messages: [.init(id: second, text: "pending", attachments: [])], paused: true)
-        #expect(reopened.opened.pendingQueue == paused)
+        let opened = await reopened.opened
+        #expect(opened.pendingQueue == paused)
         let boundary = try await reopened.replayBoundary()
-        #expect(boundary == reopened.opened.lastSeq + 1)
+        #expect(boundary == opened.lastSeq + 1)
         #expect(events.dropLast().last == .userMessage(id: first, text: "taken", attachments: [file.attachment]))
         let live = try await reopened.records(afterSeq: boundary).map(\.event)
         #expect(live == [.pendingQueue(paused)])
@@ -285,8 +286,9 @@ struct SessionEventLogTests {
         #expect(try await reopened.readWorkflow()?.phase == .ended)
         let repaired = try await reopened.records(afterSeq: 0).map(\.event)
         #expect(repaired == events)
+        let opened = await reopened.opened
         let historyEnd = try await reopened.replayBoundary()
-        #expect(historyEnd == reopened.opened.lastSeq)
+        #expect(historyEnd == opened.lastSeq)
         let live = try await reopened.records(afterSeq: historyEnd).map(\.event)
         #expect(live == [.pendingQueue(.init(messages: [], paused: false))])
         await reopened.close()

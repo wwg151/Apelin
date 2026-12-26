@@ -219,7 +219,8 @@ struct PendingQueueTests {
         }
         #expect(try await session.log.readWorkflow() == nil)
         try await session.manageQueue(.init(sessionID: session.id, action: .delete, messageID: waiting))
-        let file = session.log.directory.appendingPathComponent("pending.json")
+        let directory = await session.log.directory
+        let file = directory.appendingPathComponent("pending.json")
         let ordinaryState = try Data(contentsOf: file)
         try await session.workflow(start, prompt: prompt, credentials: DeliveredCredentialSource())
         for await _ in phase.stream { break }
