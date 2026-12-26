@@ -38,6 +38,10 @@ final class GitSession {
     /// Whether the commit list stopped at a page with more behind it.
     private(set) var hasMoreCommits = false
     private(set) var isLoading = false
+    /// Whether the first page of commits has been read. Until it has, the
+    /// commits tab says it is loading rather than claiming the repository is
+    /// empty.
+    private(set) var hasLoadedCommits = false
     /// What went wrong last, until the next read answers for it.
     private(set) var failure: String?
     /// The project is not a repository at all, rather than failing to read
@@ -147,6 +151,16 @@ final class GitSession {
         }
     }
 
+    /// The tabs behind Status, read together after the working tree is already
+    /// on screen. Each request answers on its own, so a slow list does not hold
+    /// up the visible page or the other tabs.
+    func reloadDetails() async {
+        let branches = Task { @MainActor in await self.reloadBranches() }
+        let commits = Task { @MainActor in await self.reloadCommits() }
+        let stashes = Task { @MainActor in await self.reloadStashes() }
+        _ = await (branches.value, commits.value, stashes.value)
+    }
+
     /// The first page of commits, replacing whatever was there.
     func reloadCommits() async {
         do {
@@ -155,8 +169,10 @@ final class GitSession {
             )
             commits = page.commits
             hasMoreCommits = page.hasMore
+            hasLoadedCommits = true
             failure = nil
         } catch {
+            hasLoadedCommits = true
             failure = error.readableMessage
         }
         onChange?()
@@ -394,6 +410,7 @@ final class GitSession {
         commits = []
         stashes = []
         hasMoreCommits = false
+        hasLoadedCommits = false
         failure = nil
         isNotARepository = false
         onChange?()

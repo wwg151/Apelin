@@ -99,7 +99,9 @@ final class GitLogPage: UIViewController, GitPage {
         let commits = shownCommits
         var items: [Item] = [.header(commits.count)]
         if commits.isEmpty {
-            items.append(.empty(String(localized: "No commits yet")))
+            items.append(.empty(session.hasLoadedCommits
+                ? String(localized: "No commits yet")
+                : String(localized: "Loading…")))
         } else {
             for (index, commit) in commits.enumerated() {
                 items.append(.commit(commit, index))

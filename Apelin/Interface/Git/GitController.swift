@@ -40,13 +40,19 @@ final class GitController: UIViewController {
         didSet { applyState() }
     }
 
+    /// Covers the whole reload, including the lists that load behind the
+    /// visible working tree, so a second refresh cannot overlap the first.
+    private var isReloading = false {
+        didSet { updateRefreshButton() }
+    }
+
     private var isNotARepository = false {
         didSet { applyState() }
     }
 
     private var busy = false {
         didSet {
-            refreshButton.isEnabled = !busy && !isLoading
+            updateRefreshButton()
             applyNotARepoBusy()
         }
     }
@@ -153,7 +159,7 @@ final class GitController: UIViewController {
         scroll.delegate = self
         session.onChange = { [weak self] in
             guard let self else { return }
-            self.refreshButton.isEnabled = !self.busy && !self.isLoading
+            self.updateRefreshButton()
             for page in self.pages {
                 (page as? GitPage)?.applySession()
             }
@@ -287,8 +293,7 @@ final class GitController: UIViewController {
         scroll.isHidden = isLoading || isNotARepository
         tabs.isHidden = isLoading || isNotARepository
         repoButton.isHidden = isNotARepository
-        refreshButton.isEnabled = !busy && !isLoading
-        refreshButton.alpha = busy || isLoading ? 0.45 : 1
+        updateRefreshButton()
         if isLoading {
             clearStateView()
             return
@@ -305,6 +310,11 @@ final class GitController: UIViewController {
         } else {
             clearStateView()
         }
+    }
+
+    private func updateRefreshButton() {
+        refreshButton.isEnabled = !busy && !isLoading && !isReloading
+        refreshButton.alpha = busy || isLoading || isReloading ? 0.45 : 1
     }
 
     private func clearStateView() {
@@ -395,19 +405,20 @@ final class GitController: UIViewController {
     // MARK: - Loading
 
     private func reloadAll() {
-        guard !isLoading else { return }
+        guard !isReloading else { return }
+        isReloading = true
         Task { @MainActor in
             isLoading = true
-            await session.reload()
+            // Only the working tree is needed to draw the first screen. Branch,
+            // commit and stash lists follow in parallel instead of holding the
+            // page behind the spinner.
+            await session.reloadStatus()
             isNotARepository = session.isNotARepository
-            if !session.isNotARepository {
-                await session.reloadCommits()
-                await session.reloadStashes()
-            }
             isLoading = false
-            for page in pages {
-                (page as? GitPage)?.applySession()
+            if !isNotARepository {
+                await session.reloadDetails()
             }
+            isReloading = false
         }
     }
 
