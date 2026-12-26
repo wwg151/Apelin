@@ -18,30 +18,39 @@ func checkWorkflowComposer() throws {
     let a = WorkflowModel(provider: .openAI, model: "a")
     let b = WorkflowModel(provider: .openAI, model: "b")
     let c = WorkflowModel(provider: .openAI, model: "c")
-    check(settings(nil).route(active: false) == .ordinary)
+    check(settings(nil).route(status: nil, running: false) == .ordinary)
     let multiSettings = WorkflowSettings(modelMode: .multi, stages: [a, b, c])
     defaults.set(try JSONEncoder().encode(multiSettings), forKey: "workflow.global")
-    check(settings(nil).route(active: false) == .ordinary)
-    check(settings("one").route(active: false) == .ordinary)
+    check(settings(nil).route(status: nil, running: false) == .ordinary)
+    check(settings("one").route(status: nil, running: false) == .ordinary)
     multiSettings.save(project: "one", chat: first, defaults: defaults)
-    check(settings("one").route(active: false) == .workflow)
+    check(settings("one").route(status: nil, running: false) == .workflow)
     check(settings("one").resolvedStages(single: nil) == [a, b, c])
-    check(settings("two").route(active: false) == .ordinary)
+    check(settings("two").route(status: nil, running: false) == .ordinary)
     check(settings("one", chat: other).modelMode == .single)
     check(settings("one", chat: other).stages == [a, b, c])
-    check(settings("one").route(active: true) == .blocked)
-    check(settings("two").route(active: true) == .blocked)
+    let choices = WorkflowRequest(action: .start, design: a, implementation: b, review: c)
+    for phase in ["design", "implementation", "review", "approval", "decision"] {
+        let status = WorkflowStatus(phase: phase, revision: revision, choices: choices, checkpoint: nil, issues: [])
+        check(settings("one").route(status: status, running: false) == .blocked)
+        var request = choices
+        request.action = .supplement
+        request.revision = revision
+        let waits = phase == "approval" || phase == "decision"
+        let expected: WorkflowSettings.Route = waits ? .blocked : .supplement(request)
+        check(settings("one").route(status: status, running: true) == expected)
+    }
     check(!multiSettings.available(in: [a, b]))
     check(WorkflowSettings(modelMode: .multi, stages: [a, a, a]).available(in: [a]))
     let singleSettings = WorkflowSettings(singlePlan: true, stages: [b, c, a])
     check(singleSettings.resolvedStages(single: a) == [a, a, a])
     check(singleSettings.available(in: [a], single: a))
-    check(singleSettings.route(active: false) == .workflow)
-    check(WorkflowSettings(modelMode: .multi, stages: [a, b, c]).route(active: false) == .workflow)
+    check(singleSettings.route(status: nil, running: false) == .workflow)
+    check(WorkflowSettings(modelMode: .multi, stages: [a, b, c]).route(status: nil, running: false) == .workflow)
     check(!singleSettings.available(in: [b, c], single: a))
     check(multiSettings.resolvedStages(single: b) == [a, b, c])
     let incomplete = WorkflowSettings(modelMode: .multi, stages: [a, nil, c])
-    check(incomplete.route(active: false) == .workflow)
+    check(incomplete.route(status: nil, running: false) == .workflow)
     check(incomplete.resolvedStages(single: a) == nil)
     check(!incomplete.available(in: [a, b, c], single: a))
     check(singleSettings.resolvedStages(single: nil) == nil)
@@ -50,7 +59,7 @@ func checkWorkflowComposer() throws {
     var switched = multiSettings
     switched.modelMode = .single
     switched.save(project: "one", chat: first, defaults: defaults)
-    check(settings("one").route(active: false) == .ordinary)
+    check(settings("one").route(status: nil, running: false) == .ordinary)
     switched = settings("one")
     switched.modelMode = .multi
     switched.save(project: "one", chat: first, defaults: defaults)
@@ -71,7 +80,7 @@ func checkWorkflowComposer() throws {
     var legacyObject = try JSONSerialization.jsonObject(with: encodedLegacy) as! [String: Any]
     legacyObject["enabled"] = false
     defaults.set(try JSONSerialization.data(withJSONObject: legacyObject), forKey: "workflow.project.old")
-    check(settings("old").route(active: false) == .ordinary)
+    check(settings("old").route(status: nil, running: false) == .ordinary)
     check(settings("old").stages == [a, b, c])
     legacyObject["enabled"] = true
     legacyObject.removeValue(forKey: "modelMode")
@@ -112,7 +121,7 @@ func checkWorkflowComposer() throws {
             check(request.openingModel(phase: "design") == a)
             check(request.openingModel(phase: "implementation") == b)
             check(request.openingModel(phase: "review") == c)
-        case .cancel, .status, .accept: check(request.openingModel(phase: nil) == nil)
+        case .cancel, .status, .accept, .supplement: check(request.openingModel(phase: nil) == nil)
         }
     }
 }

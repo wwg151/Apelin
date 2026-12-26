@@ -1,4 +1,6 @@
 import struct ApelinProtocol.AgentModelGroup
+import struct ApelinProtocol.ApelinError
+import struct ApelinProtocol.WorkflowRequest
 import Foundation
 import KWWKAI
 
@@ -60,11 +62,12 @@ actor SessionEventLog {
     struct Summary: Sendable, Equatable {
         var lastSeq: UInt64 = 0
         var userMessageIDs: Set<UUID> = []
+        var pendingMessageIDs: [UUID] = []
         var hasTitle = false
         var openApprovals: [String] = []
 
         /// Event kinds decoded during the opening scan (all others are skipped by byte inspection).
-        static let kinds: Set<String> = ["userMessage", "titleUpdated", "approvalRequested", "approvalResolved"]
+        static let kinds: Set<String> = ["userMessage", "userMessageQueued", "queuedMessagesDropped", "titleUpdated", "approvalRequested", "approvalResolved"]
 
         init() {}
         init(_ records: [SessionEventRecord]) {
@@ -74,7 +77,13 @@ actor SessionEventLog {
         mutating func add(_ record: SessionEventRecord) {
             lastSeq = record.seq
             switch record.event {
-            case let .userMessage(id, _, _, _): userMessageIDs.insert(id)
+            case let .userMessageQueued(id, _, _, _): pendingMessageIDs.append(id)
+            case let .queuedMessagesDropped(ids):
+                let dropped = Set(ids)
+                pendingMessageIDs.removeAll { dropped.contains($0) }
+            case let .userMessage(id, _, _, _):
+                userMessageIDs.insert(id)
+                pendingMessageIDs.removeAll { $0 == id }
             case .titleUpdated: hasTitle = true
             case let .approvalRequested(request): openApprovals.append(request.id)
             case let .approvalResolved(id, _): openApprovals.removeAll { $0 == id }
@@ -279,6 +288,70 @@ actor SessionEventLog {
 
     func writeTranscript(_ messages: [Message]) throws {
         try writeAtomically(encoder.encode(messages), name: "transcript.json")
+    }
+
+    // The queue and its event stream share one actor. A send racing the last
+    // reply either lands before the drain or sees a closed revision.
+    private var supplementRequest: WorkflowRequest?
+    private var pendingSupplements: [WorkflowState.Supplement] = []
+    private var phaseMessageIDs: Set<UUID> = []
+
+    func openSupplements(for state: WorkflowState) {
+        guard state.model != nil, let revision = state.revision else {
+            supplementRequest = nil
+            phaseMessageIDs.removeAll()
+            return
+        }
+        var request = state.choices
+        request.action = .supplement
+        request.revision = revision
+        request.changeModels = nil
+        supplementRequest = request
+    }
+
+    func enqueueSupplement(_ item: WorkflowState.Supplement, request: WorkflowRequest) throws {
+        guard handle != nil, request == supplementRequest else {
+            throw ApelinError(.conflict, "Workflow phase changed / 协作阶段已变化，请重新发送")
+        }
+        guard !phaseMessageIDs.contains(item.id) else { return }
+        try append(.userMessageQueued(id: item.id, text: item.text, attachments: []))
+        phaseMessageIDs.insert(item.id)
+        pendingSupplements.append(item)
+    }
+
+    func takeSupplement(for state: WorkflowState) throws -> WorkflowState.Supplement? {
+        guard let item = pendingSupplements.first else {
+            supplementRequest = nil
+            phaseMessageIDs.removeAll()
+            return nil
+        }
+        // Commit the input before acknowledging consumption. Recovery can
+        // reconstruct a missing user event if interrupted between the writes.
+        var saved = state
+        saved.supplements = (state.supplements ?? []) + [item]
+        try saveWorkflow(saved)
+        pendingSupplements.removeFirst()
+        return item
+    }
+
+    func dropSupplements() throws {
+        supplementRequest = nil
+        phaseMessageIDs.removeAll()
+        guard !pendingSupplements.isEmpty else { return }
+        let ids = pendingSupplements.map(\.id)
+        pendingSupplements.removeAll()
+        try append(.queuedMessagesDropped(ids: ids))
+    }
+
+    func recoverSupplements(_ state: WorkflowState) throws -> Set<UUID> {
+        let saved = state.supplements ?? []
+        let consumed = Set(saved.map(\.id))
+        for item in saved where !opened.userMessageIDs.contains(item.id) {
+            try append(.userMessage(id: item.id, text: item.text, attachments: []))
+        }
+        let dropped = opened.pendingMessageIDs.filter { !consumed.contains($0) }
+        if !dropped.isEmpty { try append(.queuedMessagesDropped(ids: dropped)) }
+        return consumed
     }
 
     func readWorkflow() throws -> WorkflowState? {

@@ -66,10 +66,16 @@ struct WorkflowSettings: Codable {
         return result
     }
 
-    enum Route { case blocked, ordinary, workflow }
+    enum Route: Equatable { case blocked, ordinary, workflow, supplement(WorkflowRequest) }
 
-    func route(active: Bool) -> Route {
-        active ? .blocked : enabled ? .workflow : .ordinary
+    func route(status: WorkflowStatus?, running: Bool) -> Route {
+        guard let status, status.phase != "ended" else { return enabled ? .workflow : .ordinary }
+        guard running, ["design", "implementation", "review"].contains(status.phase) else { return .blocked }
+        var request = status.choices
+        request.action = .supplement
+        request.revision = status.revision
+        request.changeModels = nil
+        return .supplement(request)
     }
 
     func resolvedStages(single: WorkflowModel?) -> [WorkflowModel]? {
@@ -103,7 +109,7 @@ extension WorkflowRequest {
             case "review": review
             default: design
             }
-        case .cancel, .status, .accept: nil
+        case .cancel, .status, .accept, .supplement: nil
         }
     }
 }

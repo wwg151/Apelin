@@ -199,7 +199,13 @@ actor AgentSession {
         self.runner = runner
         self.toolExtensions = toolExtensions
         submitted = log.opened.userMessageIDs
-        if let saved = try await log.readWorkflow() { workflowOpen = saved.phase != .ended }
+        if let saved = try await log.readWorkflow() {
+            workflowOpen = saved.phase != .ended
+            if workflowOpen {
+                let consumed = try await log.recoverSupplements(saved)
+                submitted.formUnion(consumed)
+            }
+        }
         hasTitle = log.opened.hasTitle
         for message in Self.skillProblemMessages(from: skills.diagnostics) {
             _ = try? await log.append(.error(message: message))
@@ -652,6 +658,19 @@ actor AgentSession {
 
     func workflow(_ request: WorkflowRequest, prompt: AgentPromptRequest, credentials: any CredentialSource) async throws {
         let text = prompt.text
+        if request.action == .supplement {
+            guard let id = prompt.messageID, !configuration.project.isTemporary,
+                  prompt.fromSessionID == nil, prompt.source == nil, (prompt.attachments ?? []).isEmpty,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ApelinError(.badRequest, "Workflow requires local text / 协作仅接受本地文本")
+            }
+            if submitted.contains(id) { return }
+            guard workflowBusy, workflowOpen, !aborted else {
+                throw ApelinError(.conflict, "Workflow phase changed / 协作阶段已变化，请重新发送")
+            }
+            try await log.enqueueSupplement(.init(id: id, text: text), request: request)
+            return
+        }
         guard let id = prompt.messageID, !configuration.project.isTemporary, runTask == nil, sending == 0, !workflowBusy, compaction == nil else {
             throw ApelinError(.badRequest, "Workflow requires an idle project chat / 请在空闲的项目会话中操作")
         }
@@ -696,6 +715,7 @@ actor AgentSession {
         workflowOpen = state.phase != .ended
         submitted.insert(id)
         await record(.userMessage(id: id, text: text, attachments: [], source: nil))
+        await log.openSupplements(for: state)
         await publishWorkflow(state)
         runTask = Task { await self.runWorkflow(state, credentials: credentials) }
     }
@@ -751,7 +771,7 @@ actor AgentSession {
                 }
                 let label = phase == .design ? "A · 规划 / Plan" : phase == .implementation ? "B · 构建 / Build" : "C · 模型审查 / Model review"
                 await card("**\(label)**")
-                let answer = try await workflowReply(state, batch: batch, choice: choice, credentials: credentials)
+                let answer = try await workflowReply(&state, batch: batch, choice: choice, credentials: credentials)
                 guard !aborted else { throw CancellationError() }
                 switch phase {
                 case .design:
@@ -770,6 +790,7 @@ actor AgentSession {
                 }
                 state.revision = UUID()
                 try await log.saveWorkflow(state)
+                await log.openSupplements(for: state)
                 await publishWorkflow(state)
             }
             switch state.phase {
@@ -779,6 +800,8 @@ actor AgentSession {
             }
         } catch {
             end = aborted ? .aborted : .failed
+            do { try await log.dropSupplements() }
+            catch { await record(.error(message: "无法撤回排队的补充消息 / Could not return queued follow-ups")) }
             if state.phase == .implementation, startedImplementation {
                 state.mergeEvidence(await runner.workflowBuildStatus())
                 if let current = try? WorkflowSnapshot.capture(root: root) {
@@ -801,7 +824,7 @@ actor AgentSession {
         runTask = nil
     }
 
-    private func workflowReply(_ state: WorkflowState, batch: String?, choice: WorkflowModel, credentials: any CredentialSource) async throws -> String {
+    private func workflowReply(_ state: inout WorkflowState, batch: String?, choice: WorkflowModel, credentials: any CredentialSource) async throws -> String {
         // In-process registrations have no wire provider or credential store.
         let provider: ProviderConfiguration
         if case let .registered(model) = configuration.provider, model.api != "workflow-local" {
@@ -832,13 +855,21 @@ actor AgentSession {
         workflowMismatch = false
         let stop = worker.subscribe { [weak self] event, _ in await self?.workflowEvent(event, expected: choice.model) }
         defer { stop(); workflowAgent = nil }
-        guard !aborted else { throw CancellationError() }
-        try await worker.prompt(input, images: [])
-        guard !workflowMismatch, case let .assistant(reply)? = worker.state.messages.last, reply.stopReason == .stop,
-              reply.model == choice.model, !Self.text(of: reply.content).isEmpty else {
-            throw ApelinError(.unavailable, "Incomplete or unexpected model reply / 回复不完整或模型不符")
+        var next = input
+        while true {
+            guard !aborted else { throw CancellationError() }
+            try await worker.prompt(next, images: [])
+            guard !aborted else { throw CancellationError() }
+            guard !workflowMismatch, case let .assistant(reply)? = worker.state.messages.last, reply.stopReason == .stop,
+                  reply.model == choice.model, !Self.text(of: reply.content).isEmpty else {
+                throw ApelinError(.unavailable, "Incomplete or unexpected model reply / 回复不完整或模型不符")
+            }
+            guard let item = try await log.takeSupplement(for: state) else { return Self.text(of: reply.content) }
+            state.supplements = (state.supplements ?? []) + [item]
+            submitted.insert(item.id)
+            try await log.append(.userMessage(id: item.id, text: item.text, attachments: []))
+            next = item.prompt
         }
-        return Self.text(of: reply.content)
     }
 
     private func workflowEvent(_ event: AgentEvent, expected: String) async {

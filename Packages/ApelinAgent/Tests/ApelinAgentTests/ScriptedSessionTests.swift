@@ -87,6 +87,61 @@ struct ScriptedSessionTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func workflowSupplementsStayInPhase() async throws {
+        try await Self.withFaux { home, faux in
+            let entered = AsyncStream<Void>.makeStream()
+            let resume = AsyncStream<Void>.makeStream()
+            defer { resume.continuation.finish() }
+            let seen = LockedBox("")
+            faux.setResponses([
+                .factory { _, _, _, _ in
+                    entered.continuation.yield()
+                    for await _ in resume.stream { break }
+                    return fauxAssistantMessage("draft")
+                },
+                .factory { context, _, _, _ in
+                    let text = context.messages.compactMap { message -> String? in
+                        guard case let .user(user) = message else { return nil }
+                        return user.content.compactMap { block -> String? in
+                            if case let .text(value) = block { return value.text }
+                            return nil
+                        }.joined()
+                    }.joined(separator: "\n")
+                    seen.withValue { $0 = text }
+                    return fauxAssistantMessage("updated plan")
+                },
+            ])
+            let session = try await Self.open(home, faux)
+            let start = Self.workflowRequest(faux)
+            let prompt = AgentPromptRequest(sessionID: session.id, text: "goal", messageID: UUID(), workflow: start)
+            try await session.workflow(start, prompt: prompt, credentials: DeliveredCredentialSource())
+            for await _ in entered.stream { break }
+            var request = start
+            request.action = .supplement
+            request.revision = try await session.log.readWorkflow()?.revision
+            let id = UUID()
+            let follow = AgentPromptRequest(sessionID: session.id, text: "keep logs", messageID: id, workflow: request)
+            for _ in 0 ..< 2 {
+                try await session.workflow(request, prompt: follow, credentials: DeliveredCredentialSource())
+            }
+            resume.continuation.yield()
+            await session.waitForIdle()
+            let saved = try await session.log.readWorkflow()
+            #expect(saved?.phase == .approval && saved?.plan == "updated plan")
+            #expect(saved?.supplements?.map(\.id) == [id])
+            #expect(seen.withValue { $0 }.components(separatedBy: "keep logs").count == 2)
+            let events = try await session.log.records(afterSeq: 0).map(\.event)
+            #expect(events.filter { $0 == .userMessageQueued(id: id, text: "keep logs", attachments: []) }.count == 1)
+            #expect(events.filter { $0 == .userMessage(id: id, text: "keep logs", attachments: []) }.count == 1)
+            let late = AgentPromptRequest(sessionID: session.id, text: "late", messageID: UUID(), workflow: request)
+            await #expect(throws: ApelinError.self) {
+                try await session.workflow(request, prompt: late, credentials: DeliveredCredentialSource())
+            }
+            await session.close()
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func workflowRestartReplayAndStaleApproval() async throws {
         try await Self.withFaux { home, faux in
             faux.setResponses([.message(fauxAssistantMessage("proposal"))])

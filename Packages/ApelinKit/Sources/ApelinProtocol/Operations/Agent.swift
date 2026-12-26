@@ -323,7 +323,7 @@ public struct AgentAttachment: Codable, Sendable, Hashable {
 }
 
 public enum WorkflowAction: String, Codable, Sendable, CaseIterable {
-    case start, approve, revise, repair, accept, retry, cancel, status
+    case start, approve, revise, repair, accept, retry, cancel, status, supplement
 }
 
 public struct WorkflowStatus: Codable, Sendable {

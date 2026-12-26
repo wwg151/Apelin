@@ -1221,7 +1221,15 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             presentNotice(title: "Unable to Send Message", message: String(localized: "Send up to 8 files, each no larger than 32 MB."))
             return
         }
-        switch submissionSettings(chat, draft).route(active: workflowActive(chat.id)) {
+        let status = runtime.workflowStatus(chat.id)
+        switch submissionSettings(chat, draft).route(status: status, running: runtime.runsTurn(chat.id)) {
+        case let .supplement(request):
+            guard draft.attachments.isEmpty else {
+                completion()
+                presentNotice(title: "Remove Attachment", message: String(localized: "Collaborative Workflow"))
+                return
+            }
+            submitMessage(draft, workflow: request, completion: completion)
         case .blocked:
             completion()
             presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))

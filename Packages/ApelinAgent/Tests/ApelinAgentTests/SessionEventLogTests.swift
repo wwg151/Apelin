@@ -1,4 +1,6 @@
 @testable import ApelinAgentWorker
+import struct ApelinProtocol.WorkflowModel
+import struct ApelinProtocol.WorkflowRequest
 import Foundation
 import KWWKAgent
 import KWWKAI
@@ -7,6 +9,33 @@ import Testing
 
 @Suite("Session event log, coalescing, and replay")
 struct SessionEventLogTests {
+    @Test func workflowQueueRecovery() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let id = UUID().uuidString
+        let log = try Self.openLog(home, id)
+        let model = WorkflowModel(provider: .openAI, model: "test")
+        var request = WorkflowRequest(action: .start, design: model, implementation: model, review: model)
+        let state = WorkflowState(requirement: "goal", choices: request)
+        await log.openSupplements(for: state)
+        request.action = .supplement
+        request.revision = state.revision
+        let first = UUID(), second = UUID()
+        try await log.enqueueSupplement(.init(id: first, text: "taken"), request: request)
+        try await log.enqueueSupplement(.init(id: second, text: "pending"), request: request)
+        let item = try await log.takeSupplement(for: state)
+        #expect(item?.id == first)
+        await log.close() // Interrupted before the user event.
+        let reopened = try Self.openLog(home, id)
+        let saved = try await reopened.readWorkflow()
+        let checkpoint = try #require(saved)
+        let consumed = try await reopened.recoverSupplements(checkpoint)
+        #expect(consumed == Set([first]))
+        let events = try await reopened.records(afterSeq: 0).map(\.event)
+        #expect(events.suffix(2).elementsEqual([.userMessage(id: first, text: "taken", attachments: []), .queuedMessagesDropped(ids: [second])]))
+        await reopened.close()
+    }
+
     @Test
     func `replay cursor, reopen continuity, permissions, path guard, and keychain query`() async throws {
         let home = try TemporaryHome()
@@ -97,10 +126,14 @@ struct SessionEventLogTests {
         func kind(_ event: AgentSessionEvent) throws -> String? {
             try SyntheticLog.encoder.encode(SessionEventRecord(seq: 7, date: Date(), event: event)).withUnsafeBytes { SessionEventLog.kind(of: $0) }
         }
-        let needed: [AgentSessionEvent] = [.userMessage(id: UUID(), text: "Hi", attachments: []), .titleUpdated("A title"), .approvalRequested(Self.approval("asked")), .approvalResolved(requestID: "asked", decision: .deny(reason: "no"))]
+        let needed: [AgentSessionEvent] = [
+            .userMessage(id: UUID(), text: "Hi", attachments: []), .userMessageQueued(id: UUID(), text: "More", attachments: []),
+            .queuedMessagesDropped(ids: [UUID()]), .titleUpdated("A title"), .approvalRequested(Self.approval("asked")),
+            .approvalResolved(requestID: "asked", decision: .deny(reason: "no")),
+        ]
         let names = try needed.map(kind)
         #expect(Set(names.compactMap(\.self)) == SessionEventLog.Summary.kinds && !names.contains(nil))
-        for event: AgentSessionEvent in [.thinkingDelta("a"), .textDelta("b"), .received(tokens: 3), .messageStarted, .userMessageQueued(id: UUID(), text: "Hi", attachments: []), .finished(reason: .completed)] {
+        for event: AgentSessionEvent in [.thinkingDelta("a"), .textDelta("b"), .received(tokens: 3), .messageStarted, .finished(reason: .completed)] {
             let name = try #require(try kind(event)); #expect(!SessionEventLog.Summary.kinds.contains(name))
         }
         #expect(try kind(.thinkingDelta("x")) == "thinkingDelta")
