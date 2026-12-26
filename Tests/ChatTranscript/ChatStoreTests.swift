@@ -55,7 +55,41 @@ func checkChatStore() async throws {
     try Data("{broken".utf8).write(to: launchURL.appendingPathComponent("Chats/index.json"))
     let launch2 = try await launchStore.loadForLaunch(selected: activeRec.summary.id)
     check(launch2.records.count == 2 && launch2.deferredIDs.isEmpty)
-    print("ok: chat store deletion, retry, launch index and unreadable-file quarantine")
+    // Launch cleanup must be disjoint from the first visible list, even if the
+    // reader starts a new conversation before the old files are removed.
+    let saved = makeRecord(), empty = makeRecord(project: "Clock")
+    var draft = makeRecord(), pinned = makeRecord()
+    draft.draft = ComposerDraft(text: "Keep this draft")
+    pinned.summary.isPinned = true
+    for chat in [saved, empty, draft, pinned] {
+        try await launchStore.save(chat, revision: 1)
+    }
+    for cached in [true, false] {
+        if !cached { try fm.removeItem(at: launchURL.appendingPathComponent("Chats/index.json")) }
+        let launch = try await launchStore.loadForLaunch(selected: saved.summary.id)
+        let visible = Set(launch.records.map(\.summary.id))
+        check(visible == Set([saved, draft, pinned, activeRec, idleRec].map(\.summary.id)))
+        check(launch.discarded.map(\.id) == [empty.summary.id])
+        check(launch.deferredIDs.isSubset(of: visible) && Set(launch.indexEntries.keys) == visible)
+        check(launch.deferredIDs.contains(draft.summary.id) == cached)
+        check(!launch.deferredIDs.contains(saved.summary.id))
+    }
+    let first = try await launchStore.loadForLaunch(selected: nil)
+    check(Set(first.discarded.map(\.id)) == [saved.summary.id, empty.summary.id])
+    let fresh = makeRecord(project: "Clock")
+    try await launchStore.save(fresh, revision: 1)
+    var edited = saved
+    edited.draft = ComposerDraft(text: "Written during launch")
+    try await launchStore.save(edited, revision: 2)
+    for chat in first.discarded {
+        let removed = try await launchStore.removeIfUntouched(chat)
+        check(removed == (chat.id == empty.summary.id))
+    }
+    let remaining = try await launchStore.load().records
+    check(Set(remaining.map(\.summary.id)) == Set([edited, fresh, draft, pinned, activeRec, idleRec].map(\.summary.id)))
+    check(remaining.first { $0.summary.id == edited.summary.id }?.draft.text == "Written during launch")
+    check(remaining.first { $0.summary.id == draft.summary.id }?.draft.text == "Keep this draft")
+    print("ok: chat store deletion, retry, launch cleanup, index and unreadable-file quarantine")
 }
 
 func checkChatAdoption() {

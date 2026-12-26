@@ -17,6 +17,12 @@ struct ChatRecord: Codable, Sendable {
     /// A confirmed stop without a terminal event. Replayed duplicates don't start a new turn.
     var stoppedAtEventCount: Int?
     var stoppedWithoutEnd: Bool { stoppedAtEventCount == events.count }
+
+    var isUntouched: Bool {
+        events.isEmpty && sessionID == nil && task == nil && sending == nil
+            && draft.text.isEmpty && draft.attachments.isEmpty
+            && !summary.isPinned && summary.isNamedByReader != true
+    }
 }
 
 /// Lightweight per-chat metadata cached in `Chats/index.json` so app launch does not decode every history file.
@@ -36,9 +42,7 @@ struct ChatIndexEntry: Codable, Sendable, Equatable {
     var widgetWaitingTool: String?
 
     static func make(from record: ChatRecord, mtime: TimeInterval, size: Int64) -> ChatIndexEntry {
-        let untouched = record.events.isEmpty && record.sessionID == nil && record.task == nil
-            && record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty
-            && !record.summary.isPinned && record.summary.isNamedByReader != true
+        let untouched = record.isUntouched
         let widget = Self.widgetSummary(of: record.events)
         return ChatIndexEntry(
             mtime: mtime,
@@ -302,6 +306,19 @@ actor ChatStore {
         var deferredIDs: Set<UUID> = []
         var indexEntries: [UUID: ChatIndexEntry] = [:]
         var unreadable: [(name: String, error: any Error)] = []
+        /// Never publish these IDs to the sidebar or make them available for reuse.
+        var discarded: [ChatSummary] = []
+
+        fileprivate mutating func append(_ record: ChatRecord, id: UUID, entry: ChatIndexEntry, selected: UUID?, deferred: Bool) {
+            // A deferred stub looks empty even when the file contains a draft or history.
+            if id != selected, record.summary.id == id, entry.summary.id == id, entry.isUntouched {
+                discarded.append(record.summary)
+                return
+            }
+            records.append(record)
+            if deferred { deferredIDs.insert(id) }
+            indexEntries[id] = entry
+        }
     }
 
     func load() async throws -> Loaded {
@@ -374,9 +391,7 @@ actor ChatStore {
                !cached.hasSending
             {
                 let stub = ChatRecord(summary: cached.summary, sessionID: cached.sessionID)
-                result.records.append(stub)
-                result.deferredIDs.insert(item.id)
-                result.indexEntries[item.id] = cached
+                result.append(stub, id: item.id, entry: cached, selected: selected, deferred: true)
                 nextIndex[key] = cached
             } else {
                 toDecode.append(item)
@@ -398,8 +413,7 @@ actor ChatStore {
                     } else {
                         entry = ChatIndexEntry.make(from: record, mtime: mtime, size: size)
                     }
-                    result.records.append(record)
-                    result.indexEntries[id] = entry
+                    result.append(record, id: id, entry: entry, selected: selected, deferred: false)
                     if existingIndex[key] != entry {
                         indexDirty = true
                     }
@@ -418,6 +432,8 @@ actor ChatStore {
                 }
             }
             if mutationEpoch != epochBefore {
+                // A save or deletion during decoding supersedes the launch snapshot.
+                result.discarded.removeAll { revisions[$0.id] != revisionsBefore[$0.id] }
                 let removedIDs = Set(revisions.compactMap { $0.value == Int.max ? $0.key : nil })
                 if !removedIDs.isEmpty {
                     result.records.removeAll { removedIDs.contains($0.summary.id) }
@@ -455,7 +471,16 @@ actor ChatStore {
         return result
     }
 
-    func loadRecord(_ id: UUID) throws -> ChatRecord? {
+    /// Check the file, not just the launch index. No suspension between the
+    /// last read and removal: a save on this actor cannot slip between them.
+    func removeIfUntouched(_ summary: ChatSummary) throws -> Bool {
+        guard let record = try loadRecord(summary.id, updatingIndex: false),
+              record.summary == summary, record.isUntouched else { return false }
+        try remove(summary.id)
+        return true
+    }
+
+    func loadRecord(_ id: UUID, updatingIndex: Bool = true) throws -> ChatRecord? {
         let directory = chatsDirectory
         guard let directoryPath = CanonicalPath.resolve(directory.path) else { return nil }
         let url = directory.appendingPathComponent(id.uuidString + ".json")
@@ -463,7 +488,7 @@ actor ChatStore {
               let stamp = Self.fileStamp(at: path),
               let data = try? Data(contentsOf: URL(fileURLWithPath: path)) else { return nil }
         let record = try JSONDecoder().decode(ChatRecord.self, from: data)
-        if indexLoaded {
+        if updatingIndex, indexLoaded {
             indexCache[id.uuidString] = ChatIndexEntry.make(from: record, mtime: stamp.mtime, size: stamp.size)
             persistIndex()
         }

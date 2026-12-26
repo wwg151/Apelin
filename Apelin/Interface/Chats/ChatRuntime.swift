@@ -201,8 +201,10 @@ final class ChatRuntime {
     }
 
     func load(keeping selected: UUID?) async {
+        var discarded: [ChatSummary] = []
         do {
             let loaded = try await store.loadForLaunch(selected: selected)
+            discarded = loaded.discarded
             loaded.unreadable.forEach(ConversationJournal.unreadable)
             deferredIDs = loaded.deferredIDs
             indexEntries = loaded.indexEntries
@@ -224,13 +226,16 @@ final class ChatRuntime {
         // Empty-chat cleanup and deleted-project bookkeeping do not gate the first page.
         isLoaded = true
         onChange?()
-        Task { @MainActor [weak self] in
+        Task { @MainActor [weak self, discarded] in
             guard let self else { return }
-            for record in Array(records.values) where record.summary.id != selected && isUntouchedForCleanup(record) {
-                try? await removeRecord(record.summary.id)
-                // Remove empty temporary folder left by Open Terminal/Files; rmdir skips non-empty ones.
-                if record.summary.projectName == nil {
-                    rmdir(DataFolder.app.temporaryFolder(of: record.summary.id).path)
+            // The first onChange may already have created or reused a chat. Only
+            // remove files for IDs that were never offered to the UI.
+            for summary in discarded where records[summary.id] == nil {
+                guard (try? await store.removeIfUntouched(summary)) == true else { continue }
+                WorkflowSettings.forget(summary.id)
+                // rmdir skips non-empty temporary folders left by Open Terminal/Files.
+                if summary.projectName == nil {
+                    rmdir(DataFolder.app.temporaryFolder(of: summary.id).path)
                 }
             }
             let currentSummaries = summaries
@@ -306,20 +311,11 @@ final class ChatRuntime {
         return records[summary.id]?.summary ?? summary
     }
 
-    private func isUntouchedForCleanup(_ record: ChatRecord) -> Bool {
-        if deferredIDs.contains(record.summary.id), let entry = indexEntries[record.summary.id] {
-            return entry.isUntouched && opening[record.summary.id] == nil
-        }
-        return isUntouched(record)
-    }
-
     private func isUntouched(_ record: ChatRecord) -> Bool {
         guard !deferredIDs.contains(record.summary.id) else {
             return indexEntries[record.summary.id]?.isUntouched == true && opening[record.summary.id] == nil
         }
-        return record.events.isEmpty && record.sessionID == nil && record.task == nil && opening[record.summary.id] == nil
-            && record.sending == nil && record.draft.text.isEmpty && record.draft.attachments.isEmpty
-            && !record.summary.isPinned && record.summary.isNamedByReader != true
+        return record.isUntouched && opening[record.summary.id] == nil
     }
 
     func saveDraft(_ draft: ComposerDraft, for id: UUID) {
