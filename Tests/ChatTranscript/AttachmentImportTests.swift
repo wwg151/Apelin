@@ -16,7 +16,7 @@ func checkAttachmentImport() async throws {
     }
 
     func read(_ url: URL, name: String? = nil) async throws -> ComposerAttachment {
-        try await AttachmentFileReader.read(at: url, name: name ?? url.lastPathComponent, limit: limit, securityScoped: false)
+        try await AttachmentFileReader.read(AttachmentImportRequest(url: url, name: name), limit: limit)
     }
 
     // Unknown and missing extensions keep their original name and exact bytes.
@@ -59,7 +59,7 @@ func checkAttachmentImport() async throws {
     ], limit: limit)
     check(picked.failures.isEmpty && picked.attachments.map(\.data) == [png, unknownBytes])
     check(picked.attachments.first?.isImage == true)
-    let localCopy = try AttachmentFileReader.copySynchronously(from: fakeVideoURL, into: root, coordinated: false)
+    let localCopy = try AttachmentFileReader.copySynchronously(AttachmentImportRequest(url: fakeVideoURL, coordinated: false), into: root)
     let copiedBytes = try Data(contentsOf: localCopy)
     check(copiedBytes == fakeVideoBytes && localCopy.lastPathComponent == fakeVideoURL.lastPathComponent)
 
@@ -72,7 +72,9 @@ func checkAttachmentImport() async throws {
     check(inPlace.failures.isEmpty)
     check(inPlace.attachments.map(\.name) == ["README", "archive.unknown+x", "pixel.png"])
     check(inPlace.attachments.map(\.data) == [plainBytes, unknownBytes, png])
-    let scopedCopy = try AttachmentFileReader.copySynchronously(from: fakeVideoURL, into: root, securityScoped: true)
+    let videoRequest = AttachmentImportRequest(url: fakeVideoURL, securityScoped: true)
+    await Task.yield()
+    let scopedCopy = try AttachmentFileReader.copySynchronously(videoRequest, into: root)
     let scopedBytes = try Data(contentsOf: scopedCopy)
     check(scopedBytes == fakeVideoBytes && scopedCopy.lastPathComponent == fakeVideoURL.lastPathComponent)
 
@@ -120,18 +122,16 @@ func checkAttachmentImport() async throws {
     // Drop's file representation is gone once its callback returns: the synchronous read and stage copy finish inside it.
     let droppedData = Data([0xAA, 0xBB, 0xCC])
     let droppedURL = try write("dropped.bin", droppedData)
-    let dropped = try AttachmentFileReader.readSynchronously(
-        at: droppedURL, name: "dropped.bin", limit: limit, securityScoped: false,
-    )
+    let dropped = try AttachmentFileReader.readSynchronously(AttachmentImportRequest(url: droppedURL), limit: limit)
     check(dropped.name == "dropped.bin" && dropped.data == droppedData && dropped.video == nil)
     let stagedFolder = root.appendingPathComponent("staged", isDirectory: true)
     try fm.createDirectory(at: stagedFolder, withIntermediateDirectories: true)
-    let staged = try AttachmentFileReader.copySynchronously(from: droppedURL, into: stagedFolder)
+    let staged = try AttachmentFileReader.copySynchronously(AttachmentImportRequest(url: droppedURL), into: stagedFolder)
     check(staged.lastPathComponent == "dropped.bin")
     let stagedData = try Data(contentsOf: staged)
     check(stagedData == droppedData)
     do {
-        _ = try AttachmentFileReader.copySynchronously(from: folderURL, into: stagedFolder)
+        _ = try AttachmentFileReader.copySynchronously(AttachmentImportRequest(url: folderURL, securityScoped: true), into: stagedFolder)
         check(false, "folder copied as a video")
     } catch {
         check((error as? AttachmentReadError) == .directory)

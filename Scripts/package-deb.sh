@@ -168,6 +168,8 @@ require_app_group() {
 
 app_signed="$scratch/app-entitlements.plist"
 ldid -e "$installed_app/$app_executable" >"$app_signed"
+drive_storage=(com.apple.private.security.storage.MobileDocuments com.apple.private.security.storage.iCloudDrive)
+deb_require_true "$app_signed" "${drive_storage[@]}"
 deb_require_true "$app_signed" wiki.qaq.apelin.client platform-application com.apple.private.security.no-sandbox com.apple.private.security.storage.AppBundles com.apple.private.security.storage.AppDataContainers
 [[ -n "$(deb_plist_get "$app_signed" com.apple.security.iokit-user-client-class:0)" ]] || deb_die 65 "app is missing the GPU iokit-user-client-class list"
 [[ "$(deb_plist_get "$app_signed" com.apple.security.exception.mach-lookup.global-name:0)" == wiki.qaq.apelin.service ]] || deb_die 65 "app is missing the daemon mach lookup entitlement"
@@ -197,6 +199,9 @@ for worker in "${workers[@]}"; do
     deb_require_true "$worker_signed" platform-application com.apple.private.security.no-sandbox
     deb_require_none "$worker_signed" "$worker" wiki.qaq.apelin.client wiki.qaq.irisin.client com.apple.private.usernotifications.bundle-identifiers com.apple.security.exception.mach-lookup.global-name
     worker_signed_plists+=("$worker_signed")
+done
+for signed in "$widget_signed" "$daemon_signed" "${worker_signed_plists[@]}"; do
+    deb_require_none "$signed" "${signed##*/}" "${drive_storage[@]}"
 done
 python3 -I -B "$repository_root/Scripts/check-plists.py" entitlements "$app_signed" "$widget_signed" "$daemon_signed" "${worker_signed_plists[@]}"
 

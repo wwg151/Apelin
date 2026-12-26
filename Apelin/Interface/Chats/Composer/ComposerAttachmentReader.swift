@@ -33,18 +33,29 @@ struct AttachmentImportFailure: Equatable, Sendable {
     var message: String { reason.message }
 }
 
-/// A file the system handed over, with the original filename as display metadata.
-struct AttachmentImportRequest: Sendable {
-    var url: URL
-    var name: String
-    var securityScoped: Bool
-    var coordinated: Bool
+/// Acquire the picker grant in its delegate callback. The batch and any queued
+/// video share this lifetime, including cancellation or an abandoned draft.
+final class AttachmentImportRequest: Sendable {
+    let url: URL
+    let name: String
+    let securityScoped: Bool
+    let coordinated: Bool
+    private let accessing: Bool
 
     init(url: URL, name: String? = nil, securityScoped: Bool = false, coordinated: Bool = true) {
         self.url = url
-        self.name = name ?? url.lastPathComponent
         self.securityScoped = securityScoped
         self.coordinated = coordinated
+        accessing = securityScoped && url.startAccessingSecurityScopedResource()
+        self.name = name ?? url.lastPathComponent
+        if securityScoped, !accessing {
+            // A local file may already be readable without a new grant.
+            AttachmentFileReader.log.notice("Files URL supplied no additional scope")
+        }
+    }
+
+    deinit {
+        if accessing { url.stopAccessingSecurityScopedResource() }
     }
 }
 
@@ -60,10 +71,9 @@ struct AttachmentImportOutcome: Sendable {
 enum AttachmentFileReader {
     static let log = Logger(subsystem: "wiki.qaq.apelin", category: "AttachmentImport")
 
-    /// Reads off the main thread for a picker, keeping the URL's security scope for the read.
-    static func read(at url: URL, name: String, limit: Int, securityScoped: Bool, coordinated: Bool = true) async throws -> ComposerAttachment {
+    static func read(_ request: AttachmentImportRequest, limit: Int) async throws -> ComposerAttachment {
         try await Task.detached(priority: .userInitiated) {
-            try readSynchronously(at: url, name: name, limit: limit, securityScoped: securityScoped, coordinated: coordinated)
+            try readSynchronously(request, limit: limit)
         }.value
     }
 
@@ -72,7 +82,7 @@ enum AttachmentFileReader {
         var outcome = AttachmentImportOutcome()
         for request in requests {
             do {
-                let attachment = try await read(at: request.url, name: request.name, limit: limit, securityScoped: request.securityScoped, coordinated: request.coordinated)
+                let attachment = try await read(request, limit: limit)
                 outcome.attachments.append(attachment)
             } catch {
                 outcome.failures.append(.init(name: request.name, reason: failure(error)))
@@ -82,30 +92,38 @@ enum AttachmentFileReader {
     }
 
     /// Blocking form for callbacks whose temporary URL lives only until they return.
-    static func readSynchronously(
-        at url: URL,
-        name: String,
-        limit: Int,
-        securityScoped: Bool,
-        coordinated: Bool = true,
-    ) throws -> ComposerAttachment {
+    static func readSynchronously(_ request: AttachmentImportRequest, limit: Int) throws -> ComposerAttachment {
+        try withFile(request) { local in
+            try readDelivered(at: local, name: request.name, limit: limit)
+        }
+    }
+
+    /// Both the byte reader and video staging must finish before relinquishing provider access.
+    private static func withFile<T>(_ request: AttachmentImportRequest, _ body: (URL) throws -> T) throws -> T {
+        defer { withExtendedLifetime(request) {} }
+        let url = request.url
+        guard url.isFileURL, !url.path.isEmpty, !CanonicalPath.containsNUL(url.path) else {
+            throw AttachmentReadError.unreadable
+        }
         do {
-            let scoped = securityScoped && url.startAccessingSecurityScopedResource()
-            defer {
-                if scoped {
-                    url.stopAccessingSecurityScopedResource()
+            guard request.coordinated else { return try body(url) }
+            if request.securityScoped,
+               let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .ubiquitousItemDownloadingStatusKey]) {
+                if values.isDirectory == true { throw AttachmentReadError.directory }
+                if values.ubiquitousItemDownloadingStatus == .notDownloaded {
+                    // This only schedules a download. Coordination below waits for readable contents,
+                    // even when a provider doesn't support the explicit iCloud download request.
+                    do {
+                        try FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    } catch {
+                        log.notice("iCloud download request failed: \((error as NSError).code, privacy: .public); coordinating read")
+                    }
                 }
             }
-            try rejectDirectory(at: url)
-            if coordinated {
-                return try coordinatedRead(at: url) { local in
-                    try readDelivered(at: local, name: name, limit: limit)
-                }
-            }
-            return try readDelivered(at: url, name: name, limit: limit)
+            return try coordinatedRead(at: url, body)
         } catch {
-            let reason = failure(error, coordinated: coordinated)
-            logFailure(reason, error: error, coordinated: coordinated, securityScoped: securityScoped)
+            let reason = failure(error, coordinated: request.coordinated)
+            logFailure(reason, error: error, coordinated: request.coordinated, securityScoped: request.securityScoped)
             throw reason
         }
     }
@@ -165,57 +183,30 @@ enum AttachmentFileReader {
 
     /// Copies a picked or dropped video into a folder of its own, keeping its
     /// original filename and reading it through the same scope and coordination.
-    static func copySynchronously(from url: URL, into folder: URL, securityScoped: Bool = false, coordinated: Bool = true) throws -> URL {
-        do {
-            let scoped = securityScoped && url.startAccessingSecurityScopedResource()
-            defer {
-                if scoped {
-                    url.stopAccessingSecurityScopedResource()
-                }
+    static func copySynchronously(_ request: AttachmentImportRequest, into folder: URL) throws -> URL {
+        try withFile(request) { source in
+            let name = request.url.lastPathComponent
+            guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !CanonicalPath.containsNUL(name) else {
+                throw AttachmentReadError.unreadable
             }
-            try rejectDirectory(at: url)
-            func copyDelivered(_ source: URL) throws -> URL {
-                let name = url.lastPathComponent
-                guard !name.isEmpty, name != ".", name != "..", !CanonicalPath.containsNUL(name) else {
-                    throw AttachmentReadError.unreadable
-                }
-                let path = source.path
-                guard !path.isEmpty, !CanonicalPath.containsNUL(path) else { throw AttachmentReadError.unreadable }
-                var info = stat()
-                guard stat(path, &info) == 0 else { throw failure(posix: errno) }
-                let kind = info.st_mode & S_IFMT
-                if kind == S_IFDIR { throw AttachmentReadError.directory }
-                guard kind == S_IFREG else { throw AttachmentReadError.unreadable }
-                let own = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
-                try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
-                let copy = own.appendingPathComponent(name)
-                do {
-                    try FileManager.default.copyItem(at: source, to: copy)
-                } catch {
-                    try? FileManager.default.removeItem(at: own)
-                    throw failure(error)
-                }
-                return copy
+            let path = source.path
+            guard !path.isEmpty, !CanonicalPath.containsNUL(path) else { throw AttachmentReadError.unreadable }
+            var info = stat()
+            guard stat(path, &info) == 0 else { throw failure(posix: errno) }
+            let kind = info.st_mode & S_IFMT
+            if kind == S_IFDIR { throw AttachmentReadError.directory }
+            guard kind == S_IFREG else { throw AttachmentReadError.unreadable }
+            let own = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+            let copy = own.appendingPathComponent(name)
+            do {
+                try FileManager.default.copyItem(at: source, to: copy)
+            } catch {
+                try? FileManager.default.removeItem(at: own)
+                throw failure(error)
             }
-            if coordinated { return try coordinatedRead(at: url, copyDelivered) }
-            guard url.isFileURL else { throw AttachmentReadError.unreadable }
-            return try copyDelivered(url)
-        } catch {
-            let reason = failure(error, coordinated: coordinated)
-            logFailure(reason, error: error, coordinated: coordinated, securityScoped: securityScoped)
-            throw reason
+            return copy
         }
-    }
-
-    /// A folder is refused from the URL's own metadata before any read; an
-    /// undownloaded cloud file is not a folder and continues to coordination.
-    private static func rejectDirectory(at url: URL) throws {
-        guard url.isFileURL else { return }
-        let path = url.path
-        guard !path.isEmpty, !CanonicalPath.containsNUL(path) else { return }
-        var info = stat()
-        guard stat(path, &info) == 0 else { return }
-        if info.st_mode & S_IFMT == S_IFDIR { throw AttachmentReadError.directory }
     }
 
     /// One failed file per line, as the notice shows the batch.

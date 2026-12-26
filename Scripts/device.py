@@ -32,6 +32,7 @@ SCRIPT_KEYS = {'needs', 'before', 'during', 'verify', 'after', 'expectOutput', '
 APP_REQUIRED_TRUE = (
     'wiki.qaq.apelin.client', 'platform-application', 'com.apple.private.security.no-sandbox',
     'com.apple.private.security.storage.AppBundles', 'com.apple.private.security.storage.AppDataContainers',
+    'com.apple.private.security.storage.MobileDocuments', 'com.apple.private.security.storage.iCloudDrive',
 )
 APP_FORBIDDEN = (
     'com.apple.private.security.no-container', 'wiki.qaq.irisin.client',

@@ -36,12 +36,10 @@
 	`SBAppUsesLocalNotifications` is the other half; the daemon, which posts
 	as the app, names the same id.
 
-	iCloud Drive (`~/Library/Mobile Documents`, `~/Library/CloudStorage`) is
-	a separate vault and is deliberately not opened here. An app that goes
-	there adds the storage classes `CloudDocsDB`, `CloudKit`,
-	`MobileDocuments`, `ciconia` and `iCloudDrive`, on the app and the daemon
-	both; SKILL.md says why the `exception.files.*` path keys are not part of
-	that set.
+	iCloud Drive attachments are read in place by the app under the Files
+	picker's security scope. Grant the document storage classes here, not
+	access to CloudKit or the sync databases. The daemon receives attachment
+	bytes, not provider URLs, and needs neither document entitlement.
 
 	`com.apple.CommCenter.fine-grained` (`spi`, `data-allowed-write`) lets
 	the app read and open its own Wi-Fi and cellular data policy at launch
@@ -148,6 +146,10 @@
 	<key>com.apple.private.security.storage.AppBundles</key>
 	<true/>
 	<key>com.apple.private.security.storage.AppDataContainers</key>
+	<true/>
+	<key>com.apple.private.security.storage.MobileDocuments</key>
+	<true/>
+	<key>com.apple.private.security.storage.iCloudDrive</key>
 	<true/>
 	<key>com.apple.private.usernotifications.bundle-identifiers</key>
 	<array>

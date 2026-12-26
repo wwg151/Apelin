@@ -92,18 +92,18 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
     }
 
     @objc dynamic func documentPicker(_: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        var videos: [URL] = [], files: [URL] = []
+        // Acquire each grant now, before dismissal, progress UI and any earlier files in the batch.
+        var sources: [VideoSource] = [], requests: [AttachmentImportRequest] = []
         for url in urls {
+            let request = AttachmentImportRequest(url: url, securityScoped: true)
             if Self.isVideo(url) {
-                videos.append(url)
+                sources.append(.file(request))
             } else {
-                files.append(url)
+                requests.append(request)
             }
         }
         AttachmentFileReader.log.notice("Files selection received: \(urls.count, privacy: .public)")
-        let sources = videos.map(VideoSource.file)
-        let requests = files.map { AttachmentImportRequest(url: $0, securityScoped: true) }
-        Task { @MainActor [self] in
+        Task { @MainActor [self, requests, sources] in
             await pickerDidClose()
             guard let presenter else { return }
             guard !urls.isEmpty else {
@@ -151,7 +151,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
                         throw AttachmentReadError.unreadable
                     }
                     return try AttachmentFileReader.readSynchronously(
-                        at: url, name: url.lastPathComponent, limit: ComposerBehavior.maxAttachmentBytes, securityScoped: false,
+                        AttachmentImportRequest(url: url), limit: ComposerBehavior.maxAttachmentBytes,
                     )
                 }
                 Task { @MainActor in deliver(result) }

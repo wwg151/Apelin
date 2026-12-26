@@ -4,14 +4,14 @@ import UniformTypeIdentifiers
 /// A picked, dropped or pasted video that has not been read yet.
 @MainActor
 enum VideoSource {
-    case provider(NSItemProvider), file(URL)
+    case provider(NSItemProvider), file(AttachmentImportRequest)
 
     /// Coordinate Files URLs while scoped. A provider's temporary file must be copied inside its handler.
     func copy(into folder: URL) async throws -> URL {
         switch self {
-        case let .file(url):
+        case let .file(request):
             return try await Task.detached(priority: .userInitiated) {
-                try AttachmentFileReader.copySynchronously(from: url, into: folder, securityScoped: true)
+                try AttachmentFileReader.copySynchronously(request, into: folder)
             }.value
         case let .provider(provider):
             let loading = Loading()
@@ -25,7 +25,7 @@ enum VideoSource {
                                 }
                                 throw AttachmentReadError.unreadable
                             }
-                            return try AttachmentFileReader.copySynchronously(from: url, into: folder)
+                            return try AttachmentFileReader.copySynchronously(AttachmentImportRequest(url: url), into: folder)
                         })
                     }
                 }
@@ -35,7 +35,7 @@ enum VideoSource {
 
     var name: String {
         switch self {
-        case let .file(url): url.lastPathComponent
+        case let .file(request): request.name
         case let .provider(provider): provider.suggestedName ?? String(localized: "Video")
         }
     }
