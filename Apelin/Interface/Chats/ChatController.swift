@@ -27,6 +27,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     /// Whether the latest-message button currently means the paused thought.
     @objc private dynamic var latestButtonTargetsThought = false
     private var quietWork: DispatchWorkItem?
+    private var rateWork: DispatchWorkItem?
 
     private var messages: [ChatMessage] = []
     @objc private dynamic var turnMessage: UUID?
@@ -140,7 +141,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 onOpenGit: { [weak self] in self?.onOpenGit?() },
                 onPrepareDistribution: { [weak self] in self?.sendPrompt($0) },
                 onDelete: { [weak self] in self?.onDelete?($0) },
-                completion: { items in completion([self.workflowMenu(chat.id, project: chat.projectName)] + items) },
+                completion: { items in
+                    let groups = UIKit.UIAction(title: String(localized: "Model Groups"), image: UIImage(systemName: "square.stack.3d.up")) { [weak self] _ in
+                        guard let self, self.chat?.id == chat.id else { return }
+                        self.presentModelGroups()
+                    }
+                    completion([
+                        self.workflowMenu(chat.id, project: chat.projectName),
+                        UIMenu(options: .displayInline, children: [groups]),
+                    ] + items)
+                },
             )
         }])
         more.accessibilityLabel = String(localized: "More")
@@ -170,17 +180,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         composer.rewriteButton.onRewrite = { [weak self] in self?.rewrite($0) }
         composer.rewriteButton.onCancel = { [weak self] in self?.cancelRewrite() }
-        composer.onModelGroups = { [weak self] in
-            guard let self, presentedViewController == nil else { return }
-            let groups = ModelGroupsController()
-            groups.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak groups] _ in
-                groups?.navigationController?.dismiss(animated: true)
-            })
-            present(UINavigationController(rootViewController: groups), animated: true)
-        }
         composer.modelBar.onModelTapped = { [weak self] in self?.presentModelPicker() }
         composer.modelBar.onEffortTapped = { [weak self] in self?.presentEffortPicker() }
-        composer.modelBar.onTierTapped = { [weak self] in self?.presentTierPicker() }
         composer.onCompactContext = { [weak self] in
             guard let self, let chat else { return }
             ChatActions.askToCompact(for: chat.id, runtime: self.runtime, from: self)
@@ -582,6 +583,19 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline.timeIntervalSinceNow) + 0.05, execute: item)
             return item
         }
+        rateWork?.cancel()
+        if let rate = transcript.outputRate(at: Date()) {
+            composer.modelBar.setOutputRate(rate.tokensPerSecond)
+            let item = DispatchWorkItem { [weak self] in
+                self?.rateWork = nil
+                self?.composer.modelBar.setOutputRate(nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, rate.expires.timeIntervalSinceNow) + 0.05, execute: item)
+            rateWork = item
+        } else {
+            rateWork = nil
+            composer.modelBar.setOutputRate(nil)
+        }
         syncApproval(in: messages)
         compactIfFull(
             chat.id,
@@ -591,18 +605,19 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             turn: transcript.messages.last { $0.role == .user && !$0.isQueued }?.id,
         )
         let stoppable = summary.isWorking ? chat.id : nil
-        guard stoppable != stoppableChat else { return }
-        stoppableChat = stoppable
-        for index in messageList.indicesForVisibleRows where messageList.content.indices.contains(index) {
-            messageList.reconfigureRow(with: messageList.content[index].id)
-        }
-        composer.modelBar.setOutputCancellation(summary.isWorking ? { [weak self] in
-            guard let self else { return }
-            Task {
-                do { try await self.runtime.stop(chat.id) }
-                catch { self.presentNotice(title: "Unable to Stop", message: error.readableMessage) }
+        if stoppable != stoppableChat {
+            stoppableChat = stoppable
+            for index in messageList.indicesForVisibleRows where messageList.content.indices.contains(index) {
+                messageList.reconfigureRow(with: messageList.content[index].id)
             }
-        } : nil)
+            composer.modelBar.setOutputCancellation(summary.isWorking ? { [weak self] in
+                guard let self else { return }
+                Task {
+                    do { try await self.runtime.stop(chat.id) }
+                    catch { self.presentNotice(title: "Unable to Stop", message: error.readableMessage) }
+                }
+            } : nil)
+        }
     }
 
     /// At the reader's threshold, try between turns as soon as there is
@@ -744,7 +759,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             groupName: choice.group?.name,
         )
         composer.modelBar.setEfforts(selection?.supportedEfforts ?? [], selected: selection?.effort)
-        composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
+        if let modelSheet, presentedViewController === modelSheet {
+            updateSpeedMenu(modelSheet)
+        }
     }
 
     @objc private dynamic var canScrollToLatest: Bool {
@@ -951,6 +968,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         guard let chat, presentedViewController == nil else { return }
         let sheet = ComposerChoiceSheet(heading: String(localized: "Model"), groups: [])
         modelSheet = sheet
+        updateSpeedMenu(sheet)
         sheet.onRetry = { [weak self, weak sheet] in
             guard let self, let sheet, self.chat?.id == chat.id else { return }
             self.loadModelChoices(into: sheet, for: chat.id)
@@ -1016,28 +1034,53 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         )
     }
 
-    private func presentTierPicker() {
-        guard let selection = ChatModelChoice(summary: chat).single,
-              let tiers = selection.supportedTiers, !tiers.isEmpty,
-              presentedViewController == nil
-        else { return }
+    @objc private dynamic func presentModelGroups() {
+        guard presentedViewController == nil else { return }
+        composer.closeControlPanel()
+        view.endEditing(true)
+        let groups = ModelGroupsController()
+        groups.navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak groups] _ in
+            groups?.navigationController?.dismiss(animated: true)
+        })
+        present(UINavigationController(rootViewController: groups), animated: true)
+    }
+
+    @objc private dynamic func updateSpeedMenu(_ sheet: ComposerChoiceSheet) {
+        let button = sheet.speedButton
+        guard let chat, WorkflowSettings.effective(chat.projectName, chat: chat.id).modelMode == .single,
+              let selection = runtime.modelChoice(for: chat.id).single,
+              let tiers = selection.supportedTiers, !tiers.isEmpty else {
+            button.menu = nil
+            button.isHidden = true
+            return
+        }
         let current = selection.tier
         let options: [AgentServiceTier?] = [nil] + tiers.map { Optional($0) }
-        let choices = options.map { tier in
-            ComposerChoiceSheet.Choice(
-                title: ComposerModelBar.title(for: tier),
-                isSelected: tier == current,
-            ) {
+        let speed = String(localized: "Speed")
+        let actions = options.map { tier in
+            UIKit.UIAction(title: ComposerModelBar.title(for: tier), state: tier == current ? .on : .off) { [weak self, weak sheet] _ in
+                guard let self, let sheet, self.chat?.id == chat.id, self.presentedViewController === sheet,
+                      let live = self.runtime.modelChoice(for: chat.id).single,
+                      live.provider == selection.provider, live.model == selection.model,
+                      let supported = live.supportedTiers, !supported.isEmpty,
+                      tier.map({ supported.contains($0) }) ?? true else { return }
                 ComposerModelPreferences.tier = tier
+                self.configureModelChoice()
             }
         }
-        ComposerChoiceSheet.present(
-            ComposerChoiceSheet(
-                heading: String(localized: "Speed"),
-                groups: [ComposerChoiceSheet.Group(choices: choices)],
-            ),
-            from: self,
-        )
+        var config = UIButton.Configuration.tinted()
+        config.image = UIImage(systemName: "hare")
+        config.imagePadding = 6
+        config.title = ComposerModelBar.title(for: current)
+        config.cornerStyle = .capsule
+        config.buttonSize = .small
+        button.configuration = config
+        button.accessibilityLabel = speed
+        button.accessibilityValue = config.title
+        button.showsMenuAsPrimaryAction = true
+        button.preferredMenuElementOrder = .fixed
+        button.menu = UIMenu(title: speed, options: .singleSelection, children: actions)
+        button.isHidden = false
     }
 
     private func previewAttachments(_ attachments: [ComposerAttachment], selectedID: UUID) {

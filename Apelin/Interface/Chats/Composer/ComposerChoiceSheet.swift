@@ -46,6 +46,7 @@ final class ComposerChoiceSheet: UIViewController {
     static let height: CGFloat = 620
 
     private let heading: String
+    let speedButton = UIButton(type: .system)
     private var groups: [Group]
     private var loading = false
     private var failure: String?
@@ -65,6 +66,7 @@ final class ComposerChoiceSheet: UIViewController {
         self.heading = heading
         self.groups = groups
         super.init(nibName: nil, bundle: nil)
+        speedButton.isHidden = true
     }
 
     @available(*, unavailable)
@@ -83,7 +85,11 @@ final class ComposerChoiceSheet: UIViewController {
         titleLabel.textColor = .label
         titleLabel.numberOfLines = 0
         titleLabel.accessibilityTraits = .header
-        view.addSubview(titleLabel)
+        let header = UIStackView(arrangedSubviews: [titleLabel, speedButton])
+        header.alignment = .center
+        header.spacing = 8
+        speedButton.setContentHuggingPriority(.required, for: .horizontal)
+        view.addSubview(header)
 
         stack.axis = .vertical
         stack.spacing = 8
@@ -106,12 +112,12 @@ final class ComposerChoiceSheet: UIViewController {
         view.addSubview(statusStack)
         updateStatus()
 
-        titleLabel.snp.makeConstraints { make in
+        header.snp.makeConstraints { make in
             make.top.equalTo(view.safeAreaLayoutGuide).offset(Self.margin)
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide).inset(Self.margin)
         }
         statusStack.snp.makeConstraints { make in
-            make.top.equalTo(titleLabel.snp.bottom)
+            make.top.equalTo(header.snp.bottom)
             make.leading.trailing.equalTo(view.safeAreaLayoutGuide).inset(Self.margin)
         }
         scrollView.snp.makeConstraints { make in

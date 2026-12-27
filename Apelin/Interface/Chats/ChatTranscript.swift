@@ -16,6 +16,21 @@ struct ChatTranscript {
         isWorking || isCompacting
     }
 
+    // OutputTally estimates streamed text, reasoning and tool arguments. Never
+    // use the display clock or mix a previous request's samples into this one.
+    private static let rateWindow: TimeInterval = 2
+    private static let endsStream = endsAttempt.union([
+        "messageStarted", "messageDiscarded", "replyUsage", "reconnecting", "waitingForNetwork",
+    ])
+
+    func outputRate(at now: Date) -> (tokensPerSecond: Double, expires: Date)? {
+        guard isWorking, let first = rateSamples.first, let last = rateSamples.last else { return nil }
+        let elapsed = last.time.timeIntervalSince(first.time)
+        let expires = last.time.addingTimeInterval(Self.rateWindow)
+        guard elapsed >= 0.2, last.tokens > first.tokens, now < expires else { return nil }
+        return (Double(last.tokens - first.tokens) / elapsed, expires)
+    }
+
     var approvalIDs: [UUID: String] = [:]
     private(set) var quietDeadline: Date?
     private(set) var eventCount = 0
@@ -53,6 +68,20 @@ struct ChatTranscript {
     private var callReasons: [String: String] = [:]
     private var unanswered: UUID?
     private var receivedTokens: Int?
+    private var rateSamples: [(time: Date, tokens: Int)] = []
+
+    private mutating func sampleOutput(_ tokens: Int, at time: Date) {
+        if let last = rateSamples.last,
+           time <= last.time || time.timeIntervalSince(last.time) >= Self.rateWindow || tokens < last.tokens {
+            rateSamples.removeAll(keepingCapacity: true)
+        }
+        while let first = rateSamples.first, time.timeIntervalSince(first.time) > Self.rateWindow {
+            rateSamples.removeFirst()
+        }
+        // Normally at most nine events (one every 250 ms); bound malformed replays too.
+        if rateSamples.count == 16 { rateSamples.removeFirst() }
+        rateSamples.append((time, tokens))
+    }
     private var turnStart: Date?
     private var turnUsage: ChatMessage.TurnUsage?
 
@@ -115,7 +144,8 @@ struct ChatTranscript {
             if event.kind == TaskEvent.stateKind && !Self.endsTask(event) { continue }
             let previousEventTime = lastEventTime
             lastEventTime = event.time
-            attempt = Self.endsAttempt.contains(event.kind) ? nil : attempt
+            if Self.endsAttempt.contains(event.kind) { attempt = nil }
+            if Self.endsStream.contains(event.kind) { rateSamples.removeAll(keepingCapacity: true) }
             recovery = Self.endsRecovery.contains(event.kind) ? nil : recovery
             switch event.kind {
             case "prompt", "steer":
@@ -256,7 +286,10 @@ struct ChatTranscript {
                 total.read += read
                 turnUsage = total
             case "received":
-                receivedTokens = payload?["tokens"]?.doubleValue.map { Int($0) }
+                if let value = payload?["tokens"]?.doubleValue, let tokens = Int(exactly: value), tokens >= 0 {
+                    receivedTokens = tokens
+                    sampleOutput(tokens, at: event.time)
+                }
             case "contextUsage":
                 // Outlives the run it was recorded in: it describes the
                 // conversation, and only a compaction brings it down.
@@ -298,6 +331,7 @@ struct ChatTranscript {
         turnStart = nil
         turnUsage = nil
         assistant = nil
+        rateSamples.removeAll(keepingCapacity: true)
         (isWorking, receivedTokens) = (false, nil)
     }
 

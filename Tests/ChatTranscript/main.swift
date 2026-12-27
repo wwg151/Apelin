@@ -116,6 +116,35 @@ private func checkCoreTranscript() throws {
         check(ChatMessage(role: .thinking(seconds: seconds, tools: tools), text: "").activityTitle == expected)
     }
 
+    // Rate is based only on host samples, independent of how often the UI refreshes.
+    do {
+        func time(_ seconds: Double) -> Date { Date(timeIntervalSince1970: seconds) }
+        func sample(_ seq: UInt64, _ seconds: Double, _ count: Double) -> TaskEvent {
+            event(seq, "received", ["tokens": .number(count)], at: time(seconds))
+        }
+        let start = [event(1, "messageStarted"), sample(2, 2, 10)]
+        let live = start + [sample(3, 2.25, 20)]
+        check(transcript(start).outputRate(at: time(2)) == nil)
+        check(transcript(live).outputRate(at: time(2.25))?.tokensPerSecond == 40)
+        check(transcript(live).outputRate(at: time(4.25)) == nil)
+        let later = live + [sample(4, 3, 50), sample(5, 4.5, 80)]
+        check(transcript(later).outputRate(at: time(4.5))?.tokensPerSecond == 20)
+        for kind in ["messageStarted", "messageDiscarded", "replyUsage", "message", "toolCall", "toolResult",
+                     "approvalRequested", "approvalResolved", "reconnecting", "waitingForNetwork", "finished"] {
+            check(transcript(live + [event(4, kind)]).outputRate(at: time(4)) == nil, kind)
+        }
+        for reset in [sample(4, 2.5, 5), sample(4, 2, 30), sample(4, 2.25, 30), sample(4, 4.25, 30)] {
+            check(transcript(live + [reset]).outputRate(at: reset.time) == nil)
+        }
+        var folded = transcript(start)
+        folded.append(live.suffix(1), attachment: { _ in nil })
+        check(folded.outputRate(at: time(3))?.tokensPerSecond == 40)
+        folded.append([TaskEvent](), stoppedWithoutEnd: true, attachment: { _ in nil })
+        check(folded.outputRate(at: time(3)) == nil)
+        folded.append([textEvent(4, "text", "new", at: time(3)), sample(5, 3, 40)], attachment: { _ in nil })
+        check(folded.outputRate(at: time(3)) == nil)
+    }
+
     // Received tokens & settling
     func received(_ seq: UInt64, _ tokens: Double) -> TaskEvent {
         event(seq, "received", ["tokens": .number(tokens)])

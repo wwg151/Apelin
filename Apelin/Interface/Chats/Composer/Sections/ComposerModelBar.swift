@@ -1,18 +1,16 @@
 import ApelinProtocol
 import UIKit
 
-/// The row under the draft, on the composer card: what the run may do, which
-/// model answers it, how hard that model thinks, how full the context is and
-/// whether it compacts itself — all on the left, in reading order; the plus
-/// and the send on the right.
+/// The row under the draft: permissions, workflow, model, effort and live output rate,
+/// with attachments and send at the end.
 ///
 /// The left controls are icons rather than words, because the row is read at a
 /// glance between typing and sending: a mark says whose model it is faster than
 /// its name does, and the pill is the only one that needs a word.
 final class ComposerModelBar: ComposerSectionView {
     let modePill = ComposerModePill()
-    let modelGroupsButton = ComposerIconButton(symbolName: "square.stack.3d.up", label: String(localized: "Model Groups"))
     let workflowButton = UIButton(type: .custom)
+    let outputRateLabel = UILabel()
 
     static func workflowIcon(_ multi: Bool) -> UIImage? {
         // Paint each person independently, even on systems with single-layer symbols.
@@ -35,7 +33,6 @@ final class ComposerModelBar: ComposerSectionView {
     }
     let modelButton = ComposerIconButton(symbolName: "cpu", label: String(localized: "Select Model"))
     private let effortButton = ComposerIconButton(symbolName: "sparkles", label: String(localized: "Reasoning Effort"))
-    private let tierButton = ComposerIconButton(symbolName: "hare", label: String(localized: "Speed"))
     let usageButton = ComposerUsageButton()
     let addButton = ComposerIconButton(symbolName: "plus", label: String(localized: "Add Attachment"))
     let sendButton = ComposerIconButton(symbolName: "arrow.up", label: String(localized: "Send"))
@@ -43,7 +40,6 @@ final class ComposerModelBar: ComposerSectionView {
     var onModeChanged: ((ComposerMode) -> Void)?
     var onModelTapped: (() -> Void)?
     var onEffortTapped: (() -> Void)?
-    var onTierTapped: (() -> Void)?
     var onContextTapped: (() -> Void)?
     var onAddTapped: (() -> Void)?
     var onSendTapped: (() -> Void)?
@@ -62,16 +58,20 @@ final class ComposerModelBar: ComposerSectionView {
     private var cancelOutput: (() -> Void)?
     private var visible = true
     private var efforts: [AgentReasoningEffort] = []
-    private var tiers: [AgentServiceTier] = []
 
     override func initializeViews() {
         super.initializeViews()
-        for control in [modePill, modelButton, effortButton, tierButton, usageButton, addButton, sendButton] {
+        for control in [modePill, workflowButton, modelButton, effortButton, usageButton, outputRateLabel, addButton, sendButton] {
             addSubview(control)
         }
-        addSubview(modelGroupsButton)
-        modelGroupsButton.iconInset = 5
-        addSubview(workflowButton)
+        outputRateLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
+        outputRateLabel.textColor = .secondaryLabel
+        outputRateLabel.textAlignment = .right
+        outputRateLabel.adjustsFontSizeToFitWidth = true
+        outputRateLabel.minimumScaleFactor = 0.7
+        outputRateLabel.isHidden = true
+        outputRateLabel.isAccessibilityElement = true
+        outputRateLabel.accessibilityLabel = String(localized: "Estimated output in tokens per second")
         workflowButton.showsMenuAsPrimaryAction = true
         setWorkflowMode(false)
         modePill.onChange = { [weak self] mode in
@@ -80,7 +80,6 @@ final class ComposerModelBar: ComposerSectionView {
         }
         modelButton.tapAction = { [weak self] in self?.onModelTapped?() }
         effortButton.tapAction = { [weak self] in self?.onEffortTapped?() }
-        tierButton.tapAction = { [weak self] in self?.onTierTapped?() }
         usageButton.tapAction = { [weak self] in self?.onContextTapped?() }
         addButton.tapAction = { [weak self] in self?.onAddTapped?() }
         sendButton.tapAction = { [weak self] in self?.tapSend() }
@@ -92,7 +91,6 @@ final class ComposerModelBar: ComposerSectionView {
         effortButton.iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
 
         setControl(effortButton, visible: false)
-        setControl(tierButton, visible: false)
         setModel(nil, model: nil)
         updateSendButton()
         setVisible(true)
@@ -147,13 +145,14 @@ final class ComposerModelBar: ComposerSectionView {
         }
     }
 
-    func setTiers(_ tiers: [AgentServiceTier], selected: AgentServiceTier?) {
-        self.tiers = tiers
-        updateControls { [self] in
-            setControl(tierButton, visible: !tiers.isEmpty)
-            tierButton.iconView.tintColor = tiers.isEmpty ? .label : .tintColor
-            tierButton.accessibilityValue = Self.title(for: selected)
-        }
+    func setOutputRate(_ rate: Double?) {
+        let value = rate.map { $0.formatted(.number.precision(.fractionLength($0 < 100 ? 1 : 0))) }
+        let text = value.map { "\($0) t/s" }
+        guard outputRateLabel.text != text else { return }
+        outputRateLabel.text = text
+        outputRateLabel.accessibilityValue = value
+        outputRateLabel.isHidden = text == nil || outputRateLabel.bounds.isEmpty
+        setNeedsLayout()
     }
 
     func setContextUsage(_ usage: ChatContextUsage?) {
@@ -263,22 +262,28 @@ final class ComposerModelBar: ComposerSectionView {
         let addFrame = CGRect(x: sendFrame.minX - spacing - addSize, y: sendFrame.minY, width: addSize, height: addSize)
         addButton.frame = directionalFrame(addFrame)
         addButton.iconInset = (addSize - ComposerMetrics.Send.iconSize) / 2
-        // Reserve the workflow button before laying out optional controls.
-        let end = addFrame.minX - spacing
-        let width: CGFloat = 32
-        workflowButton.frame = directionalFrame(CGRect(x: end - width, y: (bounds.height - 32) / 2, width: width, height: 32))
-        let groupsFrame = CGRect(x: end - width - spacing - 32, y: (bounds.height - 32) / 2, width: 32, height: 32)
-        modelGroupsButton.frame = directionalFrame(groupsFrame)
-        let maxRight = groupsFrame.minX - spacing
+        let maxRight = addFrame.minX - spacing
 
-        // Fit the model and effort before reserving the ring on narrow rows.
+        // Keep a stable slot before the plus so sampling never moves a tap target.
+        let compact = maxRight < 224
+        let workflowSize: CGFloat = compact ? 28 : 32
         let ringSize = ComposerUsageButton.size
         let pillMinimum: CGFloat = 42
-        let gap = ComposerMetrics.Spacing.sm
+        let gap = compact ? spacing : ComposerMetrics.Spacing.sm
+        let step = compact ? spacing / 2 : spacing
         let iconCount: CGFloat = efforts.isEmpty ? 1 : 2
-        let requiredGaps = gap + (iconCount - 1) * spacing
-        let showsUsage = !usageButton.isHidden && maxRight >= pillMinimum + requiredGaps + 24 * iconCount + spacing + ringSize
-        let beforeRing = maxRight - (showsUsage ? ringSize + spacing : 0)
+        let requiredSpace = gap + workflowSize + iconCount * spacing
+        let minimum = pillMinimum + requiredSpace + 24 * iconCount
+        let showsUsage = !usageButton.isHidden && maxRight >= minimum + step + ringSize
+        let ringSpace = showsUsage ? ringSize + step : 0
+        let rateWidth = min(52, maxRight - minimum - ringSpace - step)
+        let showsRate = rateWidth >= 34
+        outputRateLabel.frame = showsRate ? directionalFrame(CGRect(
+            x: maxRight - rateWidth, y: 0, width: rateWidth, height: bounds.height,
+        )) : .zero
+        outputRateLabel.isHidden = !showsRate || outputRateLabel.text == nil
+        let beforeRate = maxRight - (showsRate ? rateWidth + step : 0)
+        let beforeRing = beforeRate - ringSpace
         var limit = beforeRing
         var x: CGFloat = 0
         func place(_ control: UIView, desired: Bool, width: CGFloat, height: CGFloat, inset: CGFloat, y: CGFloat) {
@@ -297,25 +302,23 @@ final class ComposerModelBar: ComposerSectionView {
             x += width + spacing
         }
 
-        // The left side reads in the order it is decided in: what the run may
-        // do, which model answers, how hard it thinks, how fast, how full the
-        // context is and whether it compacts itself.
         let pillSize = modePill.intrinsicContentSize
-        let iconSize = min(32, max(24, floor((beforeRing - pillMinimum - requiredGaps) / iconCount)))
-        let pillWidth = min(pillSize.width, max(0, beforeRing - requiredGaps - iconCount * iconSize))
+        let available = beforeRing - requiredSpace
+        let iconSize = min(32, max(24, floor((available - pillMinimum) / iconCount)))
+        let pillWidth = min(pillSize.width, max(0, available - iconCount * iconSize))
         modePill.frame = directionalFrame(CGRect(
             x: x,
             y: (bounds.height - pillSize.height) / 2,
             width: pillWidth,
             height: pillSize.height,
         ))
-        x += pillWidth + ComposerMetrics.Spacing.sm
+        x += pillWidth + gap
+        place(workflowButton, desired: true, width: workflowSize, height: workflowSize, inset: 0, y: (bounds.height - workflowSize) / 2)
 
         let markSize = ComposerMetrics.Send.iconSize + 6
         let iconY = (bounds.height - iconSize) / 2
         place(modelButton, desired: true, width: iconSize, height: iconSize, inset: (iconSize - markSize) / 2, y: iconY)
         place(effortButton, desired: !efforts.isEmpty, width: iconSize, height: iconSize, inset: 4, y: iconY)
-        place(tierButton, desired: !tiers.isEmpty, width: iconSize, height: iconSize, inset: 6, y: iconY)
         limit = maxRight
         place(usageButton, desired: showsUsage, width: ringSize, height: ringSize, inset: 0, y: (bounds.height - ringSize) / 2)
     }

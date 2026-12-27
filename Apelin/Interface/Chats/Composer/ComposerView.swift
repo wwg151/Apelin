@@ -50,14 +50,10 @@ class ComposerView: ComposerSectionView {
         inputEditor.showsExpandedProcess = expanded
     }
     private let attachmentsBar = ComposerAttachmentsBar()
-    var onModelGroups: (() -> Void)? {
-        didSet {
-            modelBar.modelGroupsButton.tapAction = { [weak self] in
-                self?.controlPanel.close()
-                self?.onModelGroups?()
-            }
-        }
+    @objc dynamic func closeControlPanel() {
+        controlPanel.close()
     }
+
     private let controlPanel = ComposerControlPanel()
     private var currentDraft = ComposerDraft()
     private let dropContainer = DropView()
