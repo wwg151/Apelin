@@ -5,14 +5,60 @@ import SwiftUI
 import Translation
 import UIKit
 
+/// Keep Litext's layout, cluster splitting and dirty-region drawing. Only the
+/// time base changes: frame invalidation and painting must see the same time.
+private final class ChatRevealAnimator: LTXFadeInAnimator {
+    private var clock = ChatRevealClock()
+
+    override func animateChange(_ context: LTXAnimationContext, at time: CFTimeInterval) {
+        clock.advance(to: time)
+        let change = context.change
+        var count = 0
+        if change.hasInsertion, !context.prefersReducedMotion {
+            // Formatting can replace a whole paragraph. Don't reserve that
+            // paragraph a second time when only the suffix grew.
+            let text = context.layout.attributedString.string as NSString
+            let growth = max(0, change.insertedRange.length - change.removedRange.length)
+            let end = NSMaxRange(change.insertedRange)
+            var index = end - growth
+            while index < end, count < ChatRevealClock.batchLimit {
+                index = NSMaxRange(text.rangeOfComposedCharacterSequence(at: index))
+                count += 1
+            }
+        }
+        super.animateChange(context, at: clock.reserve(count))
+    }
+
+    override func advance(to time: CFTimeInterval, invalidation: LTXInvalidationContext) -> Bool {
+        clock.advance(to: time)
+        let active = super.advance(to: clock.now, invalidation: invalidation)
+        if !active { clock = ChatRevealClock() }
+        return active
+    }
+
+    override func draw(_ line: LTXAnimatedLine, in context: CGContext, at _: CFTimeInterval) -> Bool {
+        super.draw(line, in: context, at: clock.now)
+    }
+
+    override func finish() {
+        super.finish()
+        clock = ChatRevealClock()
+    }
+}
+
 /// Markdown message view with uniform block spacing, muted inline code, and streaming reveal.
 final class ChatMarkdownView: MarkdownStreamView {
     static let blockSpacing: CGFloat = 16
-    static let revealDuration: TimeInterval = 0.5
+    private static let revealDuration: TimeInterval = 0.20
     @objc private dynamic var spokenTextIsCurrent = false
 
     private static let reveal = LTXFadeInAnimator.Configuration(
-        duration: revealDuration, stagger: LTXStaggerSchedule(interval: 0.02, maxTotalDelay: 0.25), curve: .linear, maxBatches: 32,
+        duration: revealDuration,
+        stagger: LTXStaggerSchedule(
+            interval: ChatRevealClock.interval,
+            maxTotalDelay: ChatRevealClock.interval * Double(ChatRevealClock.batchLimit - 1),
+        ),
+        curve: .easeOut, maxBatches: 48, maxUnitsPerBatch: ChatRevealClock.batchLimit,
     )
 
     convenience init() {
@@ -25,8 +71,12 @@ final class ChatMarkdownView: MarkdownStreamView {
         theme.spacings.paragraph = Self.blockSpacing
         theme.spacings.list = 0
         theme.colors.codeBackground = Self.halved(theme.colors.codeBackground)
-        animator = LTXFadeInAnimator(configuration: Self.reveal)
+        animator = ChatRevealAnimator(configuration: Self.reveal)
         contextViewFadeDuration = Self.revealDuration
+    }
+
+    override func makeBlockAnimator() -> (any LTXTextAnimator)? {
+        ChatRevealAnimator(configuration: Self.reveal)
     }
 
     @available(*, unavailable)

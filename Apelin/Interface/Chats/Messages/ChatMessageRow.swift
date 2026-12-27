@@ -32,6 +32,7 @@ final class ChatMessageRow: ListRowView {
 
     @objc private dynamic var shownID: UUID?
     @objc private dynamic var markdownText: String?
+    @objc private dynamic var pendingRevealID: UUID?
     @objc private dynamic var finishesStreamWhenStill = false
     @objc private dynamic var revealObservation: NSKeyValueObservation?
     @objc private dynamic var isUser = false
@@ -96,9 +97,7 @@ final class ChatMessageRow: ListRowView {
         attachmentsView.onSizeChange = { [weak self] in self?.onAttachmentLayoutChanged?() }
         revealObservation = markdownView.streamLabel.observe(\.isAnimating) { [weak self] _, _ in
             DispatchQueue.main.async { [weak self] in
-                guard let self, finishesStreamWhenStill, !markdownView.streamLabel.isAnimating else { return }
-                finishesStreamWhenStill = false
-                markdownView.isStreaming = false
+                self?.finishStreamIfReady()
             }
         }
     }
@@ -150,6 +149,7 @@ final class ChatMessageRow: ListRowView {
         senderLabel.isHidden = true
         clearCopyFeedback()
         shownID = nil
+        pendingRevealID = nil
         finishesStreamWhenStill = false
         markdownView.reset()
         markdownView.isStreaming = false
@@ -174,7 +174,38 @@ final class ChatMessageRow: ListRowView {
         onRewind = nil
     }
 
-    func show(_ message: ChatMessage, isStreaming: Bool = false) {
+    /// A row can be configured before it has a window, or while list layout
+    /// suppresses UIKit animations. Submit the newest snapshot after that pass.
+    @objc private dynamic func enqueueReveal(_ id: UUID) {
+        guard pendingRevealID != id else { return }
+        pendingRevealID = id
+        DispatchQueue.main.async { [weak self] in
+            guard let self, pendingRevealID == id, shownID == id else { return }
+            pendingRevealID = nil
+            guard let markdownText else { return }
+            if window != nil, markdownView.isStreaming, !UIAccessibility.isReduceMotionEnabled {
+                markdownView.setContent(MarkdownContent(markdown: markdownText, theme: markdownView.theme))
+            } else {
+                markdownView.setMarkdown(markdownText)
+            }
+            finishStreamIfReady()
+        }
+    }
+
+    @objc private dynamic func finishStreamIfReady() {
+        guard finishesStreamWhenStill, pendingRevealID == nil, !markdownView.streamLabel.isAnimating else { return }
+        // Turning streaming off flushes MarkdownView's coalescer without an
+        // animation. Give the final scheduled rebuild a chance to start first.
+        let id = shownID, text = markdownText
+        DispatchQueue.main.asyncAfter(deadline: .now() + markdownView.rebuildIntervals.upperBound + 1.0 / 60) { [weak self] in
+            guard let self, finishesStreamWhenStill, shownID == id, markdownText == text,
+                  pendingRevealID == nil, !markdownView.streamLabel.isAnimating else { return }
+            finishesStreamWhenStill = false
+            markdownView.isStreaming = false
+        }
+    }
+
+    func show(_ message: ChatMessage, isStreaming: Bool = false, revealFirst: Bool = false) {
         let isSameMessage = shownID == message.id
         if !isSameMessage { clearCopyFeedback() }
         isUser = message.role == .user
@@ -197,24 +228,28 @@ final class ChatMessageRow: ListRowView {
         markdownView.isHidden = isUser
         if message.role == .assistant {
             let firstFill = markdownView.streamIdentity != AnyHashable(message.id)
-            markdownView.streamIdentity = message.id
             let animates = !UIAccessibility.isReduceMotionEnabled
-            finishesStreamWhenStill = !isStreaming && animates && !firstFill && markdownView.isStreaming
-            if !finishesStreamWhenStill {
-                markdownView.isStreaming = isStreaming && animates
+            let startsReveal = firstFill && revealFirst && animates
+            if firstFill {
+                pendingRevealID = nil
+                markdownView.streamIdentity = message.id
+                // Litext records the identity when assigning text. Prime it with
+                // an empty document so the first visible change is an append.
+                if startsReveal { markdownView.reset() }
             }
-            if firstFill || markdownText != message.text {
+            let continuesReveal = !firstFill && markdownView.isStreaming && animates
+            finishesStreamWhenStill = !isStreaming && (startsReveal || continuesReveal)
+            markdownView.isStreaming = (isStreaming && animates) || finishesStreamWhenStill
+            if firstFill || markdownText != message.text || (pendingRevealID != nil && !animates) {
                 markdownText = message.text
-                if firstFill || !markdownView.isStreaming {
-                    markdownView.setMarkdown(message.text)
+                if startsReveal || (!firstFill && markdownView.isStreaming) {
+                    enqueueReveal(message.id)
                 } else {
-                    markdownView.setContent(MarkdownContent(markdown: message.text, theme: markdownView.theme))
+                    pendingRevealID = nil
+                    markdownView.setMarkdown(message.text)
                 }
             }
-            if finishesStreamWhenStill, !markdownView.streamLabel.isAnimating {
-                finishesStreamWhenStill = false
-                markdownView.isStreaming = false
-            }
+            finishStreamIfReady()
         }
         attachments = message.attachments
         attachmentsView.show(attachments, trailing: isUser, animated: isSameMessage)

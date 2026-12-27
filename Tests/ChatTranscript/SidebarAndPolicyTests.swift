@@ -2,7 +2,67 @@ import ApelinCore
 import ApelinProtocol
 import Foundation
 
+private func checkStreamMotion() {
+    var clock = ChatRevealClock()
+    clock.advance(to: 10)
+    let first = clock.reserve(1)
+    clock.advance(to: 10.005)
+    let second = clock.reserve(1)
+    let chunk = clock.reserve(5)
+    let after = clock.reserve(1)
+    check(abs(second - first - ChatRevealClock.interval) < 0.0001)
+    check(abs(chunk - second - ChatRevealClock.interval) < 0.0001)
+    check(abs(after - chunk - 5 * ChatRevealClock.interval) < 0.0001)
+    let before = clock.now
+    clock.advance(to: 10.003)
+    check(clock.now == before)
+    clock.advance(to: 10.021)
+    check(abs(clock.now - before - 0.016) < 0.0001)
+    clock.advance(to: 11)
+    let idle = clock.reserve(1)
+    check(idle == clock.now)
+
+    for hz in [30, 60, 120] {
+        let frame = 1.0 / Double(hz)
+        var sentence = ChatRevealClock()
+        sentence.advance(to: 0)
+        _ = sentence.reserve(16)
+        for tick in 1 ... hz {
+            sentence.advance(to: Double(tick) * frame)
+            check(abs(sentence.now - Double(tick) * frame) < 0.0001)
+        }
+
+        for count in [32, 64, 128] {
+            var burst = ChatRevealClock()
+            burst.advance(to: 0)
+            let tail = burst.reserve(count) + Double(count - 1) * ChatRevealClock.interval
+            for tick in 1 ... (hz * 3 / 2) {
+                let previous = burst.now
+                burst.advance(to: Double(tick) * frame)
+                check(burst.now > previous)
+                if tick == 1 { check(burst.now < frame * 2.2) }
+                if hz >= 60, count <= 64 {
+                    check(burst.now - previous <= ChatRevealClock.interval)
+                }
+            }
+            check(burst.now > tail)
+        }
+
+        var motion = TurnFollowing.Motion()
+        var remaining: CGFloat = 240
+        for tick in 1 ... hz {
+            if tick == 3 { remaining += 24 }
+            let step = motion.step(remaining: remaining, frame: frame)
+            check(step >= 0 && step <= remaining)
+            if tick == 1 { check(step > 0 && step < remaining / 3) }
+            remaining -= step
+        }
+        check(remaining == 0)
+    }
+}
+
 func checkTurnFollowing() {
+    checkStreamMotion()
     let sent = ComposerDraft(text: "Build it"), busy = [prompt(1, "Earlier"), event(2, "messageStarted")]
     let local = transcript([], sending: [sent]), waiting = transcript(busy, sending: [sent])
     let hostQueued = transcript(busy + [event(3, "queued", ["id": .string(sent.id.uuidString), "text": .string("Build it")])], sending: [sent])

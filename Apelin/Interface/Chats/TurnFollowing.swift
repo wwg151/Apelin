@@ -27,6 +27,24 @@ enum TurnFollowing {
         case latest, stop(CGFloat)
     }
 
+    /// A critically damped spring, retargeted without losing velocity when
+    /// another line arrives. Integrate analytically at the display's cadence.
+    struct Motion {
+        private var velocity: CGFloat = 0
+
+        mutating func step(remaining: CGFloat, frame: TimeInterval) -> CGFloat {
+            guard remaining > 1 else { return max(0, remaining) }
+            let dt = CGFloat(min(max(frame, 1.0 / 120), 1.0 / 30))
+            let rate: CGFloat = 32
+            let decay = exp(-rate * dt)
+            let slope = rate * remaining - velocity
+            let distance = (remaining + slope * dt) * decay
+            velocity = (velocity + rate * slope * dt) * decay
+            // Keep making progress even when the scroll view rounds to pixels.
+            return min(remaining, max(0.5, remaining - distance))
+        }
+    }
+
     struct Pace {
         private var first: (time: TimeInterval, tokens: Double)?
         private var last: (time: TimeInterval, tokens: Double)?

@@ -1,5 +1,45 @@
 import Foundation
 
+/// One time base per label. Litext spaces clusters within a batch, but two
+/// singletons have zero stagger and a full delay window can collapse the next
+/// batch. Reserve a slot even for one cluster and speed up the whole queue
+/// rather than squeezing only its newest arrivals into the remaining time.
+struct ChatRevealClock {
+    static let interval: TimeInterval = 0.024
+    static let batchLimit = 128
+    private(set) var now: TimeInterval = 0
+    private var next: TimeInterval = 0
+    private var lastFrame: TimeInterval?
+    private var extraSpeed = 0.0
+
+    mutating func advance(to time: TimeInterval) {
+        let previous = lastFrame ?? time
+        lastFrame = max(previous, time)
+        // A frame target can be ahead of the timestamp of the next text change.
+        let elapsed = max(0, time - previous)
+        guard elapsed > 0 else { return }
+        // Keep short chunks at reading speed. Integrate a gradual change of
+        // speed so a large arrival doesn't spend its catch-up on the first frame.
+        let backlog = next - now
+        // At 60 Hz keep ordinary bursts below one new cluster per frame.
+        // Only a queue longer than 64 clusters needs faster catch-up.
+        let normal = min(0.42, max(0, backlog - 0.40) / 0.32)
+        let target = normal + max(0, backlog - 64 * Self.interval) / 0.23
+        let response = 0.12
+        let blend = 1 - exp(-elapsed / response)
+        now += elapsed * (1 + target) + (extraSpeed - target) * response * blend
+        extraSpeed += (target - extraSpeed) * blend
+        if now >= next { extraSpeed = 0 }
+    }
+
+    mutating func reserve(_ count: Int) -> TimeInterval {
+        guard count > 0 else { return now }
+        let start = max(now, next)
+        next = start + Double(min(count, Self.batchLimit)) * Self.interval
+        return start
+    }
+}
+
 /// How often a thought the model is still writing is drawn again.
 ///
 /// An opened thought is one label holding all of it, and the model writes it a

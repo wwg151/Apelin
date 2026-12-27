@@ -31,14 +31,16 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private var messages: [ChatMessage] = []
     @objc private dynamic var turnMessage: UUID?
     @objc private dynamic var followedTurn: UUID?
-    private var latestMessageDisplayLink: CADisplayLink?
-    private var isHoldingLatestMessage = false
+    @objc private dynamic var firstRevealID: UUID?
+    private var latestMessageMotion = TurnFollowing.Motion()
+    @objc private dynamic var latestMessageDisplayLink: CADisplayLink?
+    @objc private dynamic var isHoldingLatestMessage = false
 
     @MainActor
     private final class LatestMessageFrameTarget: NSObject {
-        weak var controller: ChatController?
+        @objc dynamic weak var controller: ChatController?
 
-        @objc func advance(_ link: CADisplayLink) {
+        @objc dynamic func advance(_ link: CADisplayLink) {
             guard let controller else {
                 link.invalidate()
                 return
@@ -58,7 +60,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     @objc private dynamic var needsInitialScroll = false
     @objc private dynamic var holdsLatestMessage = false {
         didSet {
-            if !holdsLatestMessage { stopLatestMessageMotion() }
+            if !holdsLatestMessage {
+                firstRevealID = nil
+                stopLatestMessageMotion()
+            }
         }
     }
     private var readingPlace: (row: ChatMessage.ID, fraction: CGFloat)?
@@ -245,6 +250,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     @objc private dynamic func replaceMessageList() {
+        firstRevealID = nil
         let (contentInset, indicatorInset) = (messageList.contentInset, messageList.verticalScrollIndicatorInsets)
         pausedThought = nil
         messageList.delegate = nil
@@ -314,7 +320,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 (row.attachmentHeightLimit, row.displayScale) = self?.rowMetrics ?? (0, 0)
                 let isStreaming = !message.hasReplyFooter && self?.chat?.isWorking == true
                     && message.id == self?.messages.last(where: { $0.role == .assistant })?.id
-                row.show(message, isStreaming: isStreaming)
+                let revealFirst = self?.firstRevealID == message.id
+                if revealFirst { self?.firstRevealID = nil }
+                row.show(message, isStreaming: isStreaming, revealFirst: revealFirst)
                 row.onAttachmentLayoutChanged = { [weak self] in
                     guard let self, chat?.id == chatID else { return }
                     messageList.reconfigureRow(with: message.id)
@@ -540,6 +548,14 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 && items.last?.role == .compaction && items.last?.id != messages.last?.id
             // Measure before applying rows: a new line moves the bottom away from the reader.
             let heldLatest = !readsPanel && (holdsLatestMessage || distanceFromLatestMessage <= 2)
+            // Only animate a new live row, never a restored or recycled reply.
+            if heldLatest, summary.isWorking || chat.isWorking, !isSwitchingChat, !needsInitialScroll,
+               awaitingHydration == nil, messageList.window != nil, canScrollToLatest,
+               let reply = items.last(where: { $0.role == .assistant }),
+               reply.id != messages.last(where: { $0.role == .assistant })?.id,
+               !messages.contains(where: { $0.id == reply.id }) {
+                firstRevealID = reply.id
+            }
             messages = items
             let message = TurnFollowing.turnMessage(in: items)
             if message != turnMessage {
@@ -731,18 +747,19 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         composer.modelBar.setTiers(selection?.supportedTiers ?? [], selected: selection?.tier)
     }
 
-    private var canScrollToLatest: Bool {
+    @objc private dynamic var canScrollToLatest: Bool {
         !isHoldingLatestMessage && !isResizingProcess && !messageList.isTracking
             && !messageList.isDragging && !messageList.isDecelerating
             && !isReadingPanel && visiblePausedThought == nil
     }
 
-    private func stopLatestMessageMotion() {
+    @objc private dynamic func stopLatestMessageMotion() {
         latestMessageDisplayLink?.invalidate()
         latestMessageDisplayLink = nil
+        latestMessageMotion = TurnFollowing.Motion()
     }
 
-    private func advanceLatestMessage(_ link: CADisplayLink) {
+    @objc private dynamic func advanceLatestMessage(_ link: CADisplayLink) {
         guard latestMessageDisplayLink === link else {
             link.invalidate()
             return
@@ -754,11 +771,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         let offset = messageList.contentOffset
         let remaining = distanceFromLatestMessage
-        let frame = min(max(link.targetTimestamp - link.timestamp, 1.0 / 120), 1.0 / 30)
-        // Ease towards the current end, keeping new text within 24 points after a burst.
-        let eased = remaining * CGFloat(1 - exp(-frame / 0.040))
-        let step = UIAccessibility.isReduceMotionEnabled || remaining <= 1 ? remaining
-            : max(0.5, eased, remaining - 24)
+        let step = UIAccessibility.isReduceMotionEnabled ? remaining
+            : latestMessageMotion.step(remaining: remaining, frame: link.targetTimestamp - link.timestamp)
         isHoldingLatestMessage = true
         messageList.setContentOffset(CGPoint(x: offset.x, y: offset.y + step), animated: false)
         isHoldingLatestMessage = false
