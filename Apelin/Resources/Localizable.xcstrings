@@ -8745,84 +8745,84 @@
         }
       }
     },
-    "/help — Show help in WeChat and QQ.": {
+    "/help — show help": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — عرض المساعدة في WeChat وQQ."
+            "value": "/help — عرض المساعدة"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Hilfe in WeChat und QQ anzeigen."
+            "value": "/help — Hilfe anzeigen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Show help in WeChat and QQ."
+            "value": "/help — show help"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Muestra la ayuda en WeChat y QQ."
+            "value": "/help — mostrar ayuda"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Afficher l’aide dans WeChat et QQ."
+            "value": "/help — afficher l’aide"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Mostra la guida in WeChat e QQ."
+            "value": "/help — mostra la guida"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — WeChat と QQ でヘルプを表示します。"
+            "value": "/help — ヘルプを表示"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — WeChat과 QQ에서 도움말을 표시합니다."
+            "value": "/help — 도움말 표시"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Mostra a ajuda no WeChat e no QQ."
+            "value": "/help — mostrar ajuda"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Показать справку в WeChat и QQ."
+            "value": "/help — показать справку"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — Hiển thị trợ giúp trong WeChat và QQ."
+            "value": "/help — hiển thị trợ giúp"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — 在微信和 QQ 中查看帮助。"
+            "value": "/help — 查看帮助"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "/help — 在微信和 QQ 中查看說明。"
+            "value": "/help — 查看說明"
           }
         }
       }
@@ -125190,84 +125190,166 @@
         }
       }
     },
-    "WeChat and QQ Commands": {
+    "WeChat Commands": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أوامر WeChat وQQ"
+            "value": "أوامر WeChat"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "WeChat- und QQ-Befehle"
+            "value": "WeChat-Befehle"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "WeChat and QQ Commands"
+            "value": "WeChat Commands"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comandos de WeChat y QQ"
+            "value": "Comandos de WeChat"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Commandes WeChat et QQ"
+            "value": "Commandes WeChat"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comandi WeChat e QQ"
+            "value": "Comandi WeChat"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "WeChat と QQ のコマンド"
+            "value": "WeChat のコマンド"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "WeChat 및 QQ 명령어"
+            "value": "WeChat 명령어"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comandos do WeChat e QQ"
+            "value": "Comandos do WeChat"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Команды WeChat и QQ"
+            "value": "Команды WeChat"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lệnh WeChat và QQ"
+            "value": "Lệnh WeChat"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "微信与 QQ 命令说明"
+            "value": "微信命令说明"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "微信與 QQ 指令說明"
+            "value": "微信指令說明"
+          }
+        }
+      }
+    },
+    "QQ Commands": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أوامر QQ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QQ-Befehle"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QQ Commands"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comandos de QQ"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commandes QQ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comandi QQ"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QQ のコマンド"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QQ 명령어"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comandos do QQ"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Команды QQ"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lệnh QQ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QQ 命令说明"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QQ 指令說明"
           }
         }
       }

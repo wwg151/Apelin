@@ -6,16 +6,21 @@ import UIKit
 /// Settings ▸ Other ▸ ClawBot: both channels' connections and conversation settings.
 /// The host polls sign-ins and saves each channel's settings as they change.
 final class ChannelController: FormTableController {
-    private enum Section: Hashable, CaseIterable {
+    private enum Section: String, CaseIterable {
         case weChat
         case qq
-        case commands
 
-        var kind: ChannelKind? {
+        var kind: ChannelKind {
             switch self {
             case .weChat: .weChatClawBot
             case .qq: .qqClawBot
-            case .commands: nil
+            }
+        }
+
+        var commandsTitle: String {
+            switch self {
+            case .weChat: String(localized: "WeChat Commands")
+            case .qq: String(localized: "QQ Commands")
             }
         }
     }
@@ -33,7 +38,6 @@ final class ChannelController: FormTableController {
         case signOut
         case project
         case approvalMode
-        case commands
     }
 
     private static let selectedChannelKey = "clawBot.selectedChannel"
@@ -152,7 +156,7 @@ final class ChannelController: FormTableController {
 
     private func startPolling() {
         stopPolling()
-        polls = Section.allCases.compactMap(\.kind).map { kind in
+        polls = Section.allCases.map(\.kind).map { kind in
             Task { [weak self] in
                 while !Task.isCancelled, self != nil {
                     await self?.load(kind)
@@ -183,22 +187,14 @@ final class ChannelController: FormTableController {
 
     private func updateRows(animatingDifferences: Bool? = nil) {
         let section = selectedSection
-        let state = section.kind.flatMap { states[$0] }
+        let commandsID = section.rawValue + ".commands"
         apply([
-            FormSection(sectionTitle(section), footer: sectionFooter(section), rows: channelRows(state)),
-            FormSection(sectionTitle(.commands), header: String(localized: "WeChat and QQ Commands"), rows: [commandsRow()]),
+            FormSection(section.rawValue, footer: sectionFooter(section), rows: channelRows(states[section.kind])),
+            FormSection(commandsID, header: section.commandsTitle, rows: [commandsRow(for: section, id: commandsID)]),
         ], animatingDifferences: animatingDifferences)
     }
 
-    private func sectionTitle(_ section: Section) -> String {
-        switch section {
-        case .weChat: "weChat"
-        case .qq: "qq"
-        case .commands: "commands"
-        }
-    }
-
-    private func sectionFooter(_ section: Section) -> String? {
+    private func sectionFooter(_ section: Section) -> String {
         switch section {
         case .weChat:
             return String(localized: """
@@ -208,8 +204,6 @@ final class ChannelController: FormTableController {
             """)
         case .qq:
             return String(localized: "QQ supports private text messages and replies. Confirm requests that need approval in Apelin.")
-        case .commands:
-            return nil
         }
     }
 
@@ -309,8 +303,6 @@ final class ChannelController: FormTableController {
                     self?.chooseApprovalMode(for: kind)
                 },
             )
-        case .commands:
-            return commandsRow()
         }
     }
 
@@ -327,16 +319,16 @@ final class ChannelController: FormTableController {
         })
     }
 
-    private func commandsRow() -> FormRow {
+    private func commandsRow(for section: Section, id: String) -> FormRow {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
         var configuration = UIListContentConfiguration.cell()
-        configuration.text = Self.commandGuide
+        configuration.text = Self.commandGuide(for: section)
         configuration.textProperties.numberOfLines = 0
         configuration.textProperties.font = .preferredFont(forTextStyle: .footnote)
         configuration.textProperties.color = .secondaryLabel
         cell.contentConfiguration = configuration
         cell.selectionStyle = .none
-        return .view("commands", cell: cell)
+        return .view(id, cell: cell)
     }
 
     private static func makeQRCell(image: UIImage, title: String) -> UITableViewCell {
@@ -388,7 +380,7 @@ final class ChannelController: FormTableController {
         switch row {
         case .status: String(localized: "Connection Status")
         case .enabled: String(localized: "Enabled")
-        case .scan, .commands: ""
+        case .scan: ""
         case .code: String(localized: "Enter the number WeChat shows")
         case .signIn: kind == .weChatClawBot ? String(localized: "Scan to Sign In") : String(localized: "Sign In")
         case .manualSignIn: String(localized: "Connect with AppID and AppSecret")
@@ -401,8 +393,8 @@ final class ChannelController: FormTableController {
         }
     }
 
-    private static var commandGuide: String {
-        let shared = String(localized: "/help — Show help in WeChat and QQ.")
+    private static func commandGuide(for section: Section) -> String {
+        let help = String(localized: "/help — show help")
         let commands = String(localized: """
         /sessions — list conversations
         /use <number> — switch conversations; /use new starts one
@@ -412,8 +404,9 @@ final class ChannelController: FormTableController {
         /effort <lo|mid|hi> — set reasoning effort
         /send <path> — send a file from the conversation’s project
         """)
+        guard section == .qq else { return help + "\n" + commands }
         let qq = String(localized: "QQ: These commands require a paired account. /sessions lists only that account’s QQ conversations. /send accepts project-relative files up to 3 MiB.")
-        return shared + "\n\n" + commands + "\n\n" + qq
+        return help + "\n\n" + qq + "\n" + commands
     }
 
     /// The code drawn as a QR code, sharp at any size: the filter's own
