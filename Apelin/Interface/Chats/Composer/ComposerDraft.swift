@@ -8,6 +8,8 @@ struct ComposerDraft: Codable, Sendable {
     var id = UUID()
     var text = ""
     var attachments: [ComposerAttachment] = []
+    /// A decision has its own form to return to, even after an interrupted send.
+    var reviewRevision: UUID?
 
     var submission: Self? {
         var result = self

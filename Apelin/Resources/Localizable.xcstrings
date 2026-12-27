@@ -144445,6 +144445,38 @@
         }
       }
     },
+    "Additional Notes": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "ملاحظات إضافية" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zusätzliche Hinweise" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Notas adicionales" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Notes supplémentaires" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Note aggiuntive" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "追加メモ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "추가 메모" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Observações adicionais" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Дополнительные заметки" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Ghi chú bổ sung" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "补充备注" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "補充備註" } }
+      }
+    },
+    "Review Findings": {
+      "localizations": {
+        "ar": { "stringUnit": { "state": "translated", "value": "نتائج المراجعة" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Prüfergebnisse" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Resultados de la revisión" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Résultats de la revue" } },
+        "it": { "stringUnit": { "state": "translated", "value": "Risultati della revisione" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "レビュー結果" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "검토 결과" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Resultados da revisão" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Результаты проверки" } },
+        "vi": { "stringUnit": { "state": "translated", "value": "Kết quả đánh giá" } },
+        "zh-Hans": { "stringUnit": { "state": "translated", "value": "审查发现" } },
+        "zh-Hant": { "stringUnit": { "state": "translated", "value": "審查發現" } }
+      }
+    },
     "Video": {
       "localizations": {
         "ar": {

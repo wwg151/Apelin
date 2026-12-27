@@ -321,6 +321,13 @@ final class ChatRuntime {
         return record.isUntouched && opening[record.summary.id] == nil
     }
 
+    func saveReviewDraft(_ draft: WorkflowReviewDraft, for id: UUID) {
+        guard records[id]?.summary.isWorking == false, let status = workflowStatus(id),
+              status.phase == "decision", status.revision == draft.revision else { return }
+        records[id]?.reviewDraft = draft
+        persist(id)
+    }
+
     func saveDraft(_ draft: ComposerDraft, for id: UUID) {
         records[id]?.draft = draft
         if deferredIDs.contains(id) {

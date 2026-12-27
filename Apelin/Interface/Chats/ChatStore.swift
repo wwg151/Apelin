@@ -6,6 +6,7 @@ import Foundation
 struct ChatRecord: Codable, Sendable {
     var summary: ChatSummary
     var draft = ComposerDraft()
+    var reviewDraft: WorkflowReviewDraft?
     var sessionID: String?
     var task: TaskHandle?
     /// Append-only (`take`); `ChatTranscriptCache` folds incrementally off `events.count`.

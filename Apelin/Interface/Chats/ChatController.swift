@@ -175,6 +175,29 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             guard let self, let chat else { return }
             Task { await self.decide(request, decision, in: chat.id, alwaysAllowScreen: alwaysAllowScreen, answer: answer) }
         }
+        composer.reviewSection.onDraftChanged = { [weak self] draft in
+            guard let self, let chat = self.chat, self.runtime.workflowStatus(chat.id)?.revision == draft.revision else { return }
+            self.runtime.saveReviewDraft(draft, for: chat.id)
+        }
+        composer.reviewSection.onRepair = { [weak self] draft in
+            guard let self, let chat = self.chat, let status = self.runtime.workflowStatus(chat.id),
+                  status.phase == "decision", status.revision == draft.revision,
+                  !chat.isWorking else { return }
+            let text = draft.repairText(for: status.issues)
+            guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let models = [status.choices.design, status.choices.implementation, status.choices.review]
+            var request = WorkflowRequest(action: .repair, design: models[0], implementation: models[1], review: models[2])
+            request.revision = draft.revision
+            self.submitMessage(ComposerDraft(text: text), workflow: request) {}
+        }
+        composer.reviewSection.onAccept = { [weak self] in
+            guard let self, let chat = self.chat, let status = self.runtime.workflowStatus(chat.id),
+                  status.phase == "decision", !chat.isWorking else { return }
+            let models = [status.choices.design, status.choices.implementation, status.choices.review]
+            var request = WorkflowRequest(action: .accept, design: models[0], implementation: models[1], review: models[2])
+            request.revision = status.revision
+            self.submitMessage(ComposerDraft(text: String(localized: "Accept and Finish")), workflow: request) {}
+        }
         composer.modelBar.onModeChanged = { [weak self] mode in
             ComposerModeStore.set(mode, for: self?.chat?.id)
         }
@@ -597,6 +620,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             composer.modelBar.setOutputRate(nil)
         }
         syncApproval(in: messages)
+        syncReview()
         compactIfFull(
             chat.id,
             usage: transcript.contextUsage,
@@ -747,6 +771,18 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
         messageList.apply(visible, animated: animated && !isSwitchingChat && !UIAccessibility.isReduceMotionEnabled)
         syncApproval(in: items)
+        syncReview()
+    }
+
+    private func syncReview() {
+        guard let chat else {
+            composer.showReview(nil, draft: nil)
+            return
+        }
+        let status = runtime.workflowStatus(chat.id)
+        let draft = status?.reviewDraft(restoring: runtime.records[chat.id]?.reviewDraft)
+        if let draft { runtime.saveReviewDraft(draft, for: chat.id) }
+        composer.showReview(status, draft: draft)
     }
 
     @objc private dynamic func updateModelSelection() {

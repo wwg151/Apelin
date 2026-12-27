@@ -83,6 +83,13 @@ struct ChatMessage: Identifiable, Hashable {
     var runsAsRoot = false
     var isScreenControl = false
     var question: AgentQuestion?
+    /// Local workflow card only. Its message ID is the report revision.
+    struct Review: Hashable {
+        let chatID: UUID
+        let issues: [String]
+    }
+
+    var review: Review?
     var approvalSections: [ApprovalCardText.Section] = []
 
     var activityTitle: String {

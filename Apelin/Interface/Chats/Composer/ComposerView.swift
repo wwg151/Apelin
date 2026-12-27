@@ -9,6 +9,7 @@ import UIKit
 /// below it.
 class ComposerView: ComposerSectionView {
     let approvalSection = ComposerApprovalSection()
+    let reviewSection = ComposerReviewSection()
     let modelBar = ComposerModelBar()
     let queuePanel = ComposerQueuePanel()
     let todoPanel = ComposerTodoPanel()
@@ -79,7 +80,7 @@ class ComposerView: ComposerSectionView {
         fittingHeightConstraint.priority = .defaultHigh
         fittingHeightConstraint.isActive = true
 
-        [cardView, approvalSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, queuePanel, contextPanel, dropContainer].forEach(addSubview)
+        [cardView, approvalSection, reviewSection, attachmentsBar, inputEditor, modelBar, controlPanel, todoPanel, queuePanel, contextPanel, dropContainer].forEach(addSubview)
         for view in [cardView, dropContainer] {
             view.layer.cornerRadius = ComposerMetrics.Radius.ground
             view.layer.cornerCurve = .continuous
@@ -211,10 +212,11 @@ class ComposerView: ComposerSectionView {
         defer { isLayingOut = false }
         super.layoutSubviews()
         let presenting = approvalSection.isPresentingRequest
+        let reviewing = reviewSection.preferredHeight > 0 && !presenting
         for band in [attachmentsBar, inputEditor, modelBar] {
-            band.alpha = presenting ? 0 : 1
-            band.isUserInteractionEnabled = !presenting
-            band.accessibilityElementsHidden = presenting
+            band.alpha = presenting || reviewing ? 0 : 1
+            band.isUserInteractionEnabled = !presenting && !reviewing
+            band.accessibilityElementsHidden = presenting || reviewing
         }
 
         let width = bounds.width - spacing * 2
@@ -255,8 +257,16 @@ class ComposerView: ComposerSectionView {
             let height = approvalSection.preferredHeight
             cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: height)
             approvalSection.frame = CGRect(x: spacing + ChatMarkdownView.blockSpacing, y: cardTop, width: approvalWidth, height: height)
+            reviewSection.frame = .zero
+            dropContainer.frame = cardView.frame
+        } else if reviewing {
+            reviewSection.setWidth(approvalWidth)
+            let height = reviewSection.preferredHeight
+            cardView.frame = CGRect(x: spacing, y: cardTop, width: width, height: height)
+            reviewSection.frame = CGRect(x: spacing + ChatMarkdownView.blockSpacing, y: cardTop, width: approvalWidth, height: height)
             dropContainer.frame = cardView.frame
         } else {
+            reviewSection.frame = .zero
             var innerY = cardTop
             let innerWidth = max(0, width - horizontal * 2)
             if attachmentsBar.preferredHeight > 0 {
@@ -306,8 +316,25 @@ class ComposerView: ComposerSectionView {
             modelBar.setContextExpanded(contextPanel.isExpanded)
         }
         approvalSection.show(message)
-        todoPanel.holdFolded(message != nil)
-        modelBar.setVisible(message == nil)
+        let reviewing = reviewSection.preferredHeight > 0 && message == nil
+        todoPanel.holdFolded(message != nil || reviewing)
+        modelBar.setVisible(message == nil && !reviewing)
+        setNeedsLayout()
+    }
+
+    func showReview(_ status: WorkflowStatus?, draft: WorkflowReviewDraft?) {
+        let visible = status?.phase == "decision" && draft != nil
+        if visible {
+            reviewSection.setWidth(approvalWidth)
+            inputEditor.endEditing(true)
+            controlPanel.close()
+            contextPanel.setExpanded(false)
+            modelBar.setContextExpanded(contextPanel.isExpanded)
+        }
+        reviewSection.show(status, draft: draft)
+        let showingApproval = approvalSection.isPresentingRequest
+        todoPanel.holdFolded(showingApproval || visible)
+        modelBar.setVisible(!visible && !showingApproval)
         setNeedsLayout()
     }
 

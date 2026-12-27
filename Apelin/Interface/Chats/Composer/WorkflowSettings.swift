@@ -98,6 +98,28 @@ struct WorkflowSettings: Codable {
     }
 }
 
+/// A decision belongs to one frozen report. Never reuse an index in a later round.
+struct WorkflowReviewDraft: Codable, Sendable, Equatable {
+    let revision: UUID
+    var selected: Set<Int> = []
+    var notes = ""
+
+    func repairText(for issues: [String]) -> String {
+        let picked = issues.indices.filter(selected.contains).map { issues[$0] }.joined(separator: "\n")
+        return [picked, notes].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+}
+
+extension WorkflowStatus {
+    func reviewDraft(restoring saved: WorkflowReviewDraft?) -> WorkflowReviewDraft? {
+        guard phase == "decision" else { return nil }
+        guard var saved, saved.revision == revision else { return WorkflowReviewDraft(revision: revision) }
+        saved.selected.formIntersection(issues.indices)
+        return saved
+    }
+}
+
 extension WorkflowRequest {
     func openingModel(phase: String?) -> WorkflowModel? {
         switch action {
