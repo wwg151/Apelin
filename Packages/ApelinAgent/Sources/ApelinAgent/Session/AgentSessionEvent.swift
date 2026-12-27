@@ -11,6 +11,7 @@ enum AgentSessionEvent: Sendable, Hashable, Codable {
     case pendingQueue(AgentQueueSnapshot)
     case queuedMessagesDropped(ids: [UUID])
     case titleUpdated(String)
+    case modelChanged(provider: AgentProvider?, model: String, reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil, modelGroupID: String? = nil)
     case projectNameSuggested(String)
     case workflowStatus(String)
     case steered(text: String)

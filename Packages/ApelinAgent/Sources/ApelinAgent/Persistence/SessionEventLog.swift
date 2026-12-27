@@ -3,6 +3,7 @@ import struct ApelinProtocol.AgentQueueRequest
 import struct ApelinProtocol.AgentQueueSnapshot
 import struct ApelinProtocol.ApelinError
 import struct ApelinProtocol.WorkflowRequest
+import enum ApelinProtocol.AgentProvider
 import Foundation
 import KWWKAI
 
@@ -24,6 +25,8 @@ struct SessionMetadata: Sendable, Hashable, Codable {
     var id: String
     var project: ProjectIdentity
     var provider: ProviderConfiguration
+    var agentProvider: AgentProvider?
+    var modelID: String?
     var mode: ApprovalMode
     var created: Date
     /// What opened the conversation besides the app or an agent: `wechat` or `qq`.
@@ -293,9 +296,13 @@ actor SessionEventLog {
         try readJSON("session.json")
     }
 
-    func updateSelection(provider: ProviderConfiguration, group: AgentModelGroup?) throws {
-        guard var metadata = try readMetadata(), metadata.modelGroup != group || metadata.provider != provider else { return }
+    func updateSelection(provider: ProviderConfiguration, agentProvider: AgentProvider?, modelID: String?, group: AgentModelGroup?) throws {
+        guard var metadata = try readMetadata(),
+              metadata.modelGroup != group || metadata.provider != provider || metadata.agentProvider != agentProvider || metadata.modelID != modelID
+        else { return }
         metadata.provider = provider
+        metadata.agentProvider = agentProvider
+        metadata.modelID = modelID
         metadata.modelGroup = group
         try writeMetadata(metadata)
     }

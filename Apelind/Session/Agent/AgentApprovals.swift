@@ -295,6 +295,11 @@ actor AgentSessionTable {
         var parentSessionID: String?
         var depth = 0
         var origin: String?
+        var provider: AgentProvider?
+        var model: String?
+        var reasoningEffort: AgentReasoningEffort?
+        var serviceTier: AgentServiceTier?
+        var modelGroupID: String?
         var startedTasks: Set<TaskID> = []
         var reachableProjects: Set<String> = []
     }
@@ -347,6 +352,20 @@ actor AgentSessionTable {
     /// agent opens from here inherits these. "" turns them off, as nil does.
     func setPromptInjection(_ text: String, session: String) {
         entries[session]?.promptInjection = text.isEmpty ? nil : text
+    }
+
+    func setModel(
+        provider: AgentProvider?,
+        model: String?,
+        reasoningEffort: AgentReasoningEffort?,
+        serviceTier: AgentServiceTier?, modelGroupID: String? = nil,
+        session: String,
+    ) {
+        entries[session]?.provider = provider
+        entries[session]?.model = model
+        entries[session]?.reasoningEffort = reasoningEffort
+        entries[session]?.serviceTier = serviceTier
+        entries[session]?.modelGroupID = modelGroupID
     }
 
     func descendantSessionIDs(of parentSessionID: String) -> [String] {
@@ -431,6 +450,8 @@ actor AgentSessionTable {
                 projectName: entry.project.isTemporary ? nil : entry.project.name, title: entry.title,
                 state: record?.state ?? .interrupted, updatedAt: record?.updatedAt ?? entry.createdAt,
                 parentSessionID: entry.parentSessionID, origin: entry.origin,
+                provider: entry.provider, model: entry.model,
+                reasoningEffort: entry.reasoningEffort, serviceTier: entry.serviceTier, modelGroupID: entry.modelGroupID,
             ))
         }
         return result

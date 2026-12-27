@@ -111,6 +111,16 @@ final class SessionHost: @unchecked Sendable {
                     if worker.role == .agent, kind == "title", let key = worker.key, let title = AgentConversationRules.title(payload?["text"]?.stringValue) {
                         await AgentSessionTable.shared.setTitle(title, session: key)
                     }
+                    if worker.role == .agent, kind == "model", let key = worker.key,
+                       let provider = payload?["provider"]?.stringValue.flatMap(AgentProvider.init(rawValue:)),
+                       let model = payload?["model"]?.stringValue, !model.isEmpty {
+                        await AgentSessionTable.shared.setModel(
+                            provider: provider, model: model,
+                            reasoningEffort: payload?["reasoningEffort"]?.stringValue.flatMap(AgentReasoningEffort.init(rawValue:)),
+                            serviceTier: payload?["serviceTier"]?.stringValue.flatMap(AgentServiceTier.init(rawValue:)),
+                            modelGroupID: payload?["modelGroupID"]?.stringValue, session: key,
+                        )
+                    }
                     await registry.append(taskID, kind: kind, payload: payload)
                     await notices.relayed(record, kind: kind, payload: payload)
                     if worker.role == .agent {

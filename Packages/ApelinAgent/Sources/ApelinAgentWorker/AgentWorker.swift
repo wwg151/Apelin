@@ -66,16 +66,15 @@ public enum AgentWorker {
                 if let group = prompt.modelGroup, group.members.isEmpty {
                     throw ApelinError(.badRequest, "Empty model group / 模型组为空")
                 }
-                if let provider = prompt.modelGroup?.members.first?.provider ?? prompt.provider, await session.canConfigureModel {
+                if let provider = prompt.modelGroup?.members.first?.provider ?? prompt.provider {
                     do {
                         let applied = try await session.configure(
                             provider: AgentWorker.provider(AgentOpenRequest(provider: provider, model: prompt.modelGroup?.members.first?.model ?? prompt.model)),
+                            agentProvider: provider,
                             thinking: .init(rawValue: prompt.reasoningEffort?.rawValue ?? "off") ?? .off,
                             serviceTier: AgentWorker.serviceTier(prompt.serviceTier), modelLimits: prompt.modelLimits, credentials: keychain, modelGroup: prompt.modelGroup,
                         )
-                        if applied {
-                            await state.modelChoice.set(provider: provider, model: prompt.modelGroup?.members.first?.model ?? prompt.model, reasoningEffort: prompt.reasoningEffort, serviceTier: prompt.serviceTier, modelLimits: prompt.modelLimits, modelGroup: prompt.modelGroup)
-                        }
+                        if !applied, prompt.fromSessionID != nil { throw AgentSession.busyModelSwitch }
                     } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
                 }
                 let files = try promptFiles(prompt, descriptors: request.descriptors)
@@ -103,12 +102,12 @@ public enum AgentWorker {
                 do {
                     let applied = try await session.configure(
                         provider: AgentWorker.provider(AgentOpenRequest(provider: change.modelGroup?.members.first?.provider ?? change.provider, model: change.modelGroup?.members.first?.model ?? change.model)),
+                        agentProvider: change.modelGroup?.members.first?.provider ?? change.provider,
                         thinking: .init(rawValue: change.reasoningEffort?.rawValue ?? "off") ?? .off,
                         serviceTier: AgentWorker.serviceTier(change.serviceTier), modelLimits: nil, credentials: AgentWorker.keychain, modelGroup: change.modelGroup,
                     )
                     guard applied else { return AgentConfigureResponse(applied: false) }
                 } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
-                await state.modelChoice.set(provider: change.provider, model: change.model, reasoningEffort: change.reasoningEffort, serviceTier: change.serviceTier, modelLimits: nil, modelGroup: change.modelGroup)
                 return AgentConfigureResponse(applied: true)
             }
         case .agentApprove: await serveAcknowledged(AgentApproveRequest.self, request) { try await state.approve($0) }
@@ -270,7 +269,9 @@ actor WorkerState {
         do {
             session = try await AgentSession(
                 configuration: AgentSessionConfiguration(
-                    id: sessionID, project: identity, temporaryID: open.temporaryID, provider: AgentWorker.provider(open), modelGroup: open.workflowOnly == true ? nil : open.modelGroup,
+                    id: sessionID, project: identity, temporaryID: open.temporaryID, provider: AgentWorker.provider(open),
+                    agentProvider: open.workflowOnly == true ? nil : (open.modelGroup?.members.first?.provider ?? open.provider ?? .githubCopilot),
+                    modelGroup: open.workflowOnly == true ? nil : open.modelGroup,
                     approval: ApprovalPolicy(mode: open.approvalMode, asksBeforeScreen: ScreenConsent.asks(open.asksBeforeScreen), allowsUnlock: ScreenConsent.allowsUnlock(open.allowsUnlock)),
                     dataRoot: dataRoot, thinking: .init(rawValue: open.reasoningEffort?.rawValue ?? "off") ?? .off,
                     serviceTier: AgentWorker.serviceTier(open.serviceTier), modelLimits: open.modelLimits,
@@ -286,8 +287,8 @@ actor WorkerState {
         catch let error as ApelinError { throw error }
         catch { throw ApelinError(.internal, error.localizedDescription) }
 
+        await modelChoice.set(provider: open.modelGroup?.members.first?.provider ?? open.provider, model: open.modelGroup?.members.first?.model ?? open.model, reasoningEffort: open.reasoningEffort, serviceTier: open.serviceTier, modelLimits: open.modelLimits, modelGroup: open.modelGroup)
         try await serve(session, taskID: taskID, context: context, closeWhenFinished: open.closeWhenFinished == true)
-        await modelChoice.set(provider: open.provider, model: open.model, reasoningEffort: open.reasoningEffort, serviceTier: open.serviceTier, modelLimits: open.modelLimits, modelGroup: open.modelGroup)
         if let prompt = open.prompt, !prompt.isEmpty {
             try await session.prompt(prompt)
             if let title = open.title {
@@ -395,6 +396,9 @@ actor EventRelay {
     }
 
     func relay(_ event: AgentSessionEvent, historical: Bool = false) {
+        // Opening a new worker already supplied its current choice. A prior
+        // worker's switches must not overwrite it in the host, app or tools.
+        if historical, case .modelChanged = event { return }
         self.historical = historical
         for (kind, payload) in Self.events(for: event, waiting: &waiting) {
             emitEvent(kind, payload)
@@ -436,6 +440,17 @@ actor EventRelay {
         case let .queuedMessagesDropped(ids): return [("queueDropped", .object(["ids": .array(ids.map { .string($0.uuidString) })]))]
         case let .promptSubmitted(text, from): return [("prompt", object(("text", .string(text)), ("from", from.map(ApelinCore.JSONValue.string))))]
         case let .titleUpdated(text): return [("title", .object(["text": .string(text)]))]
+        case let .modelChanged(provider, model, reasoningEffort, serviceTier, modelGroupID):
+            return [(
+                "model",
+                object(
+                    ("provider", provider.map { .string($0.rawValue) }),
+                    ("model", .string(model)),
+                    ("reasoningEffort", reasoningEffort.map { .string($0.rawValue) }),
+                    ("serviceTier", serviceTier.map { .string($0.rawValue) }),
+                    ("modelGroupID", modelGroupID.map { .string($0) }),
+                ),
+            )]
         case let .projectNameSuggested(name): return [("projectNameSuggested", .object(["name": .string(name)]))]
         case let .workflowStatus(value): return [("workflowStatus", .object(["value": .string(value)]))]
         case let .steered(text): return [("steer", .object(["text": .string(text)]))]

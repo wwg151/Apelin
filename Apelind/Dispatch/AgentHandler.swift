@@ -196,6 +196,9 @@ enum AgentHandler {
                     parentSessionID: opener?.sessionID ?? existing?.parentSessionID ?? saved?.parentSessionID,
                     depth: opener.map { $0.depth + 1 } ?? existing?.depth ?? saved?.depth ?? 0,
                     origin: open.origin ?? existing?.origin,
+                    provider: open.workflowOnly == true ? nil : (open.modelGroup?.members.first?.provider ?? open.provider ?? existing?.provider),
+                    model: open.workflowOnly == true ? nil : (open.modelGroup?.members.first?.model ?? open.model ?? existing?.model),
+                    reasoningEffort: open.reasoningEffort, serviceTier: open.serviceTier, modelGroupID: open.modelGroup?.id,
                 ),
                 releasingReservation: opener != nil,
             )
@@ -216,7 +219,10 @@ enum AgentHandler {
             if let opener, let prompt = open.prompt {
                 await host.registry.append(
                     opener.task.taskID, kind: AgentConversations.openedEventKind,
-                    payload: AgentConversationRules.openedEvent(sessionID: sessionID, task: handle, title: open.title, prompt: prompt, project: project),
+                    payload: AgentConversationRules.openedEvent(
+                        sessionID: sessionID, task: handle, title: open.title, prompt: prompt, project: project,
+                        provider: open.provider, model: open.model, reasoningEffort: open.reasoningEffort, serviceTier: open.serviceTier, modelGroupID: open.modelGroup?.id,
+                    ),
                 )
             }
             return (.success(request.requestID, AgentOpenResponse(sessionID: sessionID, task: handle)), [])
@@ -262,6 +268,8 @@ enum AgentHandler {
             await AgentSessionTable.shared.setMode(mode, session: prompt.sessionID)
         }
         if case .success = reply.0.result {
+            // Only the worker's model event confirms admission. An acknowledged
+            // prompt may still be queued, reordered, edited or withdrawn.
             await AgentHostRun.shared.messageReached(prompt.sessionID)
         }
         return reply

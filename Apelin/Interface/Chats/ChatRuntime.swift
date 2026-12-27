@@ -249,6 +249,9 @@ final class ChatRuntime {
             let id = record.summary.id
             if let session = live.first(where: { $0.sessionID == record.sessionID }) {
                 guard await ensureLoaded(id), records[id] != nil else { continue }
+                if session.provider != nil, session.model != nil {
+                    records[id]?.summary.adoptModel(provider: session.provider, model: session.model, groupID: session.modelGroupID)
+                }
                 records[id]?.reopen(as: session.task)
                 follow(id, task: session.task)
             } else if record.summary.isWorking {
@@ -445,10 +448,24 @@ final class ChatRuntime {
         return path
     }
 
+    func modelChoice(for id: UUID) -> ChatModelChoice {
+        ChatModelChoice(summary: records[id]?.summary)
+    }
+
+    func setModelChoice(_ choice: ChatModelChoice, for id: UUID) {
+        guard records[id] != nil else { return }
+        records[id]?.summary.adoptModel(provider: choice.provider, model: choice.model, groupID: choice.group?.id)
+        changed(id)
+    }
+
     func submit(_ message: ComposerDraft, to id: UUID, workflow: WorkflowRequest? = nil) -> Task<Void, Error> {
         guard let draft = records[id]?.submit(message) else { return Task {} }
         records[id]?.summary.isWorking = true
-        let pending = PendingSend(chat: id, draft: draft.id)
+        let choice = modelChoice(for: id)
+        if workflow == nil {
+            records[id]?.summary.adoptModel(provider: choice.provider, model: choice.model, groupID: choice.group?.id)
+        }
+        let pending = PendingSend(chat: id, draft: draft.id, choice: choice)
         pendingSends.append(pending)
         changed(id)
         Task {
@@ -604,7 +621,7 @@ final class ChatRuntime {
         return try? JSONDecoder().decode(WorkflowStatus.self, from: Data(json.utf8))
     }
 
-    private func open(_ id: UUID, stage: WorkflowModel? = nil, workflowOnly: Bool = false, choice: ChatModelChoice = ChatModelChoice()) async throws -> AgentOpenResponse {
+    private func open(_ id: UUID, stage: WorkflowModel? = nil, workflowOnly: Bool = false, choice captured: ChatModelChoice? = nil) async throws -> AgentOpenResponse {
         guard await ensureLoaded(id) else {
             throw ApelinError(.unavailable, String(localized: "Unable to Load Chats"))
         }
@@ -615,6 +632,7 @@ final class ChatRuntime {
         if let sessionID = record.sessionID, let task = record.task, readers[id] != nil {
             return AgentOpenResponse(sessionID: sessionID, task: task)
         }
+        let choice = captured ?? modelChoice(for: id)
         let s = choice.single
         var request = AgentOpenRequest(
             projectName: record.summary.projectName, temporaryID: record.summary.projectName == nil ? id.uuidString : nil,
@@ -637,6 +655,9 @@ final class ChatRuntime {
             throw CancellationError()
         }
         records[id]?.sessionID = result.sessionID
+        if !workflowOnly, records[id]?.summary.modelProvider == nil {
+            records[id]?.summary.adoptModel(provider: choice.provider, model: choice.model, groupID: choice.group?.id)
+        }
         records[id]?.reopen(as: result.task)
         changed(id)
         follow(id, task: result.task)
@@ -683,6 +704,12 @@ final class ChatRuntime {
                     }
                     if let title = batch.events.last(where: { $0.kind == "title" })?.payload?["text"]?.stringValue {
                         records[id]?.summary.suggestTitle(title)
+                    }
+                    if let event = fresh.last(where: { $0.kind == "model" })?.payload {
+                        records[id]?.summary.adoptModel(
+                            provider: event["provider"]?.stringValue.flatMap(AgentProvider.init(rawValue:)),
+                            model: event["model"]?.stringValue, groupID: event["modelGroupID"]?.stringValue,
+                        )
                     }
                     if let proposed = batch.events.last(where: { $0.kind == "projectNameSuggested" })?.payload?["name"]?.stringValue,
                        let project = records[id]?.summary.projectName, let name = ProjectDisplayName.candidate(proposed)
@@ -849,12 +876,13 @@ final class ChatRuntime {
 private final class PendingSend {
     let chat: UUID
     let draft: UUID
-    let choice = ChatModelChoice()
+    let choice: ChatModelChoice
     @objc private(set) dynamic var isWithdrawn = false
     private var outcome: Result<Void, Error>?
     private var waiter: CheckedContinuation<Void, Error>?
 
-    init(chat: UUID, draft: UUID) {
+    init(chat: UUID, draft: UUID, choice: ChatModelChoice) {
+        self.choice = choice
         (self.chat, self.draft) = (chat, draft)
     }
 

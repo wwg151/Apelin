@@ -16,7 +16,9 @@ enum ChatAdoption {
         return makeRecord(
             sessionID: sessionID, task: task, project: project,
             title: title(payload?["title"]?.stringValue, prompt: payload?["prompt"]?.stringValue),
-            isWorking: true, parent: parent.summary, records: records, now: now,
+            isWorking: true, parent: parent.summary,
+            provider: payload?["provider"]?.stringValue.flatMap(AgentProvider.init(rawValue:)),
+            model: payload?["model"]?.stringValue, groupID: payload?["modelGroupID"]?.stringValue, records: records, now: now,
         )
     }
 
@@ -27,7 +29,8 @@ enum ChatAdoption {
         else { return nil }
         return makeRecord(
             sessionID: session.sessionID, task: session.task, project: project,
-            title: title(session.title, prompt: nil), isWorking: false, parent: parent.summary, records: records, now: now,
+            title: title(session.title, prompt: nil), isWorking: false, parent: parent.summary,
+            provider: session.provider, model: session.model, groupID: session.modelGroupID, records: records, now: now,
         )
     }
 
@@ -45,6 +48,7 @@ enum ChatAdoption {
                 lastInteraction: now,
                 projectName: session.projectName,
                 isWorking: !session.state.isTerminal,
+                modelProvider: session.provider, modelName: session.model, modelGroupID: session.modelGroupID,
             ),
             sessionID: session.sessionID,
             task: session.task,
@@ -55,16 +59,24 @@ enum ChatAdoption {
         let parent = session.parentSessionID.flatMap { parentID in records.first { $0.sessionID == parentID } }
         return makeRecord(
             sessionID: session.sessionID, task: session.task, project: projectName,
-            title: title(session.title, prompt: nil), isWorking: !session.state.isTerminal, parent: parent?.summary, records: records, now: now,
+            title: title(session.title, prompt: nil), isWorking: !session.state.isTerminal, parent: parent?.summary,
+            provider: session.provider, model: session.model, groupID: session.modelGroupID, records: records, now: now,
         )
     }
 
     private static func makeRecord(
-        sessionID: String, task: TaskHandle, project: String, title: String, isWorking: Bool, parent: ChatSummary? = nil, records: [ChatRecord], now: Date,
+        sessionID: String, task: TaskHandle, project: String, title: String, isWorking: Bool, parent: ChatSummary? = nil,
+        provider: AgentProvider?, model: String?, groupID: String?, records: [ChatRecord], now: Date,
     ) -> ChatRecord? {
         guard !records.contains(where: { $0.sessionID == sessionID }) else { return nil }
+        var adopted = summary(title: title, project: project, parent: parent, now: now, isWorking: isWorking)
+        if provider == nil, model == nil, let parent {
+            adopted.adoptModel(provider: parent.modelProvider, model: parent.modelName, groupID: parent.modelGroupID)
+        } else {
+            adopted.adoptModel(provider: provider, model: model, groupID: groupID)
+        }
         return ChatRecord(
-            summary: summary(title: title, project: project, parent: parent, now: now, isWorking: isWorking),
+            summary: adopted,
             sessionID: sessionID, task: task,
         )
     }

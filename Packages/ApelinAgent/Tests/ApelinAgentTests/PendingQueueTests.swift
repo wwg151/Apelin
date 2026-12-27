@@ -345,6 +345,14 @@ struct PendingQueueTests {
         #expect(try home.read(held.attachments[0].path) == "test")
         let appliedAfterDrain = try await reopened.configure(provider: .registered(other.getModel()), thinking: .off, credentials: DeliveredCredentialSource())
         #expect(appliedAfterDrain)
+        let repeated = try await reopened.configure(provider: .registered(other.getModel()), thinking: .off, credentials: DeliveredCredentialSource())
+        #expect(repeated)
+        let switches = try await reopened.log.records(afterSeq: cursor).compactMap { record -> String? in
+            guard case let .modelChanged(_, model, _, _, _) = record.event else { return nil }
+            return model
+        }
+        #expect(switches == [initial.getModel().id, other.getModel().id])
+        #expect(try await reopened.log.readMetadata()?.modelID == other.getModel().id)
         let events = try await Self.turns(reopened)
         #expect(events == [.finished(reason: .completed), .userMessage(id: id, text: "after", attachments: held.attachments, source: "qq"), .finished(reason: .completed)])
         await reopened.close()

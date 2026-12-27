@@ -27,6 +27,16 @@ struct WorkerRelayTests {
     }
 
     @Test
+    func `relay ignores old model selections but forwards live group changes`() async {
+        let emitted = Emitted(), relay = EventRelay { emitted.append($0, $1) }
+        let change = AgentSessionEvent.modelChanged(provider: nil, model: "chosen", reasoningEffort: nil, serviceTier: nil, modelGroupID: "group")
+        await relay.relay(change, historical: true)
+        #expect(emitted.kinds.isEmpty)
+        await relay.relay(change)
+        #expect(emitted.payloads(of: "model") == [.object(["model": .string("chosen"), "modelGroupID": .string("group")])])
+    }
+
+    @Test
     func `relay forwards discard/reconnect, network/error reasons, notices, and coalesces received counts`() async {
         let e1 = Emitted(), r1 = EventRelay { e1.append($0, $1) }
         for event in [AgentSessionEvent.messageStarted, .textDelta("Partial"), .messageDiscarded, .reconnecting, .messageStarted] {

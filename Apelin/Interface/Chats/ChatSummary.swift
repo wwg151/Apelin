@@ -1,3 +1,4 @@
+import ApelinProtocol
 import Foundation
 
 /// Sidebar ancestry only; never the host's authorization lineage.
@@ -21,6 +22,16 @@ struct ChatSummary: Hashable, Codable, Sendable {
     /// The direct parent chat, not its host session. Absent in old records.
     var parentChatID: UUID?
     var relationship: ChatRelationship?
+    var modelProvider: AgentProvider?
+    var modelName: String?
+    var modelGroupID: String?
+
+    mutating func adoptModel(provider: AgentProvider?, model: String?, groupID: String?) {
+        guard let provider, let model, !model.isEmpty else { return }
+        modelProvider = provider
+        modelName = model
+        modelGroupID = groupID
+    }
 
     static func untitled(lastInteraction: Date, projectName: String?) -> ChatSummary {
         ChatSummary(title: "", lastInteraction: lastInteraction, projectName: projectName)
@@ -72,7 +83,7 @@ enum ChatLineage {
 extension ChatSummary {
     private enum CodingKeys: String, CodingKey {
         case id, title, projectName, isPinned, isWorking, isUnread, isNamedByReader
-        case parentChatID, relationship
+        case parentChatID, relationship, modelProvider, modelName, modelGroupID
         case lastInteraction = "updated"
     }
 
@@ -88,6 +99,9 @@ extension ChatSummary {
         isNamedByReader = try c.decodeIfPresent(Bool.self, forKey: .isNamedByReader)
         parentChatID = try c.decodeIfPresent(UUID.self, forKey: .parentChatID)
         relationship = try c.decodeIfPresent(ChatRelationship.self, forKey: .relationship)
+        modelProvider = try c.decodeIfPresent(AgentProvider.self, forKey: .modelProvider)
+        modelName = try c.decodeIfPresent(String.self, forKey: .modelName)
+        modelGroupID = try c.decodeIfPresent(String.self, forKey: .modelGroupID)
         // Migrate legacy localized "New Chat" placeholders to empty untitled strings.
         if isNamedByReader != true, Self.savedPlaceholders.contains(title) {
             title = ""

@@ -53,6 +53,8 @@ enum ToolSymbol {
             "🔨"
         case .packageInstall, .packageRemove, .packageList, .packagePublish, .packageRelease, .packageConfirmLoaded:
             "📦"
+        case .modelList:
+            "🧠"
         case .conversationCompact:
             "🗜️"
         case .screenCapture, .screenReadTree, .screenInteract, .deviceRespring:

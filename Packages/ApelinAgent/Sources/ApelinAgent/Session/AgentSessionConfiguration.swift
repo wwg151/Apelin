@@ -2,6 +2,7 @@ import enum ApelinProtocol.AgentContextBudget
 import struct ApelinProtocol.AgentModelDefaults
 import struct ApelinProtocol.AgentModelGroup
 import struct ApelinProtocol.AgentModelLimits
+import enum ApelinProtocol.AgentProvider
 import enum ApelinProtocol.AgentToolName
 import struct ApelinToolCore.ToolManifestPolicy
 import Foundation
@@ -14,6 +15,7 @@ struct AgentSessionConfiguration: Sendable {
     var project: ProjectIdentity
     var temporaryID: String?
     var provider: ProviderConfiguration
+    var agentProvider: AgentProvider?
     var modelGroup: AgentModelGroup?
     var approval: ApprovalPolicy
     var dataRoot: ApelinDataRoot = .current

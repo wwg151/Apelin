@@ -106,21 +106,8 @@ actor AgentSession {
         let journal = SessionJournal.open(dataRoot: configuration.dataRoot, sessionID: configuration.id, installRoot: configuration.installRoot)
         let preview = try configuration.modelGroup?.preview()
         let previous = try await log.readMetadata()
-        if previous == nil {
-            try await log.writeMetadata(SessionMetadata(id: configuration.id, project: configuration.project, provider: configuration.provider, mode: configuration.approval.mode, created: Date(), origin: configuration.origin, modelGroup: configuration.modelGroup))
-        } else if previous?.project != configuration.project {
+        if let previous, previous.project != configuration.project {
             throw SessionStoreError.corrupt("session \(configuration.id) belongs to another project")
-        } else if var saved = previous {
-            if saved.origin == nil { saved.origin = configuration.origin }
-            if configuration.provider.modelID != "workflow-local", saved.modelGroup != nil || configuration.modelGroup != nil {
-                saved.provider = configuration.provider
-                saved.modelGroup = configuration.modelGroup
-            }
-            if saved != previous { try await log.writeMetadata(saved) }
-        }
-        let transcript = try await LegacyToolNames.migrate(log.readTranscript())
-        for id in log.opened.openApprovals {
-            try await log.append(.approvalResolved(requestID: id, decision: Self.abandonedApproval))
         }
 
         let resolved: ResolvedProvider
@@ -135,6 +122,22 @@ actor AgentSession {
         modelGroup = configuration.modelGroup
         groupCredentials = credentials
         let model = configuration.modelLimits?.sanitized?.applied(to: resolved.model) ?? resolved.model
+        var saved = previous ?? SessionMetadata(
+            id: configuration.id, project: configuration.project, provider: configuration.provider,
+            mode: configuration.approval.mode, created: Date(), origin: configuration.origin,
+        )
+        if saved.origin == nil { saved.origin = configuration.origin }
+        if configuration.provider.modelID != "workflow-local" {
+            saved.provider = configuration.provider
+            saved.modelGroup = configuration.modelGroup
+            saved.agentProvider = configuration.modelGroup?.members.first?.provider ?? configuration.agentProvider
+            saved.modelID = configuration.modelGroup?.members.first?.model ?? model.id
+        }
+        if saved != previous { try await log.writeMetadata(saved) }
+        let transcript = try await LegacyToolNames.migrate(log.readTranscript())
+        for id in log.opened.openApprovals {
+            try await log.append(.approvalResolved(requestID: id, decision: Self.abandonedApproval))
+        }
         journal.sessionOpened(configuration, model: model, reopened: previous != nil, historyMessages: transcript.count)
         journal.closeUnfinishedCalls()
         for id in log.opened.openApprovals {
@@ -241,13 +244,22 @@ actor AgentSession {
 
     // A paused queue or a held head has no run task, but its turns still
     // own their model choices. Only select(_:) may switch them at admission.
+    static var busyModelSwitch: ApelinError {
+        ApelinError(.conflict, "This conversation is busy; wait for its turn and queue to finish before switching its model.")
+    }
+
+    private var configuringModel = false
     var canConfigureModel: Bool {
-        runTask == nil && !starting && !workflowBusy && compaction == nil && pendingQueue.state.messages.isEmpty
+        !closing && !configuringModel && runTask == nil && !starting && !workflowBusy && !workflowOpen && compaction == nil && pendingQueue.state.messages.isEmpty
     }
 
     @discardableResult
-    func configure(provider: ProviderConfiguration, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource, modelGroup group: AgentModelGroup? = nil) async throws -> Bool {
+    func configure(provider: ProviderConfiguration, agentProvider: AgentProvider? = nil, thinking: ThinkingLevel, serviceTier: ServiceTier? = nil, modelLimits: AgentModelLimits? = nil, credentials: any CredentialSource, modelGroup group: AgentModelGroup? = nil) async throws -> Bool {
         guard canConfigureModel else { return false }
+        // Reserve before provider lookup suspends; a second configure must not
+        // pass the same idle check while this one is awaiting credentials/network.
+        configuringModel = true
+        defer { configuringModel = false; pump() }
         let model: Model
         var replacement: ResolvedProvider?
         if let group {
@@ -263,22 +275,24 @@ actor AgentSession {
                 model = resolved.model
             }
         }
-        guard canConfigureModel else { return false }
-        if modelGroup != group || resolvedFrom.provider != provider {
-            try await log.updateSelection(provider: provider, group: group)
-            guard canConfigureModel else { return false }
-        }
+        guard !closing else { return false }
+        let next = PendingQueue.Selection(provider: provider, group: group, thinking: thinking.rawValue, tier: serviceTier?.rawValue, limits: modelLimits)
+        let wire = group?.members.first?.provider ?? agentProvider ?? next.wireProvider
+        let modelID = group?.members.first?.model ?? model.id
+        let changed = next != selection || resolvedModel.id != model.id
+        try await log.updateSelection(provider: provider, agentProvider: wire, modelID: modelID, group: group)
         if let replacement {
             agent.authResolver = replacement.authResolver
             resolvedFrom = (provider, replacement.credentials)
         }
-        selection = .init(provider: provider, group: group, thinking: thinking.rawValue, tier: serviceTier?.rawValue, limits: modelLimits)
+        selection = next
         modelGroup = group
         groupCredentials = credentials
         groupRouter.install(nil)
         agent.state.thinkingLevel = thinking
         agent.state.serviceTier = serviceTier
         useModel(model, limits: modelLimits)
+        await publishSelection(next, provider: wire, model: modelID, changed: changed)
         await recordContextUsageIfChanged()
         return true
     }
@@ -631,7 +645,7 @@ actor AgentSession {
         try requireWritableQueue()
         sending += 1
         defer { sending -= 1 }
-        let waiting = starting || runTask != nil || compaction != nil || !pendingQueue.state.messages.isEmpty
+        let waiting = configuringModel || starting || runTask != nil || compaction != nil || !pendingQueue.state.messages.isEmpty
         var choice = selection
         if let request, let provider = request.modelGroup?.members.first?.provider ?? request.provider {
             let model = request.modelGroup?.members.first?.model ?? request.model
@@ -679,7 +693,7 @@ actor AgentSession {
     }
 
     private func pump() {
-        guard !starting, runTask == nil, compaction == nil, !workflowBusy, !workflowOpen, !closing,
+        guard !configuringModel, !starting, runTask == nil, compaction == nil, !workflowBusy, !workflowOpen, !closing,
               !queueWriteFailed, !pendingQueue.state.paused, let head = pendingQueue.state.messages.first,
               !head.editing, !head.handoff else { return }
         aborted = false
@@ -715,7 +729,12 @@ actor AgentSession {
             resolved = try await ProviderResolver.resolve(choice.provider, credentials: groupCredentials, network: configuration.network)
         }
         guard !aborted else { throw CancellationError() }
-        try await log.updateSelection(provider: choice.provider, group: choice.group)
+        try await log.updateSelection(
+            provider: choice.provider,
+            agentProvider: choice.wireProvider,
+            modelID: choice.group?.members.first?.model ?? choice.provider.modelID,
+            group: choice.group,
+        )
         modelGroup = choice.group
         groupRouter.install(nil)
         agent.authResolver = resolved.authResolver
@@ -726,10 +745,17 @@ actor AgentSession {
         selection = choice
         // Child sessions must inherit the admitted turn, not the worker's
         // opening selection or a model still waiting behind this one.
-        await modelChoice.set(provider: choice.wireProvider, model: choice.group?.members.first?.model ?? choice.provider.modelID,
-                              reasoningEffort: AgentReasoningEffort(rawValue: choice.thinking),
-                              serviceTier: choice.tier.flatMap { AgentServiceTier(rawValue: $0) },
+        await publishSelection(choice, provider: choice.wireProvider, model: choice.group?.members.first?.model ?? resolved.model.id, changed: true)
+    }
+
+    private func publishSelection(_ choice: PendingQueue.Selection, provider: AgentProvider?, model: String, changed: Bool) async {
+        let effort = AgentReasoningEffort(rawValue: choice.thinking)
+        let tier = choice.tier.flatMap { AgentServiceTier(rawValue: $0) }
+        await modelChoice.set(provider: provider, model: model, reasoningEffort: effort, serviceTier: tier,
                               modelLimits: choice.limits, modelGroup: choice.group)
+        if changed {
+            await record(.modelChanged(provider: provider, model: model, reasoningEffort: effort, serviceTier: tier, modelGroupID: choice.group?.id))
+        }
     }
 
     private func input(_ entry: PendingQueue.Entry, files: [PromptFile]) -> (String, [ImageContent]) {
@@ -789,7 +815,7 @@ actor AgentSession {
             try await log.enqueueSupplement(.init(id: id, text: text), request: request, save: save)
             return
         }
-        guard let id = prompt.messageID, !configuration.project.isTemporary, !closing, !starting,
+        guard let id = prompt.messageID, !configuration.project.isTemporary, !closing, !starting, !configuringModel,
               runTask == nil, sending == 0, !workflowBusy, compaction == nil, pendingQueue.state.messages.isEmpty else {
             throw ApelinError(.badRequest, "Workflow requires an idle project chat / 请在空闲的项目会话中操作")
         }
@@ -1155,7 +1181,7 @@ actor AgentSession {
 
     func compact() throws {
         try requireResolvedModel()
-        guard runTask == nil, !starting, compaction == nil, !workflowBusy else {
+        guard !closing, !configuringModel, runTask == nil, !starting, compaction == nil, !workflowBusy else {
             throw ApelinError(.conflict, "Wait for the current reply to finish, then compact the chat.")
         }
         aborted = false
@@ -1346,7 +1372,7 @@ actor AgentSession {
     }
 
     func waitForIdle() async {
-        while starting || runTask != nil || compaction != nil {
+        while configuringModel || starting || runTask != nil || compaction != nil {
             if let task = runTask ?? compaction { await task.value }
             else { await Task.yield() }
         }

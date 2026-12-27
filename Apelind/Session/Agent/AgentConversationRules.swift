@@ -17,7 +17,7 @@ enum AgentConversationRules {
         guard let prompt = open.prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ApelinError(.badRequest, "a conversation an agent opens starts with a prompt")
         }
-        return AgentOpenRequest(
+        var child = AgentOpenRequest(
             projectID: target.id,
             projectName: target.name,
             provider: open.provider,
@@ -32,6 +32,8 @@ enum AgentConversationRules {
             allowsUnlock: opener.allowsUnlock,
             promptInjection: opener.promptInjection,
         )
+        child.modelGroup = open.modelGroup
+        return child
     }
 
     static func childPrompt(
@@ -53,7 +55,23 @@ enum AgentConversationRules {
         guard !prompt.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ApelinError(.badRequest, "the message is empty")
         }
-        return AgentPromptRequest(sessionID: target.sessionID, text: prompt.text, fromSessionID: sender.sessionID)
+        let switchesModel = prompt.provider != nil || prompt.model != nil
+            || prompt.reasoningEffort != nil || prompt.serviceTier != nil || prompt.modelLimits != nil
+        if switchesModel {
+            guard prompt.provider != nil, let model = prompt.model, !model.isEmpty else {
+                throw ApelinError(.badRequest, "switching a conversation's model requires both provider and model")
+            }
+        }
+        return AgentPromptRequest(
+            sessionID: target.sessionID,
+            text: prompt.text,
+            provider: switchesModel ? prompt.provider : nil,
+            model: switchesModel ? prompt.model : nil,
+            reasoningEffort: switchesModel ? prompt.reasoningEffort : nil,
+            serviceTier: switchesModel ? prompt.serviceTier : nil,
+            modelLimits: switchesModel ? prompt.modelLimits : nil,
+            fromSessionID: sender.sessionID,
+        )
     }
 
     static func appPrompt(_ prompt: AgentPromptRequest) -> AgentPromptRequest {
@@ -98,7 +116,11 @@ enum AgentConversationRules {
             && detail["text"]?.stringValue == prompt.text
     }
 
-    static func openedEvent(sessionID: String, task: TaskHandle, title: String?, prompt: String, project: ResolvedProject? = nil) -> JSONValue {
+    static func openedEvent(
+        sessionID: String, task: TaskHandle, title: String?, prompt: String, project: ResolvedProject? = nil,
+        provider: AgentProvider? = nil, model: String? = nil,
+        reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil, modelGroupID: String? = nil,
+    ) -> JSONValue {
         var payload: [String: JSONValue] = [
             "sessionID": .string(sessionID),
             "task": .object(["taskID": .string(task.taskID.rawValue), "kind": .string(task.kind.rawValue)]),
@@ -110,6 +132,19 @@ enum AgentConversationRules {
         if let project, !project.isTemporary {
             payload["projectID"] = .string(project.id)
             payload["projectName"] = .string(project.name)
+        }
+        if let modelGroupID { payload["modelGroupID"] = .string(modelGroupID) }
+        if let provider {
+            payload["provider"] = .string(provider.rawValue)
+        }
+        if let model, !model.isEmpty {
+            payload["model"] = .string(model)
+        }
+        if let reasoningEffort {
+            payload["reasoningEffort"] = .string(reasoningEffort.rawValue)
+        }
+        if let serviceTier {
+            payload["serviceTier"] = .string(serviceTier.rawValue)
         }
         return .object(payload)
     }

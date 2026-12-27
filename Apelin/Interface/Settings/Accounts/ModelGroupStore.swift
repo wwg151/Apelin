@@ -40,8 +40,19 @@ struct ChatModelChoice {
     var provider: AgentProvider? { group?.members.first?.provider ?? single?.provider }
     var model: String? { group?.members.first?.model ?? single?.model }
 
-    init() {
-        group = ModelGroupStore.selected
-        single = group == nil ? ComposerModelSelection.current : nil
+    init(group: AgentModelGroup?, single: ComposerModelSelection?) {
+        self.group = group
+        self.single = group == nil ? single : nil
+    }
+
+    @MainActor init(summary: ChatSummary?) {
+        if let id = summary?.modelGroupID {
+            // A deleted group must not silently become its first member.
+            self.init(group: ModelGroupStore.groups.first { $0.id == id && !$0.members.isEmpty }, single: nil)
+        } else if let provider = summary?.modelProvider, let model = summary?.modelName, !model.isEmpty {
+            self.init(group: nil, single: .selection(provider: provider, model: model, in: AccountCatalogCache.shared.cachedAccounts))
+        } else {
+            self.init(group: ModelGroupStore.selected, single: ComposerModelSelection.current)
+        }
     }
 }

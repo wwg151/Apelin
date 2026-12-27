@@ -80,7 +80,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     private func rewrite(_ draft: String) {
         cancelRewrite()
-        let selection = ChatModelChoice()
+        let selection = ChatModelChoice(summary: chat)
         guard let provider = selection.provider else {
             presentNotice(title: "Unable to Rewrite", message: String(localized: "Choose a model before rewriting."))
             return
@@ -492,6 +492,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     @objc dynamic func refreshRuntime() {
         guard let chat, let summary = runtime.records[chat.id]?.summary else { return }
         self.chat = summary
+        if chat.modelProvider != summary.modelProvider || chat.modelName != summary.modelName || chat.modelGroupID != summary.modelGroupID {
+            updateModelSelection()
+        }
         composer.setRunMode(ComposerModeStore.mode(for: chat.id))
         refreshWorkflowMode()
         if title != summary.displayTitle {
@@ -716,7 +719,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     @objc private dynamic func updateModelSelection() {
-        let choice = ChatModelChoice()
+        let choice = ChatModelChoice(summary: chat)
         let selection = choice.single
         composer.modelBar.setModel(
             selection?.provider,
@@ -883,15 +886,18 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
 
     private func modelGroups(from listed: [AgentAccount]) -> [ComposerChoiceSheet.Group] {
         let accounts = EnabledModels.accounts(from: listed)
-        let selectedGroup = ModelGroupStore.selected
-        let selected = selectedGroup == nil ? ComposerModelSelection.current : nil
+        guard let id = chat?.id else { return [] }
+        let choice = runtime.modelChoice(for: id)
+        let selectedGroup = choice.group
+        let selected = choice.single
         var sections: [ComposerChoiceSheet.Group] = []
         let saved = ModelGroupStore.groups.filter { !$0.members.isEmpty }
         if !saved.isEmpty {
             sections.append(.init(title: String(localized: "Model Groups"), choices: saved.map { group in
                 ComposerChoiceSheet.Choice(title: group.name, subtitle: group.summaryText, isSelected: group.id == selectedGroup?.id) { [weak self] in
-                    ModelGroupStore.select(group)
-                    self?.configureModelChoice()
+                    guard let self, self.chat?.id == id else { return }
+                    self.runtime.setModelChoice(ChatModelChoice(group: group, single: nil), for: id)
+                    self.configureModelChoice()
                 }
             }))
         }
@@ -904,9 +910,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                         icon: ModelBrand.brand(for: model)?.icon ?? account.provider.icon ?? UIImage(systemName: "cpu"),
                         isSelected: account.provider == selected?.provider && model == selected?.model,
                     ) { [weak self] in
-                        ComposerModelSelection.current = ComposerModelSelection.selection(of: model, in: account)
-                        ModelGroupStore.select(nil)
-                        self?.configureModelChoice()
+                        guard let self, self.chat?.id == id else { return }
+                        let single = ComposerModelSelection.selection(of: model, in: account)
+                        self.runtime.setModelChoice(ChatModelChoice(group: nil, single: single), for: id)
+                        self.configureModelChoice()
                     }
                 },
             )
@@ -917,7 +924,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         guard let chat, WorkflowSettings.effective(chat.projectName, chat: chat.id).modelMode == .single,
               let record = runtime.records[chat.id], !record.summary.isWorking, !record.isSending,
               let sessionID = record.sessionID, record.task != nil else { return }
-        let choice = ChatModelChoice()
+        let choice = runtime.modelChoice(for: chat.id)
         guard let provider = choice.provider, let model = choice.model else { return }
         var request = AgentConfigureRequest(sessionID: sessionID, provider: provider, model: model,
                                             reasoningEffort: choice.single?.effort, serviceTier: choice.single?.tier)
@@ -974,7 +981,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func presentEffortPicker() {
-        guard let selection = ComposerModelSelection.current, !selection.supportedEfforts.isEmpty,
+        guard let selection = ChatModelChoice(summary: chat).single, !selection.supportedEfforts.isEmpty,
               presentedViewController == nil
         else { return }
         let current = selection.effort
@@ -996,7 +1003,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func presentTierPicker() {
-        guard let selection = ComposerModelSelection.current,
+        guard let selection = ChatModelChoice(summary: chat).single,
               let tiers = selection.supportedTiers, !tiers.isEmpty,
               presentedViewController == nil
         else { return }
@@ -1032,6 +1039,10 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     private func applyModelSelection(from listed: [AgentAccount]) {
+        if chat?.modelProvider != nil {
+            updateModelSelection()
+            return
+        }
         let accounts = EnabledModels.accounts(from: listed)
         if let current = ComposerModelSelection.current {
             if let account = accounts.first(where: { $0.provider == current.provider && ($0.models ?? []).contains(current.model) }) {
@@ -1249,6 +1260,11 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             completion()
             presentNotice(title: "Collaborative Workflow", message: String(localized: "Finish or cancel the current workflow first."))
         case .ordinary:
+            guard chat.modelGroupID == nil || runtime.modelChoice(for: chat.id).group != nil else {
+                completion()
+                presentNotice(title: "Unable to Send Message", message: String(localized: "Select Model"))
+                return
+            }
             submitMessage(draft, workflow: nil, completion: completion)
         case .workflow:
             // Synchronous completion leaves the editor intact until confirmation.
@@ -1260,7 +1276,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     private func submissionSettings(_ chat: ChatSummary, _ draft: ComposerDraft) -> WorkflowSettings {
         let settings = WorkflowSettings.effective(chat.projectName, chat: chat.id)
         if !settings.enabled, chat.projectName != nil, draft.attachments.isEmpty,
-           ComposerModeStore.mode(for: chat.id) == .plan, ChatModelChoice().single != nil {
+           ComposerModeStore.mode(for: chat.id) == .plan, runtime.modelChoice(for: chat.id).single != nil {
             return WorkflowSettings(singlePlan: true)
         }
         return settings
@@ -1285,7 +1301,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let editor = composer.draft
         let settings = submissionSettings(chat, draft)
         let openingMode = settings.modelMode
-        let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
+        let single = runtime.modelChoice(for: chat.id).single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
         let modelNotice = settings.modelMode == .single
             ? String(localized: "Choose an available chat model before starting the workflow.")
             : String(localized: "Use the workflow button to select an available model for each stage.")
@@ -1296,7 +1312,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let revision = runtime.workflowStatus(chat.id)?.revision
         let current: @MainActor (ChatController) -> Bool = { page in
             let settings = page.submissionSettings(chat, draft)
-            let currentSingle = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
+            let currentSingle = page.runtime.modelChoice(for: chat.id).single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
             let live = page.composer.draft
             return page.canChangeWorkflow(chat.id) && settings.modelMode == openingMode && settings.matches(
                 stages, single: currentSingle, editor: editor, live: live, revision: revision, current: page.runtime.workflowStatus(chat.id)?.revision,
@@ -1468,7 +1484,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         var items: [UIMenuElement] = []
         let active = WorkflowSettings.effective(project, chat: id)
         let status = runtime.workflowStatus(id)
-        let single = ChatModelChoice().single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
+        let single = runtime.modelChoice(for: id).single.map { WorkflowModel(provider: $0.provider, model: $0.model) }
         let configured = active.resolvedStages(single: single) ?? []
         let valid = active.available(in: choices, single: single)
         let frozen = status.map { [$0.choices.design, $0.choices.implementation, $0.choices.review] }
