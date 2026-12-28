@@ -8,6 +8,7 @@ import os
 enum AttachmentReadError: String, Error, Equatable, Sendable, LocalizedError {
     case directory
     case tooLarge
+    case messageTooLarge
     case permissionDenied
     case downloadFailed
     case unreadable
@@ -15,7 +16,8 @@ enum AttachmentReadError: String, Error, Equatable, Sendable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .directory: return String(localized: "Folders cannot be attached. Choose a file instead.")
-        case .tooLarge: return String(localized: "Choose a file smaller than 32 MB.")
+        case .tooLarge: return String(localized: "Choose a file no larger than \(ComposerBehavior.attachmentLimitMB) MB.")
+        case .messageTooLarge: return ComposerBehavior.attachmentLimitMessage()
         case .permissionDenied: return String(localized: "Apelin does not have permission to read this file. Allow access and try again.")
         case .downloadFailed: return String(localized: "The file could not be downloaded from its storage location. Make it available on this device, then try again.")
         case .unreadable: return String(localized: "The selected file could not be read.")
@@ -99,14 +101,23 @@ enum AttachmentFileReader {
     }
 
     /// Reads a batch of picked files: each success is kept, and each failure is named for the summary.
-    static func readBatch(_ requests: [AttachmentImportRequest], limit: Int) async -> AttachmentImportOutcome {
+    static func readBatch(_ requests: [AttachmentImportRequest], limit: Int, existingSizes: [Int] = []) async -> AttachmentImportOutcome {
         var outcome = AttachmentImportOutcome()
+        var remaining = AgentPromptRequest.maximumMessageFileBytes
+        for size in existingSizes { remaining = max(0, remaining - size) }
         for request in requests {
+            guard existingSizes.count + outcome.attachments.count < AgentPromptRequest.maximumAttachments else {
+                outcome.failures.append(.init(name: request.name, reason: .messageTooLarge))
+                continue
+            }
             do {
-                let attachment = try await read(request, limit: limit)
+                let attachment = try await read(request, limit: min(limit, remaining))
+                remaining -= attachment.data.count
                 outcome.attachments.append(attachment)
             } catch {
-                outcome.failures.append(.init(name: request.name, reason: failure(error)))
+                let reason = failure(error)
+                let exceedsMessageLimit = remaining < limit && reason == .tooLarge
+                outcome.failures.append(.init(name: request.name, reason: exceedsMessageLimit ? .messageTooLarge : reason))
             }
         }
         return outcome
@@ -152,6 +163,15 @@ enum AttachmentFileReader {
     /// Reads a file the system already delivered to a local URL in a coordinated read
     /// or a staged copy: regular file, bounded bytes, original name and exact data.
     static func readDelivered(at url: URL, name: String, limit: Int) throws -> ComposerAttachment {
+        let data = try readBytes(at: url, limit: limit)
+        if ComposerAttachment.verifiedImageMIMEType(data) != nil {
+            return ComposerAttachment(name: name, data: data, isImage: true)
+        }
+        return .document(name: name, data: data)
+    }
+
+    /// Replayed files and imports both need a bounded read even if the file grows after stat.
+    static func readBytes(at url: URL, limit: Int) throws -> Data {
         guard limit >= 0 else { throw AttachmentReadError.unreadable }
         let path = url.path
         guard !path.isEmpty, !CanonicalPath.containsNUL(path) else { throw AttachmentReadError.unreadable }
@@ -195,11 +215,7 @@ enum AttachmentFileReader {
         }
         if failureCode != 0 { throw failure(posix: failureCode) }
         guard data.count <= limit else { throw AttachmentReadError.tooLarge }
-
-        if ComposerAttachment.verifiedImageMIMEType(data) != nil {
-            return ComposerAttachment(name: name, data: data, isImage: true)
-        }
-        return .document(name: name, data: data)
+        return data
     }
 
     /// Copies a picked or dropped video into a folder of its own, keeping its

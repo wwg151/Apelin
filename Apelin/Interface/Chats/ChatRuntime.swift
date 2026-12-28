@@ -30,7 +30,7 @@ final class ChatRuntime {
     private var widgetCache: [UUID: (eventCount: Int, failed: Bool, waitingTool: String?)] = [:]
     private var readers: [UUID: Task<Void, Never>] = [:]
     private var opening: [UUID: Task<AgentOpenResponse, Error>] = [:]
-    private var attachmentCache: [String: ComposerAttachment] = [:]
+    private let attachmentCache = ChatAttachmentCache()
     private var transcripts = ChatTranscriptCache()
     /// The host's session list from the last reconciliation, kept as lineage
     /// evidence while deferred records are loaded later.
@@ -422,29 +422,26 @@ final class ChatRuntime {
 
     func transcript(_ id: UUID) -> ChatTranscript {
         guard let record = records[id] else { return ChatTranscript() }
-        return transcripts.transcript(of: record, now: Date(), isFollowed: { readers[$0] != nil }, conversationTitle: { title(ofSession: $0) }) { [self] in
-            attachment($0, in: id)
-        }
+        return transcripts.transcript(
+            of: record, now: Date(), isFollowed: { readers[$0] != nil }, conversationTitle: { title(ofSession: $0) },
+            toolAttachment: { [self] in attachment($0, in: id, limit: AgentAttachment.maximumToolBytes) },
+            attachment: { [self] in attachment($0, in: id) },
+        )
     }
 
     @objc dynamic func title(ofSession sessionID: String) -> String? {
         records.values.first { $0.sessionID == sessionID }?.summary.displayTitle
     }
 
-    private func attachment(_ item: AgentAttachment, in id: UUID) -> ComposerAttachment? {
+    private func attachment(_ item: AgentAttachment, in id: UUID, limit: Int = AgentPromptRequest.maximumUploadBytes) -> ComposerAttachment? {
         guard let path = attachmentPath(item, in: id) else { return nil }
-        if let cached = attachmentCache[path] {
-            return cached
+        let cap = item.video == nil ? limit : min(limit, AgentVideoPart.maximumFrameBytes)
+        return attachmentCache.read(at: path, in: id, limit: cap) {
+            guard let data = try? AttachmentFileReader.readBytes(at: URL(fileURLWithPath: path), limit: cap) else { return nil }
+            return item.mimeType.hasPrefix("image/") && ComposerAttachment.verifiedImageMIMEType(data) != nil
+                ? ComposerAttachment(name: item.name, data: data, isImage: true)
+                : ComposerAttachment.document(name: item.name, data: data)
         }
-        let url = URL(fileURLWithPath: path)
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size <= ComposerBehavior.maxAttachmentBytes, let data = try? Data(contentsOf: url) else { return nil }
-        guard data.count <= ComposerBehavior.maxAttachmentBytes else { return nil }
-        let file = item.mimeType.hasPrefix("image/") && ComposerAttachment.verifiedImageMIMEType(data) != nil
-            ? ComposerAttachment(name: item.name, data: data, isImage: true)
-            : ComposerAttachment.document(name: item.name, data: data)
-        attachmentCache[path] = file
-        return file
     }
 
     private func attachmentPath(_ item: AgentAttachment, in id: UUID) -> String? {
@@ -526,10 +523,9 @@ final class ChatRuntime {
             try DataFolder.app.makeLevels(to: staging)
         }
         defer { try? FileManager.default.removeItem(at: staging) }
-        guard draft.attachments.count <= AgentPromptRequest.maximumAttachments,
-              draft.attachments.allSatisfy({ $0.data.count <= ComposerBehavior.maxAttachmentBytes })
-        else {
-            throw ApelinError(.badRequest, String(localized: "Send up to 8 files, each no larger than 32 MB."))
+        let limitMB = ComposerBehavior.attachmentLimitMB
+        guard AgentPromptRequest.acceptsFileSizes(draft.attachments.map(\.data.count), limitMB: limitMB) else {
+            throw ApelinError(.badRequest, ComposerBehavior.attachmentLimitMessage(limitMB))
         }
         for part in ComposerAttachment.wireParts(of: draft.attachments) {
             let file = part.file
@@ -548,7 +544,7 @@ final class ChatRuntime {
             modelLimits: workflow == nil ? s?.limits : nil, approvalMode: AgentPermissions.mode, asksBeforeScreen: AgentPermissions.asksBeforeScreen,
             allowsUnlock: AgentPermissions.allowsUnlock,
             runMode: workflow?.action == .approve ? .build : ComposerModeStore.mode(for: id), workflow: workflow,
-            promptInjection: Preferences.PromptInjection.forPrompt,
+            promptInjection: Preferences.PromptInjection.forPrompt, attachmentLimitMB: limitMB,
         )
         request.modelGroup = workflow == nil ? choice.group : nil
         _ = try await ApelinService.app.send(request, descriptors: descriptors)
@@ -774,7 +770,7 @@ final class ChatRuntime {
             guard saved.count == sent.count else { continue }
             zip(saved, sent).forEach {
                 if let path = attachmentPath($0, in: id) {
-                    attachmentCache[path] = $1.file
+                    attachmentCache.store($1.file, at: path, in: id)
                 }
             }
         }

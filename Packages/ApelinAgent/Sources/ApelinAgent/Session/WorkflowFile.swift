@@ -8,7 +8,8 @@ struct WorkflowFile: Codable, Sendable {
     let digest: Data
 
     static func save(_ file: PromptFile, in root: ScopedRoot) throws -> Self {
-        guard file.data.count <= AgentSession.maximumAttachmentBytes else {
+        let limit = file.video?.time == nil ? AgentPromptRequest.maximumUploadBytes : AgentVideoPart.maximumFrameBytes
+        guard file.data.count <= limit else {
             throw ApelinError(.badRequest, "Attachment too large / 附件过大")
         }
         let path = "Attachments/" + UUID().uuidString.lowercased()
@@ -19,9 +20,10 @@ struct WorkflowFile: Codable, Sendable {
 
     func read(in root: ScopedRoot) throws -> PromptFile {
         let path = attachment.path
+        let limit = attachment.video?.time == nil ? AgentPromptRequest.maximumUploadBytes : AgentVideoPart.maximumFrameBytes
         guard let id = UUID(uuidString: (path as NSString).lastPathComponent), path == "Attachments/" + id.uuidString.lowercased(),
               let real = try? root.resolveExisting(path), root.relative(real) == path,
-              let data = try? ProjectFileTools(root: root).readData(real, limit: AgentSession.maximumAttachmentBytes),
+              let data = try? ProjectFileTools(root: root).readData(real, limit: limit),
               Data(SHA256.hash(data: data)) == digest else {
             throw ApelinError(.badRequest, "Attachment missing or changed / 附件缺失或已变化: \(PromptFile.label(attachment.name))")
         }

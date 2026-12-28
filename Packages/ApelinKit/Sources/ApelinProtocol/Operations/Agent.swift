@@ -293,6 +293,7 @@ public struct AgentOpenResponse: Codable, Sendable, Equatable {
 /// Ties a video the user attached to the frames taken from it, which travel as attachments of their own (issue #121).
 public struct AgentVideoPart: Codable, Sendable, Hashable {
     public static let maximumFrames = 8
+    public static let maximumFrameBytes = 32 << 20
     /// Shared by the video file and its frames within one message.
     public var id: String
     public var name: String
@@ -323,6 +324,9 @@ public struct AgentInputAttachment: Codable, Sendable, Equatable {
 }
 
 public struct AgentAttachment: Codable, Sendable, Hashable {
+    /// Tool results never inherit the user's upload preference.
+    public static let maximumToolBytes = 32 << 20
+
     public var path: String
     public var name: String
     public var mimeType: String
@@ -429,7 +433,7 @@ public struct AgentPromptRequest: OperationRequest {
         serviceTier: AgentServiceTier? = nil, modelLimits: AgentModelLimits? = nil, approvalMode: ApprovalMode? = nil,
         asksBeforeScreen: Bool? = nil, fromSessionID: String? = nil, source: String? = nil, allowsUnlock: Bool? = nil,
         runMode: AgentRunMode? = nil, workflow: WorkflowRequest? = nil,
-        promptInjection: String? = nil,
+        promptInjection: String? = nil, attachmentLimitMB: Int? = nil,
     ) {
         self.workflow = workflow
         self.sessionID = sessionID; self.text = text; self.messageID = messageID; self.provider = provider
@@ -438,7 +442,17 @@ public struct AgentPromptRequest: OperationRequest {
         self.asksBeforeScreen = asksBeforeScreen; self.fromSessionID = fromSessionID
         self.source = source; self.allowsUnlock = allowsUnlock; self.runMode = runMode
         self.promptInjection = promptInjection
+        self.attachmentLimitMB = attachmentLimitMB
     }
+
+    /// Absent on older clients and channels that do not override the default.
+    public var attachmentLimitMB: Int?
+    public static let defaultAttachmentMB = 32
+    public static let attachmentRangeMB = 1 ... 300
+    public static let maximumUploadBytes = attachmentRangeMB.upperBound << 20
+    /// Allow one full-size upload without multiplying the memory budget by the file count.
+    /// Generated video frames have separate slots.
+    public static let maximumMessageFileBytes = maximumUploadBytes
 
     /// Attachments one message carries, counting a video and its frames once.
     public static let maximumAttachments = 8
@@ -448,7 +462,18 @@ public struct AgentPromptRequest: OperationRequest {
         videos.count(where: { $0 == nil }) + Set(videos.compactMap { $0?.id }).count
     }
 
+    public static func acceptsFileSizes(_ sizes: [Int], limitMB: Int) -> Bool {
+        guard attachmentRangeMB.contains(limitMB), sizes.count <= maximumAttachments else { return false }
+        var remaining = maximumMessageFileBytes
+        for size in sizes {
+            guard size >= 0, size <= min(limitMB << 20, remaining) else { return false }
+            remaining -= size
+        }
+        return true
+    }
+
     public var isWithinAttachmentLimits: Bool {
+        guard Self.attachmentRangeMB.contains(attachmentLimitMB ?? Self.defaultAttachmentMB) else { return false }
         let videos = (attachments ?? []).map(\.video)
         guard videos.count <= WorkerChannel.maximumDescriptors, Self.attachmentCount(videos) <= Self.maximumAttachments else { return false }
         return Dictionary(grouping: videos.compactMap(\.self), by: \.id).values.allSatisfy { parts in

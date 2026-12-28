@@ -15,9 +15,11 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 {
     @objc dynamic weak var presenter: UIViewController?
     let receive: (ComposerAttachment) -> Void
+    private let existingSizes: [Int]
 
-    init(presenter: UIViewController, receive: @escaping (ComposerAttachment) -> Void) {
+    init(presenter: UIViewController, existingSizes: [Int], receive: @escaping (ComposerAttachment) -> Void) {
         self.presenter = presenter
+        self.existingSizes = existingSizes
         self.receive = receive
     }
 
@@ -121,8 +123,8 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
             do {
                 let outcome = try await ProgressCard.run(
                     title: String(localized: "Reading File"), message: "", cancellable: false, from: presenter,
-                ) { _ in
-                    await AttachmentFileReader.readBatch(requests, limit: ComposerBehavior.maxAttachmentBytes)
+                ) { [existingSizes] _ in
+                    await AttachmentFileReader.readBatch(requests, limit: ComposerBehavior.maxAttachmentBytes, existingSizes: existingSizes)
                 }
                 for attachment in outcome.attachments { receive(attachment) }
                 if outcome.failures.isEmpty {
@@ -176,7 +178,7 @@ final class ComposerAttachmentImport: NSObject, UIImagePickerControllerDelegate,
 
     @objc dynamic func importImage(_ image: UIImage) {
         guard let data = image.jpegData(compressionQuality: 0.85), data.count <= ComposerBehavior.maxAttachmentBytes else {
-            presenter?.presentNotice(title: "Unable to Import Image", message: String(localized: "Choose an image smaller than 32 MB."))
+            presenter?.presentNotice(title: "Unable to Import Image", message: String(localized: "Choose an image no larger than \(ComposerBehavior.attachmentLimitMB) MB."))
             return
         }
         receive(ComposerAttachment(name: String(localized: "Image") + ".jpeg", data: data, text: nil, isImage: true))

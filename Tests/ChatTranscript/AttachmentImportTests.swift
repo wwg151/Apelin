@@ -1,3 +1,4 @@
+import ApelinProtocol
 import Darwin
 import Foundation
 
@@ -25,6 +26,16 @@ func checkAttachmentImport() async throws {
     let unknown = try await read(unknownURL)
     check(unknown.name == "archive.unknown+x" && unknown.data == unknownBytes && !unknown.isImage && unknown.video == nil)
     check(unknown.wireMIMEType == "application/octet-stream")
+
+    let cache = ChatAttachmentCache(), chat = UUID()
+    cache.store(unknown, at: unknownURL.path, in: chat)
+    let denied = cache.read(at: unknownURL.path, in: chat, limit: unknownBytes.count - 1) { unknown }
+    check(denied == nil)
+    let accepted = cache.read(at: unknownURL.path, in: chat, limit: unknownBytes.count) { unknown }
+    check(accepted?.id == unknown.id)
+    cache.remove(chat)
+    let removed = cache.read(at: unknownURL.path, in: chat, limit: limit) { nil }
+    check(removed == nil)
 
     let plainBytes = Data("plain text\n".utf8)
     let plainURL = try write("README", plainBytes)
@@ -134,6 +145,23 @@ func checkAttachmentImport() async throws {
     check(outcome.failures.map(\.reason) == [.directory, .tooLarge])
     let summary = AttachmentFileReader.summary(of: outcome.failures)
     check(summary.contains("Folder") && summary.contains("large.dat") && summary.split(separator: "\n").count == 2)
+
+    // A nearly full draft skips a file that won't fit, then uses the last bytes and slot.
+    let cap = AgentPromptRequest.maximumMessageFileBytes
+    let partial = await AttachmentFileReader.readBatch([
+        AttachmentImportRequest(url: goodURL),
+        AttachmentImportRequest(url: largeSmallLimitURL),
+        AttachmentImportRequest(url: unknownURL),
+        AttachmentImportRequest(url: goodURL),
+    ], limit: cap, existingSizes: [cap - 9])
+    check(partial.attachments.map(\.name) == ["good.dat", "archive.unknown+x"])
+    check(partial.failures.map(\.name) == ["large.dat", "good.dat"])
+    check(partial.failures.map(\.reason) == [.messageTooLarge, .messageTooLarge])
+    let crowded = await AttachmentFileReader.readBatch([
+        AttachmentImportRequest(url: goodURL), AttachmentImportRequest(url: emptyURL),
+    ], limit: cap, existingSizes: Array(repeating: 1, count: 7))
+    check(crowded.attachments.map(\.name) == ["good.dat"])
+    check(crowded.failures.map(\.reason) == [.messageTooLarge])
 
     // Drop's file representation is gone once its callback returns: the synchronous read and stage copy finish inside it.
     let droppedData = Data([0xAA, 0xBB, 0xCC])

@@ -252,9 +252,9 @@ struct ProjectFileTools: Sendable {
         let file = try openRegularFile(canonical)
         defer { close(file.descriptor) }
         guard file.size <= limit else { throw ToolArgumentError("\(shown(canonical)) is \(file.size) bytes, over the \(limit)-byte limit") }
-        // Read limit + 1 to catch files growing since fstat.
-        let data = FileHandle(fileDescriptor: file.descriptor, closeOnDealloc: false).readData(ofLength: limit + 1)
-        guard data.count <= limit else { throw ToolArgumentError("\(shown(canonical)) grew past the \(limit)-byte limit while it was read") }
+        // Size the read to this file, not the largest possible upload. Never return a truncated prefix if it grew.
+        let data = try FileHandle(fileDescriptor: file.descriptor, closeOnDealloc: false).read(upToCount: file.size + 1) ?? Data()
+        guard data.count == file.size else { throw ToolArgumentError("\(shown(canonical)) changed size while it was read") }
         return data
     }
 

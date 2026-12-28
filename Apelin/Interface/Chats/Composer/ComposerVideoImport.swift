@@ -131,7 +131,7 @@ extension ComposerAttachmentImport {
     private static func status(_ stage: ComposerVideoReader.Stage, count: String?) -> ProgressCard.Status {
         switch stage {
         case let .frames(fraction): .init(subtitle: String(localized: "Taking frames for your agent…"), fraction: fraction, count: count)
-        case let .compressing(fraction): .init(subtitle: String(localized: "Compressing to fit 32 MB…"), fraction: fraction, count: count)
+        case let .compressing(fraction): .init(subtitle: String(localized: "Compressing to fit \(ComposerBehavior.attachmentLimitMB) MB…"), fraction: fraction, count: count)
         }
     }
 

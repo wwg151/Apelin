@@ -75,6 +75,21 @@ private func checkTurnFooter() {
     check(shown.filter(\.hasReplyFooter).count == 1 && shown.last?.attachments.first?.name == "notes.pdf")
     check(shown.last?.replyActionID == shown.first(where: { $0.text == "Looking" })?.id)
     check(shown.last?.turnSeconds == 8 && shown.last?.turnUsage?.output == 4)
+
+    // Replaying a tool result must not fall back to the upload reader, even for a path it already read.
+    var cache = ChatTranscriptCache(), record = makeRecord(events: [event(1, "prompt", ["text": .string("File"), "attachments": files])])
+    var uploads = [String](), tools = [String]()
+    func replay() -> ChatTranscript {
+        cache.transcript(of: record, now: Date(), isFollowed: { _ in true }, conversationTitle: { _ in nil },
+                         toolAttachment: { tools.append($0.path); return nil }, attachment: {
+                             uploads.append($0.path)
+                             return ComposerAttachment(name: $0.name, data: Data([1]))
+                         })
+    }
+    check(replay().messages.first?.attachments.count == 1)
+    record.events += [toolCall(2, "t", "file_show"), toolResult(3, "t", attachments: files)]
+    check(replay().messages.flatMap(\.attachments).count == 1)
+    check(uploads == ["Attachments/1"] && tools == uploads)
 }
 
 func checkTranscriptFold() {

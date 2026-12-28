@@ -1339,10 +1339,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     func onComposerSubmit(draft: ComposerDraft, completion: @escaping @MainActor () -> Void) {
         guard let chat else { completion(); return }
         // Complete synchronously so an oversized restored draft stays in the editor.
-        guard draft.attachments.count <= AgentPromptRequest.maximumAttachments,
-              draft.attachments.allSatisfy({ $0.data.count <= ComposerBehavior.maxAttachmentBytes }) else {
+        guard AgentPromptRequest.acceptsFileSizes(draft.attachments.map(\.data.count), limitMB: ComposerBehavior.attachmentLimitMB) else {
             completion()
-            presentNotice(title: "Unable to Send Message", message: String(localized: "Send up to 8 files, each no larger than 32 MB."))
+            presentNotice(title: "Unable to Send Message", message: ComposerBehavior.attachmentLimitMessage())
             return
         }
         let status = runtime.workflowStatus(chat.id)
@@ -1731,7 +1730,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let draftID = composer.draft.id
         var reportedDraftChange = false
         var reportedLimit = false
-        let importer = ComposerAttachmentImport(presenter: self) { [weak self] item in
+        let existingSizes = composer.draft.attachments.map(\.data.count)
+        let importer = ComposerAttachmentImport(presenter: self, existingSizes: existingSizes) { [weak self] item in
             guard let self else { return }
             let active = self.chat?.id == chat.id && composer.draft.id == draftID
             guard var draft = active ? composer.draft : runtime.records[chat.id]?.draft, draft.id == draftID else {
@@ -1742,11 +1742,11 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 }
                 return
             }
-            guard draft.attachments.count < AgentPromptRequest.maximumAttachments,
-                  item.data.count <= ComposerBehavior.maxAttachmentBytes else {
+            let sizes = draft.attachments.map(\.data.count) + [item.data.count]
+            guard AgentPromptRequest.acceptsFileSizes(sizes, limitMB: ComposerBehavior.attachmentLimitMB) else {
                 if !reportedLimit {
                     reportedLimit = true
-                    presentErrorIndicator(title: String(localized: "Unable to Import File"), message: String(localized: "Send up to 8 files, each no larger than 32 MB."), haptic: .warning)
+                    presentErrorIndicator(title: String(localized: "Unable to Import File"), message: ComposerBehavior.attachmentLimitMessage(), haptic: .warning)
                 }
                 return
             }

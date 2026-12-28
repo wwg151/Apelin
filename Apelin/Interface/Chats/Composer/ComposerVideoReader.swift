@@ -27,12 +27,12 @@ enum ComposerVideoReader {
         let name = file.lastPathComponent
         let video = ComposerVideo(duration: duration, frames: frames)
         if size <= limit {
-            return try ComposerAttachment(name: name, data: Data(contentsOf: file), video: video)
+            return try ComposerAttachment(name: name, data: AttachmentFileReader.readBytes(at: file, limit: limit), video: video)
         }
         guard let smaller = try await export(asset, beside: file, limit: limit, onStage: onStage) else {
             return ComposerAttachment(name: name, data: Data(), video: video)
         }
-        return try ComposerAttachment(name: smaller.lastPathComponent, data: Data(contentsOf: smaller), video: video)
+        return try ComposerAttachment(name: smaller.lastPathComponent, data: AttachmentFileReader.readBytes(at: smaller, limit: limit), video: video)
     }
 
     private static func frames(of asset: AVAsset, duration: Double?, onStage: @Sendable (Stage) async -> Void) async throws -> [ComposerVideo.Frame] {

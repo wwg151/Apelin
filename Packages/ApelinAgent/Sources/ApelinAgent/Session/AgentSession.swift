@@ -82,7 +82,7 @@ actor AgentSession {
     static let maximumTitleMisses = 3
     static let maximumSkillProblemEvents = 3
     static let ownChangeTools: Set<AgentToolName> = [.memorySave, .memoryDelete, .skillSave, .skillRemove]
-    static let maximumAttachmentBytes = 32 * 1024 * 1024
+    static let maximumAttachmentBytes = AgentAttachment.maximumToolBytes
     private static let repositoryStatusWait: Double = 3
     private static let abandonedApproval = ApprovalDecision.deny(reason: "the session restarted")
 

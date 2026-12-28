@@ -7,6 +7,16 @@ import Testing
 
 @Suite("Scripted session")
 struct ScriptedSessionTests {
+    @Test func promptFilesRespectAttachmentLimit() throws {
+        let input = AgentInputAttachment(descriptor: DescriptorSlot(index: 0), name: "sample.bin", mimeType: "application/octet-stream")
+        var prompt = AgentPromptRequest(sessionID: "s", text: "file", attachments: [input], attachmentLimitMB: 1)
+        let bytes = Data(count: (1 << 20) + 1)
+        #expect(throws: ApelinError.self) { try AgentWorker.promptFiles(prompt, descriptors: [descriptor(holding: bytes)]) }
+        prompt.attachmentLimitMB = 300
+        let accepted = try AgentWorker.promptFiles(prompt, descriptors: [descriptor(holding: bytes)])
+        #expect(accepted.first?.data == bytes)
+    }
+
     @Test func channelEventReplay() throws {
         let id = UUID()
         for name in ["userMessage", "userMessageQueued"] {

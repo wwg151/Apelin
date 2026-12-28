@@ -4,6 +4,7 @@ import UIKit
 /// controls. The sections, wording and ranges are Luros'.
 final class PreferencesController: FormTableController {
     private static let sliderReuseID = "compression-slider"
+    private static let attachmentLimitRow = "chat.attachmentLimit"
     private static let thresholdRow = "compression.threshold"
     private static let thresholdSliderRow = "compression.thresholdSlider"
     private static let retentionRow = "compression.retention"
@@ -24,7 +25,7 @@ final class PreferencesController: FormTableController {
         updateRows()
     }
 
-    private func updateRows() {
+    private func updateRows(changedIDs: Set<String> = []) {
         let enabled = Preferences.automaticCompression
         apply([
             FormSection(
@@ -60,6 +61,24 @@ final class PreferencesController: FormTableController {
                         systemImage: "return",
                         accessory: .disclosureIndicator,
                         onSelect: { [weak self] in self?.chooseReturnKey() },
+                    ),
+                    .value(
+                        Self.attachmentLimitRow,
+                        title: String(localized: "Attachment Size Limit"),
+                        detail: ComposerBehavior.attachmentLimitEnabled
+                            ? String(localized: "Up to \(ComposerBehavior.attachmentLimitMB) MB per file")
+                            : String(localized: "32 MB per file (default)"),
+                        style: .subtitle, systemImage: "paperclip",
+                        toggle: ComposerBehavior.attachmentLimitEnabled,
+                        onToggle: { [weak self] isOn in
+                            if isOn {
+                                self?.chooseAttachmentLimit()
+                            } else {
+                                ComposerBehavior.attachmentLimitEnabled = false
+                                self?.updateRows()
+                            }
+                        },
+                        onSelect: { [weak self] in self?.chooseAttachmentLimit() },
                     ),
                 ],
             ),
@@ -120,7 +139,7 @@ final class PreferencesController: FormTableController {
                     },
                 ],
             ),
-        ])
+        ], changedIDs: changedIDs)
     }
 
     private func chooseLanguage() {
@@ -157,6 +176,34 @@ final class PreferencesController: FormTableController {
             },
             animated: true,
         )
+    }
+
+    private func chooseAttachmentLimit() {
+        let instruction = String(localized: "Enter a whole number from 1 to 300 MB.")
+        let alert = UIAlertController(title: String(localized: "Attachment Size Limit"), message: instruction, preferredStyle: .alert)
+        alert.addTextField { field in
+            field.keyboardType = .numberPad
+            field.text = String(ComposerBehavior.attachmentLimitMB)
+            field.accessibilityLabel = String(localized: "Maximum attachment size in megabytes")
+        }
+        alert.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { [weak self] _ in
+            self?.updateRows(changedIDs: [Self.attachmentLimitRow])
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Use Default"), style: .default) { [weak self] _ in
+            ComposerBehavior.attachmentLimitEnabled = false
+            self?.updateRows(changedIDs: [Self.attachmentLimitRow])
+        })
+        alert.addAction(UIAlertAction(title: String(localized: "Save"), style: .default) { [weak self, weak alert] _ in
+            guard let raw = alert?.textFields?.first?.text, let megabytes = Int(raw), ComposerBehavior.attachmentRangeMB.contains(megabytes) else {
+                self?.updateRows(changedIDs: [Self.attachmentLimitRow])
+                self?.presentNotice(title: "Invalid Attachment Size", message: instruction)
+                return
+            }
+            ComposerBehavior.attachmentLimitMB = megabytes
+            ComposerBehavior.attachmentLimitEnabled = true
+            self?.updateRows()
+        })
+        present(alert, animated: true)
     }
 
     private func chooseReturnKey() {

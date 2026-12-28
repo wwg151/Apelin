@@ -167,19 +167,24 @@ public enum AgentWorker {
 
     static func promptFiles(_ prompt: AgentPromptRequest, descriptors: [OwnedDescriptor]) throws -> [PromptFile] {
         guard prompt.isWithinAttachmentLimits else { throw ApelinError(.badRequest, "invalid attachment descriptor") }
-        let limit = AgentSession.maximumAttachmentBytes
+        let megabytes = prompt.attachmentLimitMB ?? AgentPromptRequest.defaultAttachmentMB
+        var remaining = AgentPromptRequest.maximumMessageFileBytes
         return try (prompt.attachments ?? []).map { attachment in
+            let isFrame = attachment.video?.time != nil
             let index = attachment.descriptor.index
             guard descriptors.indices.contains(index) else { throw ApelinError(.badRequest, "invalid attachment descriptor") }
             let descriptor = descriptors[index]
+            let limit = isFrame ? AgentVideoPart.maximumFrameBytes : min(megabytes << 20, remaining)
             var info = stat()
             guard fstat(descriptor.rawValue, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size >= 0, info.st_size <= off_t(limit) else {
                 throw ApelinError(.badRequest, "attachments must be regular files no larger than \(limit >> 20) MB")
             }
             let handle = FileHandle(fileDescriptor: descriptor.rawValue, closeOnDealloc: false)
             try handle.seek(toOffset: 0)
-            let data = try handle.read(upToCount: limit + 1) ?? Data()
-            guard data.count <= limit else { throw ApelinError(.badRequest, "attachment too large") }
+            let size = Int(info.st_size)
+            let data = try handle.read(upToCount: size + 1) ?? Data()
+            guard data.count == size else { throw ApelinError(.badRequest, "attachment changed size while being read") }
+            if !isFrame { remaining -= data.count }
             return PromptFile.received(attachment, data: data)
         }
     }

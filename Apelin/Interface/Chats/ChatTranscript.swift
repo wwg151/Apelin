@@ -126,7 +126,8 @@ struct ChatTranscript {
 
     mutating func append(
         _ events: some Collection<TaskEvent>, sending: [ComposerDraft] = [], conversationTitle: (String) -> String? = { _ in nil },
-        now: Date? = nil, stoppedWithoutEnd: Bool = false, attachment: (AgentAttachment) -> ComposerAttachment?,
+        now: Date? = nil, stoppedWithoutEnd: Bool = false,
+        toolAttachment: ((AgentAttachment) -> ComposerAttachment?)? = nil, attachment: (AgentAttachment) -> ComposerAttachment?,
     ) {
         let previousQueue = pendingQueue.messages
         // Key by event position because reopened sessions restart seq numbering (`ChatRecord.reopen`).
@@ -246,7 +247,11 @@ struct ChatTranscript {
                 }
                 let files = Self.attachments(in: payload?["attachments"])
                 guard !files.isEmpty else { break }
-                add(ChatMessage(id: id, role: .assistant, text: "", attachments: ComposerAttachment.merging(files, read: attachment)))
+                let shown = ComposerAttachment.merging(files) { item in
+                    if let toolAttachment { return toolAttachment(item) }
+                    return attachment(item)
+                }
+                add(ChatMessage(id: id, role: .assistant, text: "", attachments: shown))
                 unanswered = id
             case "approvalRequested":
                 guard let approvalID = payload?["approvalID"]?.stringValue else { break }

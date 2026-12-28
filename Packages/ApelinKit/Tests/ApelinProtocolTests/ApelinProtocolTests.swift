@@ -140,6 +140,26 @@ final class OperationTableTests: XCTestCase {
         XCTAssertEqual(try String(decoding: JSONCoding.encode(UIActionResponse()), as: UTF8.self), "{}")
     }
 
+    func testPromptAttachmentSizeLimits() throws {
+        let old = try JSONCoding.decode(AgentPromptRequest.self, from: Data(#"{"sessionID":"s","text":"t"}"#.utf8))
+        XCTAssertNil(old.attachmentLimitMB)
+        XCTAssertTrue(old.isWithinAttachmentLimits)
+        XCTAssertEqual(AgentPromptRequest.defaultAttachmentMB, 32)
+        for limit in [0, 1, 128, 300, 301] {
+            let prompt = AgentPromptRequest(sessionID: "s", text: "t", attachmentLimitMB: limit)
+            let decoded = try WireRequest(prompt).decode(AgentPromptRequest.self)
+            XCTAssertEqual(decoded.attachmentLimitMB, limit)
+            XCTAssertEqual(decoded.isWithinAttachmentLimits, (1 ... 300).contains(limit))
+        }
+        let mb = 1 << 20
+        XCTAssertTrue(AgentPromptRequest.acceptsFileSizes([mb], limitMB: 1))
+        XCTAssertFalse(AgentPromptRequest.acceptsFileSizes([mb + 1], limitMB: 1))
+        XCTAssertTrue(AgentPromptRequest.acceptsFileSizes([300 * mb], limitMB: 300))
+        XCTAssertFalse(AgentPromptRequest.acceptsFileSizes([300 * mb + 1], limitMB: 300))
+        XCTAssertTrue(AgentPromptRequest.acceptsFileSizes([150 * mb, 150 * mb], limitMB: 150))
+        XCTAssertFalse(AgentPromptRequest.acceptsFileSizes([150 * mb, 150 * mb, 1], limitMB: 150))
+    }
+
     func testVideoPartsCountOnceAndOldAttachmentsStillDecode() throws {
         func prompt(_ videos: [AgentVideoPart?]) -> AgentPromptRequest {
             AgentPromptRequest(sessionID: "s", text: "t", attachments: videos.enumerated().map { AgentInputAttachment(descriptor: DescriptorSlot(index: $0), name: "n", mimeType: "m", video: $1) })
