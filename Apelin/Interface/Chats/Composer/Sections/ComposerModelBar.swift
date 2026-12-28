@@ -149,7 +149,7 @@ final class ComposerModelBar: ComposerSectionView {
         let value = rate.map { rate in
             rate == 0 ? "0" : rate.formatted(.number.precision(.fractionLength(rate < 100 ? 1 : 0)))
         }
-        let text = value.map { "\($0)t/s" }
+        let text = value.map { "\($0) t/s" }
         guard outputRateLabel.text != text else {
             // A zero rate can be installed before the first layout pass. Keep
             // the indicator visible; layoutSubviews will decide only whether
