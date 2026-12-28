@@ -310,7 +310,7 @@ actor WorkerState {
         let events = try await session.events(afterSeq: 0), relay = EventRelay(context: context, taskID: taskID)
         self.relay = Task { [weak self] in
             for await record in events {
-                await relay.relay(record.event, historical: record.seq <= boundary)
+                await relay.relay(record.event, recordedAt: record.date, historical: record.seq <= boundary)
                 if record.seq > boundary, case let .finished(reason) = record.event {
                     await relay.flush(); await self?.runFinished(reason)
                 }
@@ -400,12 +400,12 @@ actor EventRelay {
         self.emit = emit
     }
 
-    func relay(_ event: AgentSessionEvent, historical: Bool = false) {
+    func relay(_ event: AgentSessionEvent, recordedAt: Date? = nil, historical: Bool = false) {
         // Opening a new worker already supplied its current choice. A prior
         // worker's switches must not overwrite it in the host, app or tools.
         if historical, case .modelChanged = event { return }
         self.historical = historical
-        for (kind, payload) in Self.events(for: event, waiting: &waiting) {
+        for (kind, payload) in Self.events(for: event, waiting: &waiting, recordedAt: recordedAt) {
             emitEvent(kind, payload)
         }
     }
@@ -427,7 +427,7 @@ actor EventRelay {
 
     func flush() {}
 
-    static func events(for event: AgentSessionEvent, waiting: inout Int) -> [(String, ApelinCore.JSONValue?)] {
+    static func events(for event: AgentSessionEvent, waiting: inout Int, recordedAt: Date? = nil) -> [(String, ApelinCore.JSONValue?)] {
         func messageEvent(_ kind: String, _ id: UUID, _ text: String, _ attachments: some Encodable, _ source: String?) -> [(String, ApelinCore.JSONValue?)] {
             [(
                 kind,
@@ -467,7 +467,12 @@ actor EventRelay {
         case let .textDelta(text): return [("text", .object(["text": .string(text)]))]
         case let .thinkingDelta(text): return [("thinking", .object(["text": .string(text)]))]
         case let .messageFinished(text): return [("message", .object(["text": .string(text)]))]
-        case let .received(tokens): return [("received", .object(["tokens": .number(Double(tokens))]))]
+        case let .received(tokens):
+            // A numeric field survives ISO-8601 encoding without losing subsecond samples.
+            return [("received", object(
+                ("tokens", .number(Double(tokens))),
+                ("sampledAt", recordedAt.map { .number($0.timeIntervalSince1970) }),
+            ))]
         case let .replyUsage(input, output, read, write):
             return [("replyUsage", .object([
                 "input": .number(Double(input)), "output": .number(Double(output)),

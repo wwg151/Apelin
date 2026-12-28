@@ -27,6 +27,17 @@ struct WorkerRelayTests {
     }
 
     @Test
+    func `received carries the original fractional sample time through JSON`() async throws {
+        let emitted = Emitted(), relay = EventRelay { emitted.append($0, $1) }
+        let date = Date(timeIntervalSince1970: 1_800_000_000.25)
+        await relay.relay(.received(tokens: 23), recordedAt: date)
+        let payload = try #require(emitted.payloads(of: "received").compactMap { $0 }.first)
+        let decoded = try JSONCoding.decode(ApelinCore.JSONValue.self, from: JSONCoding.encode(payload))
+        #expect(decoded["sampledAt"]?.doubleValue == date.timeIntervalSince1970)
+        #expect(decoded["tokens"]?.doubleValue == 23)
+    }
+
+    @Test
     func `relay ignores old model selections but forwards live group changes`() async {
         let emitted = Emitted(), relay = EventRelay { emitted.append($0, $1) }
         let change = AgentSessionEvent.modelChanged(provider: nil, model: "chosen", reasoningEffort: nil, serviceTier: nil, modelGroupID: "group")

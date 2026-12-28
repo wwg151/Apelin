@@ -127,6 +127,23 @@ private func checkCoreTranscript() throws {
         check(transcript(start).outputRate(at: time(2)) == nil)
         check(transcript(live).outputRate(at: time(2.25))?.tokensPerSecond == 40)
         check(transcript(live).outputRate(at: time(4.25)) == nil)
+        // Exercise the host's ISO-8601 wire format, not just in-memory Dates.
+        func wireSample(_ seq: UInt64, _ seconds: Double, _ count: Double, historical: Bool = false) throws -> TaskEvent {
+            let record = event(seq, "received", [
+                "tokens": .number(count), "sampledAt": .number(seconds), "historical": .bool(historical),
+            ], at: time(seconds))
+            return try JSONCoding.decode(TaskEvent.self, from: JSONCoding.encode(record))
+        }
+        let batch = try [event(1, "messageStarted"), wireSample(2, 2.25, 10), wireSample(3, 2.5, 20)]
+        var stream = transcript(batch)
+        check(stream.outputRate(at: time(2.5))?.tokensPerSecond == 40)
+        try stream.append([wireSample(4, 2.75, 35)], attachment: { _ in nil })
+        check(stream.outputRate(at: time(2.75))?.tokensPerSecond == 50)
+        check(stream.outputRate(at: time(4.75)) == nil)
+        let replay = try [event(1, "messageStarted"), wireSample(2, 2.25, 10, historical: true), wireSample(3, 2.5, 20)]
+        check(transcript(replay).outputRate(at: time(2.5)) == nil)
+        let legacy = start + [sample(3, 2, 20), sample(4, 3, 50), sample(5, 3, 60)]
+        check(transcript(legacy).outputRate(at: time(3))?.tokensPerSecond == 40)
         let later = live + [sample(4, 3, 50), sample(5, 4.5, 80)]
         check(transcript(later).outputRate(at: time(4.5))?.tokensPerSecond == 20)
         for kind in ["messageStarted", "messageDiscarded", "replyUsage", "message", "toolCall", "toolResult",

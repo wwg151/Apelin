@@ -10,7 +10,8 @@ import UIKit
 final class ComposerModelBar: ComposerSectionView {
     let modePill = ComposerModePill()
     let workflowButton = UIButton(type: .custom)
-    let outputRateLabel = UILabel()
+    private let outputRatePill = UIView()
+    private let outputRateLabel = UILabel()
 
     static func workflowIcon(_ multi: Bool) -> UIImage? {
         // Paint each person independently, even on systems with single-layer symbols.
@@ -61,15 +62,21 @@ final class ComposerModelBar: ComposerSectionView {
 
     override func initializeViews() {
         super.initializeViews()
-        for control in [modePill, workflowButton, modelButton, effortButton, usageButton, outputRateLabel, addButton, sendButton] {
+        for control in [modePill, workflowButton, modelButton, effortButton, usageButton, outputRatePill, addButton, sendButton] {
             addSubview(control)
         }
+        outputRatePill.addSubview(outputRateLabel)
+        outputRatePill.isUserInteractionEnabled = false
         outputRateLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
         outputRateLabel.textColor = .secondaryLabel
-        outputRateLabel.textAlignment = .right
+        outputRateLabel.textAlignment = .center
         outputRateLabel.adjustsFontSizeToFitWidth = true
         outputRateLabel.minimumScaleFactor = 0.7
-        outputRateLabel.isHidden = true
+        outputRatePill.backgroundColor = .tertiarySystemFill
+        outputRatePill.layer.cornerRadius = 12
+        outputRatePill.layer.cornerCurve = .continuous
+        outputRatePill.clipsToBounds = true
+        outputRatePill.isHidden = true
         outputRateLabel.isAccessibilityElement = true
         outputRateLabel.accessibilityLabel = String(localized: "Estimated output in tokens per second")
         workflowButton.showsMenuAsPrimaryAction = true
@@ -150,19 +157,10 @@ final class ComposerModelBar: ComposerSectionView {
             rate == 0 ? "0" : rate.formatted(.number.precision(.fractionLength(rate < 100 ? 1 : 0)))
         }
         let text = value.map { "\($0) t/s" }
-        guard outputRateLabel.text != text else {
-            // A zero rate can be installed before the first layout pass. Keep
-            // the indicator visible; layoutSubviews will decide only whether
-            // there is enough horizontal room for it.
-            if text != nil, outputRateLabel.isHidden, !outputRateLabel.bounds.isEmpty {
-                outputRateLabel.isHidden = false
-            }
-            return
-        }
+        guard outputRateLabel.text != text else { return }
         outputRateLabel.text = text
         outputRateLabel.accessibilityValue = value
-        outputRateLabel.isHidden = text == nil || outputRateLabel.bounds.isEmpty
-        setNeedsLayout()
+        outputRatePill.isHidden = text == nil || outputRatePill.bounds.isEmpty
     }
 
     func setContextUsage(_ usage: ChatContextUsage?) {
@@ -286,12 +284,14 @@ final class ComposerModelBar: ComposerSectionView {
         let minimum = pillMinimum + requiredSpace + 24 * iconCount
         let showsUsage = !usageButton.isHidden && maxRight >= minimum + step + ringSize
         let ringSpace = showsUsage ? ringSize + step : 0
-        let rateWidth = min(52, maxRight - minimum - ringSpace - step)
-        let showsRate = rateWidth >= 34
-        outputRateLabel.frame = showsRate ? directionalFrame(CGRect(
-            x: maxRight - rateWidth, y: 0, width: rateWidth, height: bounds.height,
+        let rateWidth = min(56, maxRight - minimum - ringSpace - step)
+        let showsRate = rateWidth >= 44
+        let rateHeight: CGFloat = 24
+        outputRatePill.frame = showsRate ? directionalFrame(CGRect(
+            x: maxRight - rateWidth, y: (bounds.height - rateHeight) / 2, width: rateWidth, height: rateHeight,
         )) : .zero
-        outputRateLabel.isHidden = !showsRate || outputRateLabel.text == nil
+        outputRateLabel.frame = showsRate ? outputRatePill.bounds.insetBy(dx: spacing, dy: 0) : .zero
+        outputRatePill.isHidden = !showsRate || outputRateLabel.text == nil
         let beforeRate = maxRight - (showsRate ? rateWidth + step : 0)
         let beforeRing = beforeRate - ringSpace
         var limit = beforeRing

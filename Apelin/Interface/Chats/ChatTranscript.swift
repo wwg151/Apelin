@@ -72,7 +72,24 @@ struct ChatTranscript {
     private var receivedTokens: Int?
     private var rateSamples: [(time: Date, tokens: Int)] = []
 
-    private mutating func sampleOutput(_ tokens: Int, at time: Date) {
+    private mutating func sampleOutput(_ tokens: Int, from event: TaskEvent) {
+        guard event.payload?["historical"]?.boolValue != true else {
+            rateSamples.removeAll(keepingCapacity: true)
+            return
+        }
+        // TaskEvent.time is encoded to whole seconds. Keep the worker's
+        // fractional timestamp even when several samples arrive in one batch.
+        let time: Date
+        if let stamp = event.payload?["sampledAt"] {
+            guard let seconds = stamp.doubleValue, seconds.isFinite,
+                  seconds < event.time.timeIntervalSince1970 + 1 else { return }
+            time = Date(timeIntervalSince1970: seconds)
+        } else {
+            // Legacy workers: use the first count in each whole second.
+            time = event.time
+            if let last = rateSamples.last, time == last.time, tokens >= last.tokens,
+               time.timeIntervalSince1970.rounded() == time.timeIntervalSince1970 { return }
+        }
         if let last = rateSamples.last,
            time <= last.time || time.timeIntervalSince(last.time) >= Self.rateWindow || tokens < last.tokens {
             rateSamples.removeAll(keepingCapacity: true)
@@ -296,7 +313,7 @@ struct ChatTranscript {
             case "received":
                 if let value = payload?["tokens"]?.doubleValue, let tokens = Int(exactly: value), tokens >= 0 {
                     receivedTokens = tokens
-                    sampleOutput(tokens, at: event.time)
+                    sampleOutput(tokens, from: event)
                 }
             case "contextUsage":
                 // Outlives the run it was recorded in: it describes the
