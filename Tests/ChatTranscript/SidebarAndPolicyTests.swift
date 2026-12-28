@@ -63,13 +63,19 @@ private func checkStreamMotion() {
 
 func checkTurnFollowing() {
     checkStreamMotion()
-    let sent = ComposerDraft(text: "Build it"), busy = [prompt(1, "Earlier"), event(2, "messageStarted")]
+    let sent = ComposerDraft(text: "Build it"), busy = [prompt(1, "Earlier"), textEvent(2, "thinking", "Planning")]
     let local = transcript([], sending: [sent]), waiting = transcript(busy, sending: [sent])
     let hostQueued = transcript(busy + [event(3, "queued", ["id": .string(sent.id.uuidString), "text": .string("Build it")])], sending: [sent])
     check(waiting.pendingQueue.messages.isEmpty && hostQueued.pendingQueue.messages.map(\.id) == [sent.id])
+    check(hostQueued.turnRows == waiting.turnRows)
+    for expanded in [false, true] {
+        let visible = ChatProcessPresentation.rows(hostQueued.turnRows) { _ in expanded }
+        check(visible.last?.id == sent.id && visible.last?.isQueued == true)
+        check(visible.dropLast().last?.role.isThinking == true && TurnFollowing.turnMessage(in: visible) == waiting.messages.first?.id)
+    }
     var dropped = hostQueued
     dropped.append([event(4, "queueDropped", ["ids": .array([.string(sent.id.uuidString)])])], attachment: { _ in nil })
-    check(dropped.pendingQueue.messages.isEmpty && !dropped.messages.contains { $0.isQueued })
+    check(dropped.pendingQueue.messages.isEmpty && !dropped.turnRows.contains { $0.isQueued })
     let fromRows = transcript([prompt(1, "Review", from: "s1"), prompt(2, "Own"), prompt(3, "Unknown", from: "s2")]).messages
     check(TurnFollowing.turnMessage(in: local.messages) == sent.id && TurnFollowing.turnMessage(in: waiting.messages) != sent.id && TurnFollowing.turnMessage(in: hostQueued.messages) == waiting.messages.first?.id && TurnFollowing.turnMessage(in: fromRows) == fromRows.last { $0.role == .user }?.id && TurnFollowing.turnMessage(in: []) == nil)
 

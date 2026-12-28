@@ -1767,7 +1767,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
     }
 
     func onComposerRecallLastMessage() {
-        guard let lastUser = messages.last(where: { $0.role == .user && (!$0.text.isEmpty || !$0.attachments.isEmpty) }) else { return }
+        guard let lastUser = messages.last(where: { $0.role == .user && !$0.isQueued && (!$0.text.isEmpty || !$0.attachments.isEmpty) }) else { return }
         editAndResend(lastUser)
     }
 

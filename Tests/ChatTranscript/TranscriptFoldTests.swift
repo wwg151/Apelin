@@ -197,6 +197,7 @@ private func expectSame(_ folded: ChatTranscript, _ built: ChatTranscript, _ con
     let left = folded.outputRate(at: .distantPast), right = built.outputRate(at: .distantPast)
     guard left?.tokensPerSecond == right?.tokensPerSecond, left?.expires == right?.expires,
           folded.messages == built.messages, folded.pendingQueue == built.pendingQueue,
+          folded.turnRows == built.turnRows,
           folded.isWorking == built.isWorking, folded.isCompacting == built.isCompacting,
           folded.approvalIDs == built.approvalIDs, folded.quietDeadline == built.quietDeadline, folded.eventCount == built.eventCount,
           folded.messages.map(\.receivedTokens) == built.messages.map(\.receivedTokens)

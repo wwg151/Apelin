@@ -188,6 +188,21 @@ func checkSendingAndReclaim() throws {
     let echoes = queued.takeEchoed(by: [receipt, receipt])
     check(echoes.map(\.draft.id) == [other.id, sent.id] && !queued.isSending)
     check(echoes.allSatisfy { $0.receipt.attachments.first?.path == $0.draft.id.uuidString })
+    // Receipts replace local bubbles in queue order, ahead of newer unacknowledged sends.
+    let readFile: (AgentAttachment) -> ComposerAttachment? = { item in
+        item.path == sent.id.uuidString ? file : other.attachments.first
+    }
+    var display = transcript([receipt], sending: [sent, other, second], attachment: readFile)
+    check(display.turnRows.map(\.id) == [other.id, sent.id, second.id] && display.turnRows.allSatisfy(\.isQueued))
+    check(display.turnRows[1].attachments == [file])
+    var revised = items[1]
+    revised.text = "Build twice"
+    display.append([try queueEvent(2, [revised, items[0]])], attachment: readFile)
+    check(display.turnRows.map(\.text) == [revised.text, other.text])
+    display.append([try queueEvent(3, [revised], paused: true)], attachment: readFile)
+    check(display.turnRows.map(\.id) == [sent.id] && display.turnRows.first?.isQueued == true)
+    display.append([prompt(4, revised.text, id: sent.id)], attachment: readFile)
+    check(display.turnRows.filter { $0.id == sent.id }.map(\.isQueued) == [false])
     queued.events.append(receipt)
     check(!queued.takeBack(sent) && queued.draft.submission == nil)
     var acknowledged = rec([sent, other], events: [receipt])

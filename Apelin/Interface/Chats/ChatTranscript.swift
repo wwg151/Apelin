@@ -39,6 +39,8 @@ struct ChatTranscript {
     private var rows: [ChatMessage] = []
     private var firstRows: [UUID: Int] = [:]
     private(set) var pendingQueue = AgentQueueSnapshot()
+    // Display only: pending messages are not part of the delivered history.
+    private var queuedRows: [ChatMessage] = []
 
     static func queueSnapshot(_ event: TaskEvent) -> AgentQueueSnapshot? {
         // persisted-read: project the queue without rewriting the original event
@@ -126,6 +128,7 @@ struct ChatTranscript {
         _ events: some Collection<TaskEvent>, sending: [ComposerDraft] = [], conversationTitle: (String) -> String? = { _ in nil },
         now: Date? = nil, stoppedWithoutEnd: Bool = false, attachment: (AgentAttachment) -> ComposerAttachment?,
     ) {
+        let previousQueue = pendingQueue.messages
         // Key by event position because reopened sessions restart seq numbering (`ChatRecord.reopen`).
         for (index, event) in zip(eventCount..., events) {
             let payload = event.payload
@@ -321,6 +324,16 @@ struct ChatTranscript {
             recovery = nil
             endTurn(at: lastEventTime ?? now ?? Date())
         }
+        // Resolve only the final snapshot, never historical queues or every streamed token.
+        if previousQueue != pendingQueue.messages {
+            queuedRows = pendingQueue.messages.map { item in
+                var row = ChatMessage(id: item.id, role: .user, text: item.text,
+                                      attachments: ComposerAttachment.merging(item.attachments, read: attachment))
+                row.isQueued = true
+                row.sender = Self.sourceLine(item.source)
+                return row
+            }
+        }
         show(sending: sending, now: now)
     }
 
@@ -351,7 +364,7 @@ struct ChatTranscript {
             }
             Self.keepTrailingSummaryRunning(&messages, receivedTokens: receivedTokens, recovery: recovery)
         }
-        // A host receipt moves a draft to the panel, never a second bubble.
+        // Acknowledged drafts get their bubble from queuedRows in turnRows instead.
         var startsTurn = !isWorking && pendingQueue.messages.isEmpty
         let waiting = Set(pendingQueue.messages.map(\.id))
         for draft in sending where !waiting.contains(draft.id) && !messages.contains(where: { $0.id == draft.id }) {
@@ -608,7 +621,13 @@ struct ChatTranscript {
     /// their original rows. A draft and its echo share the same disclosure.
     var turnRows: [ChatMessage] {
         let active = isWorking || messages.last(where: { !$0.isQueued })?.role.isThinking == true
-        return Self.groupTurns(messages, running: active, tokens: receivedTokens, settles: assistant != nil)
+        var grouped = Self.groupTurns(messages, running: active, tokens: receivedTokens, settles: assistant != nil)
+        // Host order precedes local sends still awaiting a receipt. Neither starts a turn.
+        if !queuedRows.isEmpty {
+            let insertion = grouped.firstIndex(where: \.isQueued) ?? grouped.endIndex
+            grouped.insert(contentsOf: queuedRows, at: insertion)
+        }
+        return grouped
     }
 
     static func groupTurns(_ items: [ChatMessage], running: Bool, tokens: Int?, settles: Bool) -> [ChatMessage] {

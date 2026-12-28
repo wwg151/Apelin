@@ -220,7 +220,6 @@ final class ChatMessageRow: ListRowView {
             applyAlpha()
         }
         shownID = message.id
-        label.accessibilityValue = waiting ? String(localized: "Waiting to Send") : nil
         bubble.isHidden = !isUser || message.text.isEmpty
         senderLabel.text = isUser ? message.sender : nil
         senderLabel.isHidden = senderLabel.text == nil
@@ -254,15 +253,15 @@ final class ChatMessageRow: ListRowView {
         attachments = message.attachments
         attachmentsView.show(attachments, trailing: isUser, animated: isSameMessage)
         showsActions = Self.showsActionBar(for: message)
-        showsEditAction = isUser && showsActions
+        showsEditAction = isUser && showsActions && !waiting
         let hideDuringStream = !isUser && isStreaming
         let canCopy = isUser ? !message.text.isEmpty : message.replyActionID != nil
-        copyButton.isHidden = !showsActions || !canCopy
+        copyButton.isHidden = waiting || !showsActions || !canCopy
         editButton.isHidden = !showsEditAction
         moreButton.isHidden = copyButton.isHidden
         metadata.attributedText = Self.footer(for: message)
         metadata.isHidden = !showsActions || metadata.attributedText?.length == 0
-        let targetActionAlpha: CGFloat = (hideDuringStream || waiting) ? 0 : 1
+        let targetActionAlpha: CGFloat = hideDuringStream ? 0 : 1
         let applyActionAlpha = { [self] in
             metadata.alpha = targetActionAlpha
             moreButton.alpha = targetActionAlpha
@@ -281,6 +280,9 @@ final class ChatMessageRow: ListRowView {
     }
 
     private static func footer(for message: ChatMessage) -> NSAttributedString {
+        if message.isQueued {
+            return NSAttributedString(string: String(localized: "Waiting to Send"))
+        }
         if let sent = message.sentAt {
             let today = Calendar.current.isDateInToday(sent)
             return NSAttributedString(string: sent.formatted(date: today ? .omitted : .abbreviated, time: .shortened))
@@ -379,7 +381,7 @@ final class ChatMessageRow: ListRowView {
 
     static func showsActionBar(for message: ChatMessage) -> Bool {
         switch message.role {
-        case .user: !message.text.isEmpty || !message.attachments.isEmpty
+        case .user: message.isQueued || !message.text.isEmpty || !message.attachments.isEmpty
         case .assistant: message.hasReplyFooter
         default: false
         }
