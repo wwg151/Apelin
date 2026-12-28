@@ -78,7 +78,6 @@ final class ComposerReviewSection: ComposerSectionView {
             notes.text = saved.notes
             notes.isEditable = true
             repairButton.isEnabled = !saved.repairText(for: status.issues).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            saved.selected.formIntersection(status.issues.indices)
         } else {
             notes.text = ""
             notes.isEditable = false
