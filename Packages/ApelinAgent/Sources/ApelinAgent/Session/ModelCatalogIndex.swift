@@ -48,9 +48,12 @@ enum ModelCatalogIndex {
     /// The lookup over two tables, so matching rules are testable without a
     /// device's files behind them.
     static func entry(for id: String, catalogKey: String?, bundled: Table, snapshot: Table) -> Entry? {
-        let candidates = ModelIdentity.candidates(id)
+        let key = catalogKey?.lowercased()
+        // Match official aliases before the cross-provider search can pick a different Flash row.
+        let catalogID = key == "deepseek" ? DeepSeekProvider.catalogID(for: id) : id
+        let candidates = ModelIdentity.candidates(catalogID)
         guard !candidates.isEmpty else { return nil }
-        if let key = catalogKey?.lowercased(), !key.isEmpty {
+        if let key, !key.isEmpty {
             if let entry = best(in: bundled.byProvider[key] ?? [:], for: candidates)
                 ?? bestByName(in: bundled.byProviderName[key] ?? [:], for: candidates)
                 ?? best(in: snapshot.byProvider[key] ?? [:], for: candidates)

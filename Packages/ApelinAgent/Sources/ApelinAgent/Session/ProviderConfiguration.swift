@@ -367,10 +367,17 @@ enum DeepSeekProvider {
         extra("baseUrl", in: credentials).flatMap { URLComponents(string: $0)?.host?.lowercased() } == "api.deepseek.com"
     }
 
+    /// The official Flash aliases share one catalog entry, but keep their wire IDs.
+    static func catalogID(for id: String) -> String {
+        switch id {
+        case "deepseek-v4-flash", "deepseek-v4-flash-vision-exp": defaultModel
+        default: id
+        }
+    }
+
     /// Inherits Flash catalog capabilities for documented aliases while preserving the original wire ID and transport fields.
     static func applyingCatalog(to original: Model) -> Model {
-        let catalogID = ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"].contains(original.id) ? defaultModel : original.id
-        guard var model = ModelsCatalog.model(provider: "deepseek", id: catalogID) else { return original }
+        guard var model = ModelsCatalog.model(provider: "deepseek", id: catalogID(for: original.id)) else { return original }
         model.id = original.id
         model.api = original.api
         model.provider = original.provider

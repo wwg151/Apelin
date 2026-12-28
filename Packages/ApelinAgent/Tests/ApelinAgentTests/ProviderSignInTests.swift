@@ -250,10 +250,25 @@ struct ProviderSignInTests {
         let resolved = try await ProviderResolver.resolve(config, credentials: source)
         #expect(resolved.credentials == dsKey && resolved.model == ModelsCatalog.model(provider: "deepseek", id: "deepseek-flash") && resolved.model.input.contains(.image) && resolved.model.reasoning && resolved.model.compat?.thinkingFormat == "deepseek")
 
-        let flashMap = ModelsCatalog.model(provider: "deepseek", id: "deepseek-flash")?.thinkingLevelMap
-        for id in ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"] {
-            let base = "https://api.deepseek.com/v1", flash = try await Self.resolve(.openAICompatible(model: id), CredentialProviderID.openAICompatible, Self.key(extras: ["baseUrl": .string(base)]))
-            #expect(flash.model.id == id && flash.model.provider == "openai-compatible" && flash.model.baseURL == base && flash.model.input == [.text, .image] && flash.model.thinkingLevelMap == flashMap)
+        let flashRow = try #require(ModelsCatalog.model(provider: "deepseek", id: "deepseek-flash"))
+        let flashIDs = ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp"]
+        let base = "https://api.deepseek.com/v1"
+        let officialEndpoint = Self.key(extras: ["baseUrl": .string(base)])
+        for id in flashIDs {
+            let flash = try await Self.resolve(.openAICompatible(model: id), CredentialProviderID.openAICompatible, officialEndpoint)
+            #expect(flash.model.id == id && flash.model.provider == "openai-compatible" && flash.model.baseURL == base && flash.model.input == [.text, .image] && flash.model.thinkingLevelMap == flashRow.thinkingLevelMap)
+            #expect(flash.model.contextWindow == flashRow.contextWindow && flash.model.maxTokens == flashRow.maxTokens)
+        }
+        for (provider, credentials) in [(AgentProvider.deepSeek, dsKey), (.openAICompatible, officialEndpoint)] {
+            let capabilities = ProviderModels.capabilities(provider, credentials: credentials, models: flashIDs)
+            let limits = await ProviderModels.automaticLimits(provider, credentials: credentials, models: flashIDs)
+            let canonical = try #require(capabilities["deepseek-flash"])
+            #expect(canonical.catalogProvider == "deepseek" && canonical.catalogName == "deepseek-flash")
+            #expect(canonical.acceptsImages == true && canonical.reasoningEfforts?.contains(.high) == true)
+            for id in flashIDs {
+                #expect(capabilities[id] == canonical)
+                #expect(limits[id]?.images == true && limits[id] == limits["deepseek-flash"])
+            }
         }
         let pro = try await Self.resolve(.openAICompatible(model: "deepseek-v4-pro"), CredentialProviderID.openAICompatible, Self.key(extras: ["baseUrl": .string("https://api.deepseek.com")]))
         #expect(pro.model.input == [.text] && pro.model.compat?.thinkingFormat == "deepseek" && pro.model.baseURL == "https://api.deepseek.com")
