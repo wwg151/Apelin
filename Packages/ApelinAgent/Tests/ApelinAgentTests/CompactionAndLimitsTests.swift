@@ -72,6 +72,74 @@ struct CompactionAndLimitsTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `automatic compaction survives a failed handshake and sends the pending prompt once`() async throws {
+        let home = try TemporaryHome()
+        defer { home.remove() }
+        let faux = await registerFauxProvider()
+        defer { faux.unregister() }
+        let session = try await home.session(provider: .registered(faux.getModel()), network: NetworkPath { true })
+        faux.setResponses(Self.longTurns())
+        try await Self.send(session, ["one", "two", "three"])
+        let usage = await session.requestUsage
+        let threshold = 0.95 * Double(usage.tokens) / Double(usage.window)
+        await session.setModelDefaults(AgentModelDefaults(automaticCompressionThreshold: threshold, compressionRetention: 0.10))
+
+        var handshake = fauxAssistantMessage(blocks: [], stopReason: .error, errorMessage: "TLS handshake failed")
+        handshake.failure = ProviderFailure(message: "TLS handshake failed", transportDomain: NSURLErrorDomain, transportCode: NSURLErrorSecureConnectionFailed)
+        let prompt = "Check the final result."
+        let summary = "The hook loads."
+        let reply = "Checked the final result."
+        // The summary has an isolated session and no tools. Count live requests
+        // separately so a retry of the original prompt cannot pass as a summary retry.
+        let liveID = session.id
+        let liveRequests = LockedBox(0)
+        func summaryAttempt(_ response: AssistantMessage) -> FauxResponseStep {
+            .factory { context, options, _, _ in
+                let live = options?.sessionId == liveID
+                if live { liveRequests.withValue { $0 += 1 } }
+                #expect(!live && context.tools?.isEmpty == true)
+                return response
+            }
+        }
+        faux.setResponses([
+            summaryAttempt(handshake),
+            summaryAttempt(fauxAssistantMessage(summary)),
+            .factory { context, options, _, _ in
+                let live = options?.sessionId == liveID
+                if live { liveRequests.withValue { $0 += 1 } }
+                #expect(live && context.tools?.isEmpty == false)
+                let inputs = context.messages.compactMap { message -> String? in
+                    guard case let .user(user) = message else { return nil }
+                    return user.content.compactMap { block -> String? in
+                        if case let .text(value) = block { return value.text }
+                        return nil
+                    }.joined()
+                }
+                #expect(inputs.first?.contains(summary) == true)
+                #expect(inputs.count(where: { $0.contains(prompt) }) == 1)
+                return fauxAssistantMessage(reply)
+            },
+        ])
+        let before = faux.state.callCount
+        let seq = try #require(try await session.log.records(afterSeq: 0).last?.seq)
+        try await Self.send(session, [prompt])
+        let events = try await session.log.records(afterSeq: seq).map(\.event)
+        await session.close()
+
+        #expect(faux.state.callCount - before == 3) // Two summary attempts, one ordinary request.
+        #expect(liveRequests.withValue { $0 } == 1)
+        #expect(events.count(where: { $0 == .reconnecting }) == 1)
+        #expect(events.count(where: { if case .userMessage = $0 { true } else { false } }) == 1)
+        #expect(events.count(where: { if case .finished = $0 { true } else { false } }) == 1)
+        #expect(events.contains(.messageFinished(text: reply)) && events.last == .finished(reason: .completed))
+        #expect(!events.contains { if case .error = $0 { true } else { false } })
+        let log = try String(contentsOf: home.dataRoot.agentJournals.appendingPathComponent(session.id + ".log"), encoding: .utf8)
+        let failed = try #require(log.range(of: "| Request failed status=- "))
+        #expect(log[..<failed.lowerBound].contains("| Started trigger=automatic "))
+        #expect(log[failed.upperBound...].contains("| Ended outcome=compacted trigger=automatic "))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `native compaction falls back on empty summary, keeps refusals, and parses recap markup`() async {
         let cases: [(any Error, Bool)] = [
             (Self.noSummary, true),

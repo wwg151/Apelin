@@ -344,10 +344,40 @@ struct SessionJournalTests {
                 return file.contents()
             }
 
-            let failText = await run("native-fail", trigger: .automatic, native: { _, _, _, _ in throw ProviderFailure(message: #"{"detail":"Unsupported parameter: metadata"}"#, httpStatus: 400) })
-            let native = try #require(Self.line(in: failText, containing: "| Native compaction failed status=400 "))
+            // Authentication stops compaction; other native failures can fall back to a local summary.
+            let failText = await run("native-fail", trigger: .automatic, native: { _, _, _, _ in throw ProviderFailure(message: "invalid x-api-key", httpStatus: 401) })
+            let native = try #require(Self.line(in: failText, containing: "| Native compaction failed status=401 "))
             let failed = try #require(Self.line(in: failText, containing: "| Failed trigger=automatic "))
-            #expect(native.hasPrefix("* |warning| ") && native.contains("Unsupported parameter: metadata") && failed.contains(" summary=native status=400 "))
+            #expect(native.hasPrefix("* |warning| ") && failed.contains(" summary=native status=401 "))
+
+            let rejected = await run("native-rejected", trigger: .automatic, native: { _, _, _, _ in
+                throw ProviderFailure(message: #"{"detail":"Unsupported parameter: metadata"}"#, httpStatus: 400)
+            }, fallback: "The hook loads.")
+            let warning = try #require(Self.line(in: rejected, containing: "| Native compaction failed status=400 "))
+            #expect(warning.contains("Unsupported parameter: metadata") && rejected.contains("| Ended outcome=compacted trigger=automatic "))
+
+            let interrupted = await run("native-interrupted", trigger: .automatic, native: NativeCompactionFallback.compact { _, _, _, _ in
+                var failure = ProviderFailure(message: "Connection lost", transportDomain: NSURLErrorDomain, transportCode: NSURLErrorNetworkConnectionLost)
+                failure.shouldRetry = false
+                throw failure
+            }, fallback: "The hook loads.")
+            #expect(interrupted.contains("| Native compaction failed status=- "))
+            let recovered = try #require(Self.line(in: interrupted, containing: "| Ended outcome=compacted trigger=automatic "))
+            #expect(recovered.contains(" summary=local "))
+
+            let file = DiagnosticJournal(folder: folder, name: "request-failure")
+            let journal = SessionJournal(sessionID: "request", file: file, redaction: JournalRedaction(home: nil, installRoot: nil))
+            journal.compactionStarted(.automatic, model: model, messages: messages.count, usage: usage)
+            var refused = fauxAssistantMessage("", stopReason: .error, errorMessage: "Bad request")
+            refused.failure = ProviderFailure(message: "Bad request", httpStatus: 400)
+            journal.requestFailed(refused, model: model)
+            journal.requestFailed(fauxAssistantMessage("", stopReason: .error, errorMessage: "Connection lost"), model: model)
+            journal.compactionEnded(.failed("Connection lost"), usage: usage, nativeSummary: false, stopped: false)
+            journal.drain()
+            let log = file.contents()
+            #expect(log.contains("| Request failed status=- "))
+            let final = try #require(Self.line(in: log, containing: "| Failed trigger=automatic "))
+            #expect(final.contains(" summary=local status=400 ") && final.contains("Connection lost"))
 
             let okNative: NativeCompactionFn = { model, _, _, _ in NativeCompactionResult(summary: "The user built a tweak.", payload: NativeCompactionPayload(model: model, items: [.string("opaque")])) }
             for tooLarge in [false, true] {

@@ -304,7 +304,7 @@ final class SessionJournal: @unchecked Sendable {
     func requestFailed(_ message: AssistantMessage, model: Model) {
         perform { journal, now in
             let failure = message.providerFailure
-            journal.compaction?.status = failure?.httpStatus ?? journal.compaction?.status
+            if let status = failure?.httpStatus { journal.compaction?.status = status }
             let error = failure?.message ?? message.errorMessage ?? "unknown error"
             journal.write(.model, "Request failed \(Self.failureFields(failure)) \(Self.describe(model)) error=\(journal.errorText(error))", level: .warning, at: now)
         }
@@ -462,7 +462,7 @@ final class SessionJournal: @unchecked Sendable {
                 let message = failure?.message ?? error.localizedDescription
                 self?.perform { journal, now in
                     journal.compaction?.nativeFailed = true
-                    journal.compaction?.status = failure?.httpStatus ?? journal.compaction?.status
+                    if let status = failure?.httpStatus { journal.compaction?.status = status }
                     journal.write(.compaction, "Native compaction failed \(Self.failureFields(failure)) \(Self.describe(model)) duration=\(Self.seconds(since: started, to: now)) error=\(journal.errorText(message))", level: .warning, at: now)
                 }
                 throw error
