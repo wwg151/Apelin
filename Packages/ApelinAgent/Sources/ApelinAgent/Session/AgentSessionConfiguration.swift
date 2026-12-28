@@ -2,6 +2,7 @@ import enum ApelinProtocol.AgentContextBudget
 import struct ApelinProtocol.AgentModelDefaults
 import struct ApelinProtocol.AgentModelGroup
 import struct ApelinProtocol.AgentModelLimits
+import enum ApelinProtocol.AgentModelWireProtocol
 import enum ApelinProtocol.AgentProvider
 import enum ApelinProtocol.AgentToolName
 import struct ApelinToolCore.ToolManifestPolicy
@@ -50,6 +51,9 @@ extension AgentModelLimits {
     /// `.image` in its input, kwwk sends a line of text in place of each picture.
     func applied(to model: Model) -> Model {
         var model = model
+        if let wireAPI, let wire = AgentModelWireProtocol(rawValue: wireAPI) {
+            model.api = wire.rawValue
+        }
         if let window = contextWindow {
             model.contextWindow = window
             if maxOutputTokens == nil, model.maxTokens > 0, let capped = Self.automaticOutput(model.maxTokens, window: window) {

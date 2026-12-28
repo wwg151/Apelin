@@ -1,11 +1,23 @@
 import Foundation
 
+/// The wire protocol a model may be sent over when its provider serves more
+/// than one, or when the user overrides it in Settings ▸ Models ▸ Model
+/// Parameters: GitHub Copilot's models, or an OpenAI-compatible endpoint.
+public enum AgentModelWireProtocol: String, Codable, Sendable, CaseIterable {
+    case openAIResponses = "openai-responses"
+    case openAIChatCompletions = "openai-completions"
+    case anthropicMessages = "anthropic-messages"
+}
+
 public struct AgentModelLimits: Codable, Sendable, Hashable {
     public var contextWindow: Int?
     public var maxOutputTokens: Int?
     public var reasoning: Bool?
     /// Whether images are sent to the model; nil follows what the provider says of it.
     public var images: Bool?
+    /// The wire API the model is sent over; nil follows what the provider
+    /// resolves the model to. `AgentModelWireProtocol` names the choices.
+    public var wireAPI: String?
 
     public static let contextWindowRange = 1024 ... 10_000_000
     public static let maxOutputRange = 1 ... 1_000_000
@@ -13,12 +25,13 @@ public struct AgentModelLimits: Codable, Sendable, Hashable {
     public static let smallMaxOutput = 1024
     public static let automaticOutputShare = 4
 
-    public init(contextWindow: Int? = nil, maxOutputTokens: Int? = nil, reasoning: Bool? = nil, images: Bool? = nil) {
+    public init(contextWindow: Int? = nil, maxOutputTokens: Int? = nil, reasoning: Bool? = nil, images: Bool? = nil, wireAPI: String? = nil) {
         self.contextWindow = contextWindow; self.maxOutputTokens = maxOutputTokens; self.reasoning = reasoning; self.images = images
+        self.wireAPI = wireAPI
     }
 
     public var isAutomatic: Bool {
-        contextWindow == nil && maxOutputTokens == nil && reasoning == nil && images == nil
+        contextWindow == nil && maxOutputTokens == nil && reasoning == nil && images == nil && wireAPI == nil
     }
 
     public static func automaticOutput(_ automatic: Int?, window: Int?) -> Int? {
@@ -67,6 +80,9 @@ public struct AgentModelLimits: Codable, Sendable, Hashable {
         }
         if let output = limits.maxOutputTokens, let window = limits.contextWindow, output >= window {
             limits.maxOutputTokens = nil
+        }
+        if let wireAPI = limits.wireAPI, AgentModelWireProtocol(rawValue: wireAPI) == nil {
+            limits.wireAPI = nil
         }
         return limits.isAutomatic ? nil : limits
     }

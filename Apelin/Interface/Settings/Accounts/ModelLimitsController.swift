@@ -13,6 +13,7 @@ final class ModelLimitsController: FormTableController {
     private var options: ModelLimitsStore.Options
     private var reasoningEnabled: Bool
     private var images: Bool?
+    private var wireAPI: String?
     private let windowField = UITextField()
     private let outputField = UITextField()
     private let glyph = "slider.horizontal.3"
@@ -34,6 +35,7 @@ final class ModelLimitsController: FormTableController {
         let saved = ModelLimitsStore.limits(for: account.provider, model: model)
         reasoningEnabled = saved?.reasoning ?? supportsReasoning
         images = saved?.images
+        wireAPI = saved?.wireAPI
         super.init()
         windowField.text = saved?.contextWindow.map(String.init)
         outputField.text = saved?.maxOutputTokens.map(String.init)
@@ -164,8 +166,10 @@ final class ModelLimitsController: FormTableController {
             self?.updateSections()
         })
         var routing = [choiceRow(tiers: false)]
-        if provider.kind == .githubCopilot || provider.kind == .openAICompatible {
-            routing.append(.value("wire", title: String(localized: "Wire Protocol"), detail: String(localized: "Account"), systemImage: glyph, detailColor: .secondaryLabel, detailLines: 0))
+        if supportsWireProtocolOverride {
+            routing.append(.value("wire", title: String(localized: "Wire Protocol"), detail: wireProtocolSummary, systemImage: glyph,
+                                  detailColor: .secondaryLabel, textLines: 0, detailLines: 0, accessory: .disclosureIndicator,
+                                  onSelect: { [weak self] in self?.chooseWireProtocol() }))
         }
         if provider.kind == .openAICodex { routing.append(choiceRow(tiers: true)) }
         apply([
@@ -179,6 +183,34 @@ final class ModelLimitsController: FormTableController {
             FormSection("model", footer: String(localized: "A switch here overrides the catalog. A model read as text only is sent no images: theirs are dropped before the message goes."), rows: capabilities),
             FormSection("routing", footer: String(localized: "Leave these options on Automatic unless a newly released model is missing thinking levels, service tiers, or uses a different wire protocol."), rows: routing),
         ], animatingDifferences: false)
+    }
+
+    /// GitHub Copilot's models each take one of several wires, and an
+    /// OpenAI-compatible endpoint may speak a different one from its account
+    /// default; both let the reader pick it for a model here.
+    private var supportsWireProtocolOverride: Bool {
+        provider.kind == .githubCopilot || provider.kind == .openAICompatible
+    }
+
+    private var wireProtocolSummary: String {
+        if let wireAPI, let wire = AgentModelWireProtocol(rawValue: wireAPI) {
+            return wire.title
+        }
+        if let detected = modelCapabilities?.wireAPI, !detected.isEmpty {
+            return String(localized: "Automatic (\(detected))")
+        }
+        return String(localized: "Automatic")
+    }
+
+    private func chooseWireProtocol() {
+        let picker = WireProtocolController()
+        picker.title = String(localized: "Wire Protocol")
+        picker.selected = wireAPI.flatMap(AgentModelWireProtocol.init(rawValue:))?.rawValue
+        picker.changed = { [weak self] picked in
+            self?.wireAPI = picked
+            self?.updateSections()
+        }
+        navigationController?.pushViewController(picker, animated: true)
     }
 
     private func choiceRow(tiers isTier: Bool) -> FormRow {
@@ -231,7 +263,8 @@ final class ModelLimitsController: FormTableController {
             return
         }
         let reasoning: Bool? = reasoningEnabled == catalogSupportsReasoning ? nil : reasoningEnabled
-        let limits = AgentModelLimits(contextWindow: window, maxOutputTokens: output, reasoning: reasoning, images: images)
+        let limits = AgentModelLimits(contextWindow: window, maxOutputTokens: output, reasoning: reasoning, images: images,
+                                      wireAPI: wireAPI.flatMap(AgentModelWireProtocol.init(rawValue:))?.rawValue)
         let automaticWindow = automatic?.contextWindow
         if let problem = limits.problems(automaticWindow: automaticWindow).first {
             presentNotice(title: "Invalid Token Limit", message: Self.message(problem))
@@ -272,6 +305,35 @@ final class ModelLimitsController: FormTableController {
         case .smallMaxOutput:
             "A maximum output under \(AgentModelLimits.smallMaxOutput.formatted()) tokens may cut off longer replies and the model’s thinking."
         }
+    }
+}
+
+private final class WireProtocolController: FormTableController {
+    var selected: String?
+    var changed: ((String?) -> Void)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.largeTitleDisplayMode = .never
+        refresh()
+    }
+
+    private func refresh() {
+        var rows: [FormRow] = [
+            .checkmark("automatic", title: String(localized: "Automatic"), selected: selected == nil) { [weak self] in
+                self?.selected = nil
+                self?.changed?(nil)
+                self?.refresh()
+            },
+        ]
+        for wire in AgentModelWireProtocol.allCases {
+            rows.append(.checkmark(wire.rawValue, title: wire.title, selected: selected == wire.rawValue) { [weak self] in
+                self?.selected = wire.rawValue
+                self?.changed?(wire.rawValue)
+                self?.refresh()
+            })
+        }
+        apply([FormSection("protocols", rows: rows)])
     }
 }
 

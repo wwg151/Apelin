@@ -48,6 +48,8 @@ actor AgentSession {
     private var compaction: Task<Void, Never>?
     /// Cached provider resolution so unchanged provider+credentials avoid redundant network token exchanges.
     private var resolvedFrom: (provider: ProviderConfiguration, credentials: OAuthCredentials?)
+    /// The wire protocol override the cached resolution registered its transport for.
+    private var resolvedWire: String?
     /// Unmodified resolved model to which limit-only changes are re-applied.
     private var resolvedModel: Model
     private var compactionAsked = false
@@ -114,7 +116,7 @@ actor AgentSession {
         if let preview {
             resolved = ResolvedProvider(model: preview)
         } else {
-            do { resolved = try await ProviderResolver.resolve(configuration.provider, credentials: credentials, network: configuration.network) }
+            do { resolved = try await ProviderResolver.resolve(configuration.provider, credentials: credentials, network: configuration.network, wireAPI: configuration.modelLimits?.sanitized?.wireAPI) }
             catch { journal.sessionOpenFailed(error); throw error }
         }
         let router = ModelGroupRouter()
@@ -190,6 +192,7 @@ actor AgentSession {
         told = snapshot
         restartUntold = configuration.hostRestarted && !transcript.isEmpty
         resolvedFrom = (configuration.provider, resolved.credentials)
+        resolvedWire = configuration.modelLimits?.sanitized?.wireAPI
         resolvedModel = resolved.model
         self.configuration = configuration
         modelDefaults = configuration.modelDefaults
@@ -267,10 +270,10 @@ actor AgentSession {
             replacement = ResolvedProvider(model: model)
         } else {
             let stored = try await ProviderResolver.storedCredentials(provider, in: credentials)
-            if modelGroup == nil, provider == resolvedFrom.provider, stored == resolvedFrom.credentials {
+            if modelGroup == nil, provider == resolvedFrom.provider, stored == resolvedFrom.credentials, modelLimits?.sanitized?.wireAPI == resolvedWire {
                 model = resolvedModel
             } else {
-                let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
+                let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network, wireAPI: modelLimits?.sanitized?.wireAPI)
                 replacement = resolved
                 model = resolved.model
             }
@@ -284,6 +287,7 @@ actor AgentSession {
         if let replacement {
             agent.authResolver = replacement.authResolver
             resolvedFrom = (provider, replacement.credentials)
+            resolvedWire = modelLimits?.sanitized?.wireAPI
         }
         selection = next
         modelGroup = group
@@ -726,7 +730,7 @@ actor AgentSession {
         if let group = choice.group {
             resolved = try ResolvedProvider(model: group.preview())
         } else {
-            resolved = try await ProviderResolver.resolve(choice.provider, credentials: groupCredentials, network: configuration.network)
+            resolved = try await ProviderResolver.resolve(choice.provider, credentials: groupCredentials, network: configuration.network, wireAPI: choice.limits?.sanitized?.wireAPI)
         }
         guard !aborted else { throw CancellationError() }
         try await log.updateSelection(
@@ -739,6 +743,7 @@ actor AgentSession {
         groupRouter.install(nil)
         agent.authResolver = resolved.authResolver
         resolvedFrom = (choice.provider, resolved.credentials)
+        resolvedWire = choice.limits?.sanitized?.wireAPI
         agent.state.thinkingLevel = ThinkingLevel(rawValue: choice.thinking) ?? .off
         agent.state.serviceTier = choice.tier.flatMap { ServiceTier(rawValue: $0) }
         useModel(resolved.model, limits: choice.limits)

@@ -51,18 +51,29 @@ enum ProviderResolver {
     /// Bounds token exchange/renewal so an unresponsive provider does not stall open for kwwk's 5-minute default.
     static let exchangeWait: Duration = .seconds(20)
 
-    static func resolve(_ configuration: ProviderConfiguration, credentials: any CredentialSource, network: NetworkPath = .system, wait: Duration = exchangeWait, roster: WorkBuddyRoster = .shared) async throws -> ResolvedProvider {
+    /// The model with the reader's wire protocol override applied: nil, or a
+    /// name no protocol answers to, leaves the provider's own choice.
+    static func applying(wireAPI: String?, to model: Model) -> Model {
+        guard let wire = wireAPI.flatMap(AgentModelWireProtocol.init(rawValue:)) else { return model }
+        var model = model
+        model.api = wire.rawValue
+        return model
+    }
+
+    static func resolve(_ configuration: ProviderConfiguration, credentials: any CredentialSource, network: NetworkPath = .system, wait: Duration = exchangeWait, roster: WorkBuddyRoster = .shared, wireAPI: String? = nil) async throws -> ResolvedProvider {
         let stored = try await storedCredentials(configuration, in: credentials)
         guard let storeID = configuration.storeID else {
             guard case let .registered(model) = configuration else { preconditionFailure("unreachable") }
-            return ResolvedProvider(model: model, authResolver: nil)
+            return ResolvedProvider(model: applying(wireAPI: wireAPI, to: model), authResolver: nil)
         }
         // In-memory refreshers only; Kimi's identity avoids reading ~/.kwwk.
         let manager = OAuthManager(source: credentials, providers: KimiIdentity.refreshers(for: storeID, recordedIn: stored))
         let modelID = configuration.modelID
         let resolved: ResolvedAuth?
         do {
-            resolved = try await Deadline.within(wait) { try await ProviderRegistration.resolve(storeID: storeID, manager: manager, modelOverride: modelID) }
+            resolved = try await Deadline.within(wait) {
+                try await ProviderRegistration.resolve(storeID: storeID, manager: manager, modelOverride: modelID, wireAPI: wireAPI)
+            }
         } catch is Deadline.Exceeded {
             throw ProviderResolutionError.unresolved(message: "The model provider did not answer in time.", reason: network.isSatisfied() ? .timeout : .offline)
         } catch is CancellationError {
@@ -83,7 +94,7 @@ enum ProviderResolver {
         {
             model = live
         }
-        return ResolvedProvider(model: model, authResolver: resolved.authResolver, credentials: stored)
+        return ResolvedProvider(model: applying(wireAPI: wireAPI, to: model), authResolver: resolved.authResolver, credentials: stored)
     }
 
     static func storedCredentials(_ configuration: ProviderConfiguration, in credentials: any CredentialSource) async throws -> OAuthCredentials? {
@@ -137,7 +148,7 @@ final class WorkBuddyRoster: @unchecked Sendable {
 
 /// Shared provider registration for account verification and sessions (adds DeepSeek & numbered OpenAI-compatible endpoints).
 enum ProviderRegistration {
-    static func resolve(storeID: String, manager: OAuthManager, modelOverride: String? = nil) async throws -> ResolvedAuth? {
+    static func resolve(storeID: String, manager: OAuthManager, modelOverride: String? = nil, wireAPI: String? = nil) async throws -> ResolvedAuth? {
         guard let credentials = try await manager.credentials(for: storeID) else { return nil }
         let baseID = AgentAccountID.base(of: storeID)
         if baseID != storeID {
@@ -145,13 +156,13 @@ enum ProviderRegistration {
                 source: AccountAliasedCredentialSource(manager: manager, alias: baseID, target: storeID),
                 providers: KimiIdentity.refreshers(for: baseID, recordedIn: credentials),
             )
-            return try await register(baseID, credentials: credentials, manager: scoped, modelOverride: modelOverride)
+            return try await register(baseID, credentials: credentials, manager: scoped, modelOverride: modelOverride, wireAPI: wireAPI)
         }
-        return try await register(baseID, credentials: credentials, manager: manager, modelOverride: modelOverride)
+        return try await register(baseID, credentials: credentials, manager: manager, modelOverride: modelOverride, wireAPI: wireAPI)
     }
 
     /// Strip only the account suffix before routing; numbered endpoints remain distinct.
-    private static func register(_ storeID: String, credentials: OAuthCredentials, manager: OAuthManager, modelOverride: String?) async throws -> ResolvedAuth? {
+    private static func register(_ storeID: String, credentials: OAuthCredentials, manager: OAuthManager, modelOverride: String?, wireAPI: String?) async throws -> ResolvedAuth? {
         if storeID == CredentialProviderID.deepSeek {
             let id = modelOverride ?? DeepSeekProvider.extra("defaultModel", in: credentials) ?? DeepSeekProvider.defaultModel
             let base = DeepSeekProvider.extra("baseUrl", in: credentials) ?? DeepSeekProvider.baseURL
@@ -159,8 +170,20 @@ enum ProviderRegistration {
             await APIRegistry.shared.register(OpenAICompletionsProvider(), scope: model.provider)
             return ResolvedAuth(model: model, modelLabel: "\(model.name) from DeepSeek", authResolver: { _, _ in ResolvedProviderAuth(token: credentials.access, scheme: .bearer) })
         }
-        if CredentialProviderID.isOpenAICompatible(storeID), openAICompatibleAPI(in: credentials) == .responses {
-            return try await registerOpenAICompatibleResponses(credentials: credentials, modelOverride: modelOverride)
+        if CredentialProviderID.isOpenAICompatible(storeID) {
+            // The account's API format is the default wire; a protocol chosen
+            // for this model in Settings ▸ Models overrides it, and decides
+            // which transport the request is registered to speak.
+            let wire = wireAPI.flatMap(AgentModelWireProtocol.init(rawValue:))
+                ?? (openAICompatibleAPI(in: credentials) == .responses ? .openAIResponses : .openAIChatCompletions)
+            switch wire {
+            case .openAIResponses:
+                return try await registerOpenAICompatibleResponses(credentials: credentials, modelOverride: modelOverride)
+            case .anthropicMessages:
+                return try await registerOpenAICompatibleAnthropic(credentials: credentials, modelOverride: modelOverride)
+            case .openAIChatCompletions:
+                break
+            }
         }
         let registered: ResolvedAuth? = if CredentialProviderID.endpointNumber(storeID) != nil {
             // Register numbered endpoints through kwwk's single openai-compatible slot; bind key below.
@@ -245,6 +268,49 @@ enum ProviderRegistration {
             id: modelID,
             name: modelID,
             api: "openai-responses",
+            provider: CredentialProviderID.openAICompatible,
+            baseURL: baseURL,
+            reasoning: boolExtra(credentials, "reasoning") ?? false,
+            input: inputExtra(credentials) ?? [.text, .image],
+            contextWindow: intExtra(credentials, "contextWindow") ?? 131_072,
+            maxTokens: intExtra(credentials, "maxTokens") ?? 32000,
+            compat: compat,
+        )
+        let model = DeepSeekProvider.isOfficial(credentials) ? DeepSeekProvider.applyingCatalog(to: baseModel) : baseModel
+        return ResolvedAuth(
+            model: model,
+            modelLabel: "\(modelID) from \(baseURL)",
+            authResolver: { _, _ in ResolvedProviderAuth(token: credentials.access, scheme: .bearer) },
+        )
+    }
+
+    /// An OpenAI-compatible endpoint whose model is set to speak Anthropic
+    /// Messages: kwwk's Anthropic transport, registered under the endpoint's
+    /// own scope so it neither replaces nor is replaced by a Claude login.
+    private static func registerOpenAICompatibleAnthropic(
+        credentials: OAuthCredentials,
+        modelOverride: String?,
+    ) async throws -> ResolvedAuth {
+        guard let baseURL = DeepSeekProvider.extra(AgentSignInField.baseURL.rawValue, in: credentials) else {
+            throw AuthResolveError.unsupportedProvider("openai-compatible (missing baseUrl)")
+        }
+        guard let modelID = modelOverride ?? DeepSeekProvider.extra(AgentSignInField.defaultModel.rawValue, in: credentials),
+              !modelID.isEmpty
+        else {
+            throw AuthResolveError.unsupportedProvider("openai-compatible (missing defaultModel)")
+        }
+        await APIRegistry.shared.register(
+            AnthropicProvider(defaultAPIKey: credentials.access),
+            scope: CredentialProviderID.openAICompatible,
+        )
+        var compat = compatExtra(credentials, "compat") ?? ModelCompat()
+        if compat.maxImagesPerRequest == nil {
+            compat.maxImagesPerRequest = 90
+        }
+        let baseModel = Model(
+            id: modelID,
+            name: modelID,
+            api: "anthropic-messages",
             provider: CredentialProviderID.openAICompatible,
             baseURL: baseURL,
             reasoning: boolExtra(credentials, "reasoning") ?? false,

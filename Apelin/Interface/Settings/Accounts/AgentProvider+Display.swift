@@ -83,3 +83,15 @@ extension AgentOpenAICompatibleAPI {
         }
     }
 }
+
+extension AgentModelWireProtocol {
+    /// The protocol's own name, as the model lists and the picker spell it.
+    /// Names, not prose: the same in every language, as in Luros.
+    var title: String {
+        switch self {
+        case .openAIResponses: "OpenAI Responses"
+        case .openAIChatCompletions: "OpenAI Chat Completions"
+        case .anthropicMessages: "Anthropic Messages"
+        }
+    }
+}

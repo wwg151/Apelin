@@ -527,6 +527,23 @@ final class ProtocolDomainRuleTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(AgentModelListResponse.self, from: Data(#"{"models":["a"]}"#.utf8)).reasoningEfforts)
     }
 
+    func testAgentModelLimitsWireProtocol() throws {
+        for wire in AgentModelWireProtocol.allCases {
+            let limits = AgentModelLimits(wireAPI: wire.rawValue)
+            XCTAssertFalse(limits.isAutomatic)
+            XCTAssertEqual(limits.sanitized, limits)
+            XCTAssertEqual(try JSONDecoder().decode(AgentModelLimits.self, from: JSONEncoder().encode(limits)), limits)
+            let prompt = try JSONEncoder().encode(AgentPromptRequest(sessionID: "s", text: "hi", modelLimits: limits))
+            XCTAssertEqual(try JSONDecoder().decode(AgentPromptRequest.self, from: prompt).modelLimits, limits)
+        }
+        XCTAssertNil(AgentModelLimits(wireAPI: "unknown-protocol").sanitized)
+        XCTAssertNil(AgentModelLimits(wireAPI: "").sanitized)
+        var mixed = AgentModelLimits(contextWindow: 20000, wireAPI: "anthropic-messages")
+        mixed.contextWindow = 10
+        XCTAssertEqual(mixed.sanitized, AgentModelLimits(wireAPI: "anthropic-messages"))
+        XCTAssertNil(try JSONDecoder().decode(AgentModelLimits.self, from: Data(#"{"contextWindow":20000}"#.utf8)).wireAPI)
+    }
+
     func testAgentToolNames() throws {
         let rule = try NSRegularExpression(pattern: "^[a-z][a-z0-9]*(_[a-z0-9]+)*$")
         for tool in AgentToolName.allCases {

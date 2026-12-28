@@ -308,6 +308,36 @@ struct ProviderSignInTests {
     }
 
     @Test
+    func `a model wire protocol override registers its transport and passes through resolution`() async throws {
+        let baseURL = "https://relay.example/v1"
+        let credentials = Self.key("relay-secret", extras: [
+            "baseUrl": .string(baseURL),
+            "defaultModel": .string("relay-model"),
+        ])
+        let source = DeliveredCredentialSource([CredentialProviderID.openAICompatible: credentials])
+        let configuration = ProviderConfiguration.openAICompatible(model: "relay-model")
+        let anthropic = try await ProviderResolver.resolve(
+            configuration, credentials: source, wireAPI: AgentModelWireProtocol.anthropicMessages.rawValue,
+        )
+        #expect(anthropic.model.api == "anthropic-messages" && anthropic.model.provider == CredentialProviderID.openAICompatible)
+        #expect(anthropic.model.baseURL == baseURL && anthropic.model.id == "relay-model")
+        let registered = try #require(await APIRegistry.shared.provider(scope: CredentialProviderID.openAICompatible, api: "anthropic-messages") as? AnthropicProvider)
+        #expect(registered.api == "anthropic-messages")
+        #expect(try await anthropic.authResolver?(anthropic.model, nil)?.token == "relay-secret")
+
+        let responses = try await ProviderResolver.resolve(
+            configuration, credentials: source, wireAPI: AgentModelWireProtocol.openAIResponses.rawValue,
+        )
+        #expect(responses.model.api == "openai-responses" && responses.model.baseURL == baseURL)
+        #expect(await APIRegistry.shared.provider(scope: CredentialProviderID.openAICompatible, api: "openai-responses") != nil)
+
+        let copilot = Model(id: "claude-sonnet-5.5", api: "anthropic-messages", provider: CredentialProviderID.githubCopilot)
+        #expect(ProviderResolver.applying(wireAPI: "openai-completions", to: copilot).api == "openai-completions")
+        #expect(ProviderResolver.applying(wireAPI: "unknown-protocol", to: copilot).api == "anthropic-messages")
+        #expect(ProviderResolver.applying(wireAPI: nil, to: copilot).api == "anthropic-messages")
+    }
+
+    @Test
     func `Responses URL builder handles bare host, versioned paths, and explicit responses endpoints`() throws {
         let fallback = try #require(URL(string: "https://api.openai.com"))
         let cases: [(String, String)] = [

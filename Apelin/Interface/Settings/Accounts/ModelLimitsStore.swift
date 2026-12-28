@@ -9,6 +9,7 @@ enum ModelLimitsStore {
     private static let maxOutputKey = "maxOutputTokens"
     private static let reasoningKey = "reasoning"
     private static let imagesKey = "images"
+    private static let wireAPIKey = "wireAPI"
     private static func key(_ provider: AgentProvider) -> String {
         "modelLimits.\(provider.rawValue)"
     }
@@ -20,6 +21,7 @@ enum ModelLimitsStore {
             maxOutputTokens: entry[maxOutputKey] as? Int,
             reasoning: entry[reasoningKey] as? Bool,
             images: entry[imagesKey] as? Bool,
+            wireAPI: (entry[wireAPIKey] as? String).flatMap { AgentModelWireProtocol(rawValue: $0)?.rawValue },
         )
         return limits.isAutomatic ? nil : limits
     }
@@ -55,6 +57,9 @@ enum ModelLimitsStore {
             }
             if let images = limits.images {
                 entry[imagesKey] = images
+            }
+            if let wireAPI = limits.wireAPI, let wire = AgentModelWireProtocol(rawValue: wireAPI) {
+                entry[wireAPIKey] = wire.rawValue
             }
         }
         if !options.efforts.isEmpty { entry["efforts"] = options.efforts.map(\.rawValue) }
