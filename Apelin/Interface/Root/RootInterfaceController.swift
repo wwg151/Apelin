@@ -134,7 +134,7 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .panelBackground
-        AccountCatalogCache.shared.warmUp()
+        ModelCatalogUpdater.shared.start()
         let saved = Self.savedChatID
         // When restoring, the conversation itself should be the first page.
         if Preferences.launch != .lastConversation || saved == nil || WelcomeFlow.shouldPresent {
@@ -175,6 +175,7 @@ final class RootInterfaceController: UIViewController, UINavigationControllerDel
     }
 
     @objc private dynamic func enteredForeground() {
+        ModelCatalogUpdater.shared.checkIfNeeded()
         chatRuntime.retryUnsaved()
         sidebar.refreshProjects()
         StorageWarning.checkFreeSpace(from: self)

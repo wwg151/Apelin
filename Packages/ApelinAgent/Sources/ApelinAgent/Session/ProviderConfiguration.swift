@@ -72,6 +72,12 @@ enum ProviderResolver {
         }
         guard let resolved else { throw ProviderResolutionError.missingCredentials(storeID) }
         var model = resolved.model
+        if let stored {
+            model = ProviderModels.applyingSnapshot(
+                to: model,
+                catalogKey: ProviderModels.snapshotCatalogKey(for: storeID, credentials: stored),
+            )
+        }
         if let site = WorkBuddySite.site(id: AgentAccountID.base(of: storeID)), let fresh = try? await manager.credentials(for: storeID),
            let live = await roster.model(model.id, site: site, credentials: fresh, storeID: storeID)
         {

@@ -21,6 +21,41 @@ enum ProviderModels {
         provider.kind == .deepSeek || isDeepSeek(credentials) ? "deepseek" : providerDescriptor(forStoreId: provider.kind.storeID)?.catalogKey
     }
 
+    /// The catalog key for a stored account, including numbered accounts and
+    /// relays that speak DeepSeek's models.
+    static func snapshotCatalogKey(for storeID: String, credentials: OAuthCredentials) -> String? {
+        let base = AgentAccountID.base(of: storeID)
+        if base == CredentialProviderID.deepSeek || isDeepSeek(credentials) { return "deepseek" }
+        return providerDescriptor(forStoreId: base)?.catalogKey
+    }
+
+    /// Applies a models.dev row when kwwk's bundled catalog has no row for the
+    /// model. A bundled row always wins, so an updated snapshot only fills the
+    /// models kwwk cannot describe itself.
+    static func applyingSnapshot(to model: Model, catalogKey: String?) -> Model {
+        guard let entry = ModelCatalogIndex.entry(for: model.id, catalogKey: catalogKey), entry.fromSnapshot else {
+            return model
+        }
+        let limits = AgentModelLimits(
+            contextWindow: entry.contextWindow > 0 ? entry.contextWindow : nil,
+            maxOutputTokens: entry.maxTokens > 0 ? entry.maxTokens : nil,
+            reasoning: entry.reasoning,
+            images: entry.acceptsImages,
+        )
+        var next = limits.applied(to: model)
+        if !entry.name.isEmpty { next.name = entry.name }
+        return next
+    }
+
+    private static func snapshotLimits(_ entry: ModelCatalogIndex.Entry) -> AgentModelLimits {
+        AgentModelLimits(
+            contextWindow: entry.contextWindow > 0 ? entry.contextWindow : nil,
+            maxOutputTokens: entry.maxTokens > 0 ? entry.maxTokens : nil,
+            reasoning: entry.reasoning,
+            images: entry.acceptsImages,
+        )
+    }
+
     struct CatalogSummary: Sendable {
         var models: [String]
         var reasoningEfforts: [String: [AgentReasoningEffort]]
@@ -86,10 +121,11 @@ enum ProviderModels {
     ) async -> AgentModelListResponse {
         let live = await roster(provider, credentials)
         let rows = live ?? catalogKey(provider, credentials: credentials).map { ModelsCatalog.models(for: $0) } ?? []
+        let key = catalogKey(provider, credentials: credentials)
         var listed: Set<String> = []
         return AgentModelListResponse(
             models: list(catalogModels: rows, credentials: credentials).filter { listed.insert($0).inserted },
-            limits: Dictionary(rows.map { ($0.id, AgentModelLimits.automatic(of: $0)) }) { first, _ in first },
+            limits: Dictionary(rows.map { ($0.id, AgentModelLimits.automatic(of: applyingSnapshot(to: $0, catalogKey: key))) }) { first, _ in first },
             reasoningEfforts: live.map(reasoningEfforts(of:)),
         )
     }
@@ -110,10 +146,13 @@ enum ProviderModels {
 
     static func automaticLimits(_ provider: AgentProvider, credentials: OAuthCredentials, models: [String]) async -> [String: AgentModelLimits] {
         let manager = OAuthManager(source: DeliveredCredentialSource([provider.storeID: credentials]))
+        let key = snapshotCatalogKey(for: provider.storeID, credentials: credentials)
         var limits: [String: AgentModelLimits] = [:]
         for model in models where limits[model] == nil && !model.isEmpty && model.count <= 256 {
             if let resolved = try? await ProviderRegistration.resolve(storeID: provider.storeID, manager: manager, modelOverride: model) {
-                limits[model] = AgentModelLimits.automatic(of: resolved.model)
+                limits[model] = AgentModelLimits.automatic(of: applyingSnapshot(to: resolved.model, catalogKey: key))
+            } else if let entry = ModelCatalogIndex.entry(for: model, catalogKey: key), entry.fromSnapshot {
+                limits[model] = snapshotLimits(entry)
             }
         }
         return limits
