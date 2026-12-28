@@ -211,6 +211,7 @@ enum ChannelDirectory {
         case "openai-api-key": return .openAI
         case "google-api-key": return .google
         case "deepseek-api-key": return .deepSeek
+        case "fireworks-nexus": return .fireworksNexus
         case "opencode-go": return .openCodeGo
         case "opencode": return .openCodeZen
         default: return nil

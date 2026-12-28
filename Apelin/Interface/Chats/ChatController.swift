@@ -1,6 +1,7 @@
 import ApelinCore
 import ApelinProtocol
 import ListViewKit
+import Litext
 import os
 import SnapKit
 import SPIndicator
@@ -356,6 +357,11 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                 row.onPreviewImages = { [weak self] in self?.previewAttachments($0, selectedID: $1) }
                 let actionID = message.replyActionID ?? message.id
                 let rowID = message.id
+                row.contextMenuProvider = { [weak self, weak row] point in
+                    guard let self, let row, let chatID, chat?.id == chatID,
+                          !selectionHandlesMenu(at: messageList.convert(point, from: row)) else { return nil }
+                    return messageContextMenu(for: rowID, in: chatID, row: row)
+                }
                 row.onMore = { [weak self, weak row] in
                     guard let self, row?.window != nil, chat?.id == chatID else { return }
                     presentMessageMenu(for: actionID, rowID: rowID, row: row)
@@ -868,6 +874,90 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         } else {
             messageList.scrollToBottom(animated: false)
         }
+    }
+
+    private func selectionHandlesMenu(at point: CGPoint) -> Bool {
+        var pending = messageList.subviews
+        while let view = pending.popLast() {
+            pending.append(contentsOf: view.subviews)
+            guard let label = view as? TextLabelView, label.selectionRange != nil else { continue }
+            if label.selectionContains(point, from: messageList) { return true }
+            label.clearSelection()
+        }
+        return false
+    }
+
+    private func messageContextMenu(for id: UUID, in chatID: UUID, row: ChatMessageRow) -> UIMenu? {
+        // Resolve the pressed segment again on invocation: it can stream, disappear or be reused.
+        let current = { [weak self] () -> ChatMessage? in
+            guard let self, chat?.id == chatID, let message = messages.first(where: { $0.id == id }),
+                  !message.isQueued, message.role == .user || message.role == .assistant,
+                  !message.text.isEmpty || !message.attachments.isEmpty else { return nil }
+            return message
+        }
+        guard let message = current() else { return nil }
+        var groups: [UIMenu] = []
+        if message.role == .user, chat?.isWorking == false {
+            groups.append(UIMenu(options: .displayInline, children: [
+                UIAction(title: String(localized: "Edit and Resend"), image: UIImage(systemName: "pencil")) { [weak self] _ in
+                    guard let self, chat?.isWorking == false, let latest = current(), latest.role == .user else { return }
+                    editAndResend(latest)
+                },
+            ]))
+        }
+        if !message.text.isEmpty {
+            groups.append(UIMenu(options: .displayInline, children: [
+                UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+                    guard let latest = current() else { return }
+                    self?.copyText(latest.text)
+                },
+                UIAction(title: String(localized: "View Raw"), image: UIImage(systemName: "eye")) { [weak self] _ in
+                    guard let latest = current() else { return }
+                    self?.presentRawMessage(latest.text)
+                },
+            ]))
+        }
+        var share: [UIMenuElement] = [
+            UIAction(title: String(localized: "Copy as Image"), image: UIImage(systemName: "text.below.photo")) { [weak row] _ in
+                guard current() != nil, let image = row?.messageImage(for: id) else { return }
+                UIPasteboard.general.image = image
+                SPIndicator.present(title: String(localized: "Copied"), preset: .done, haptic: .success)
+            },
+        ]
+        if !message.text.isEmpty {
+            share.append(UIAction(title: String(localized: "Share…"), image: UIImage(systemName: "square.and.arrow.up")) { [weak self, weak row] _ in
+                guard let self, let latest = current(), !latest.text.isEmpty, presentedViewController == nil else { return }
+                let sheet = UIActivityViewController(activityItems: [latest.text], applicationActivities: nil)
+                if let popover = sheet.popoverPresentationController {
+                    popover.sourceView = view
+                    popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+                    if let row, row.isShowing(id) {
+                        let visible = row.convert(row.bounds, to: view).intersection(view.bounds)
+                        if !visible.isEmpty { popover.sourceRect = visible }
+                    }
+                }
+                present(sheet, animated: true)
+            })
+        }
+        groups.append(UIMenu(options: .displayInline, children: share))
+        return UIMenu(children: groups)
+    }
+
+    private func copyText(_ text: String) {
+        guard !text.isEmpty else { return }
+        UIPasteboard.general.string = text
+        SPIndicator.present(title: String(localized: "Copied"), preset: .done, haptic: .success)
+    }
+
+    private func presentRawMessage(_ text: String) {
+        guard presentedViewController == nil, !text.isEmpty else { return }
+        let font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+        let attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.label])
+        let page = MonospacedTextViewController(title: String(localized: "Raw Content"), attributedText: attributed)
+        page.navigationItem.rightBarButtonItem = .icon(systemName: "doc.on.doc", label: String(localized: "Copy")) { [weak self] in
+            self?.copyText(text)
+        }
+        presentPageAsFormSheet(page)
     }
 
     private func messagePreview(_ message: ChatMessage) -> String {

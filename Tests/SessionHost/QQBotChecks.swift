@@ -59,6 +59,16 @@ func qqBotChecks() throws {
           ChannelDirectory.provider(forStore: "openai-api-key#02") == nil,
           "history distinguishes account suffixes, endpoints and malformed identifiers")
 
+    let nexus = AgentProvider.account(.fireworksNexus, 2)
+    check(ChannelDirectory.provider(forStore: "fireworks-nexus") == .fireworksNexus &&
+          ChannelDirectory.provider(forStore: "fireworks-nexus#2") == nexus,
+          "Nexus history distinguishes the primary account from an extra account")
+    let stored = Data(#"{"provider":{"stored":{"storeID":"fireworks-nexus#2","model":"auto"}}}"#.utf8)
+    let flat = Data(#"{"provider":{"fireworks-nexus":{},"model":"auto"}}"#.utf8)
+    check(ChannelDirectory.model(from: stored)?.matches(provider: nexus, model: "auto", group: nil) == true &&
+          ChannelDirectory.model(from: flat)?.matches(provider: .fireworksNexus, model: "auto", group: nil) == true,
+          "stored and legacy Nexus sessions reopen with the original account and model")
+
     func frame(_ json: String) throws -> QQBotTransport.Frame {
         try JSONDecoder().decode(QQBotTransport.Frame.self, from: Data(json.utf8))
     }

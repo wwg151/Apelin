@@ -16,6 +16,27 @@ struct ProviderSignInTests {
         try await ProviderResolver.resolve(cfg, credentials: DeliveredCredentialSource([storeID: creds]))
     }
 
+    @Test(arguments: [AgentProvider.fireworksNexus, .account(.fireworksNexus, 2)])
+    func `Fireworks Nexus uses the bundled catalog and the selected account`(_ provider: AgentProvider) async throws {
+        let credentials = Self.key("fw_test")
+        let storeID = provider == .fireworksNexus ? FireworksNexus.providerId : AgentAccountID.extra(FireworksNexus.providerId, 2)
+        #expect(AgentProvider(rawValue: provider.rawValue) == provider)
+        #expect(provider.signInMethod == .apiKey && provider.keyFields == AgentProvider.fireworksNexus.keyFields)
+        let models = ProviderModels.list(provider, credentials: credentials)
+        let model = FireworksNexus.defaultModelId
+        #expect(models.contains(model) && models.count > 1 && models.allSatisfy { !$0.hasSuffix("-spot") })
+        #expect(ProviderModels.reasoningEfforts(provider, credentials: credentials)[model]?.contains(.high) == true)
+        #expect(ProviderModels.modelRequest(provider, credentials: credentials) == nil)
+        #expect(try await ProviderModels.fetch(provider, credentials: credentials) == models)
+        let configuration = try AgentWorker.provider(.init(provider: provider))
+        #expect(configuration == .stored(storeID: storeID, model: nil))
+        let resolved = try await Self.resolve(configuration, storeID, credentials)
+        #expect(resolved.model == FireworksNexus.auto && resolved.model.provider == FireworksNexus.providerId)
+        #expect(try await resolved.authResolver?(resolved.model, nil)?.token == "fw_test")
+        let limits = await ProviderModels.automaticLimits(provider, credentials: credentials, models: [model])
+        #expect(limits[model] == AgentModelLimits(contextWindow: FireworksNexus.auto.contextWindow, maxOutputTokens: FireworksNexus.auto.maxTokens, images: true))
+    }
+
     @Test
     func `provider models, discovery URLs, service tiers, host guards, limits, and API-key classification`() async throws {
         for (provider, plan) in [(AgentProvider.openCodeGo, OpenCodePlan.go), (.openCodeZen, .zen)] {
