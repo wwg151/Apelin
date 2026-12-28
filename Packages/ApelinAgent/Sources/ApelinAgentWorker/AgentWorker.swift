@@ -29,7 +29,7 @@ public enum AgentWorker {
 
     static func handle(_ request: ChannelRequest, context: WorkerContext, state: WorkerState) async -> (WireReply, [OwnedDescriptor]) {
         ModelCatalogIndex.use(root: context.dataFolder.root)
-        switch request.request.operation {
+        return switch request.request.operation {
         case .agentOpen:
             await WorkerMain.serve(AgentOpenRequest.self, request) { open in
                 guard let taskID = request.taskID else { throw ApelinError(.badRequest, "agentOpen comes with its task") }
