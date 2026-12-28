@@ -23,7 +23,9 @@ enum AgentSessionEvent: Sendable, Hashable, Codable {
     case thinkingDelta(String)
     case toolCallPreparing
     case messageFinished(text: String)
-    case received(tokens: Int)
+    // The run total can include a provider correction; only the actual
+    // streamed estimate and its delta time belong in the live rate.
+    case received(tokens: Int, sample: OutputSample? = nil)
     case replyUsage(input: Int, output: Int, cacheRead: Int, cacheWrite: Int)
     /// How full the conversation's context is, as kwwk measures it for
     /// compaction: what it takes now and what the model in force holds.

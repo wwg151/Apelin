@@ -35,6 +35,15 @@ struct WorkerRelayTests {
         let decoded = try JSONCoding.decode(ApelinCore.JSONValue.self, from: JSONCoding.encode(payload))
         #expect(decoded["sampledAt"]?.doubleValue == date.timeIntervalSince1970)
         #expect(decoded["tokens"]?.doubleValue == 23)
+
+        let sample = OutputSample(tokens: 28, seconds: date.timeIntervalSince1970)
+        let event = AgentSessionEvent.received(tokens: 120, sample: sample)
+        let restored = try JSONCoding.decode(AgentSessionEvent.self, from: JSONCoding.encode(event))
+        await relay.relay(restored, recordedAt: date.addingTimeInterval(0.5))
+        let final = try #require(emitted.payloads(of: "received").compactMap { $0 }.last)
+        #expect(final["tokens"]?.doubleValue == 120)
+        #expect(final["sampleTokens"]?.doubleValue == 28)
+        #expect(final["sampledAt"]?.doubleValue == sample.seconds)
     }
 
     @Test

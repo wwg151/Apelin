@@ -467,11 +467,14 @@ actor EventRelay {
         case let .textDelta(text): return [("text", .object(["text": .string(text)]))]
         case let .thinkingDelta(text): return [("thinking", .object(["text": .string(text)]))]
         case let .messageFinished(text): return [("message", .object(["text": .string(text)]))]
-        case let .received(tokens):
-            // A numeric field survives ISO-8601 encoding without losing subsecond samples.
+        case let .received(tokens, sample):
+            // Old records only have the event timestamp. New ones preserve
+            // the last streamed delta separately from the billed total.
+            let seconds = sample?.seconds ?? recordedAt?.timeIntervalSince1970
             return [("received", object(
                 ("tokens", .number(Double(tokens))),
-                ("sampledAt", recordedAt.map { .number($0.timeIntervalSince1970) }),
+                ("sampleTokens", sample.map { .number(Double($0.tokens)) }),
+                ("sampledAt", seconds.map { .number($0) }),
             ))]
         case let .replyUsage(input, output, read, write):
             return [("replyUsage", .object([

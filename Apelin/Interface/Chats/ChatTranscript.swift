@@ -19,16 +19,17 @@ struct ChatTranscript {
     // OutputTally estimates streamed text, reasoning and tool arguments. Never
     // use the display clock or mix a previous request's samples into this one.
     private static let rateWindow: TimeInterval = 2
-    private static let endsStream = endsAttempt.union([
-        "messageStarted", "messageDiscarded", "replyUsage", "reconnecting", "waitingForNetwork",
+    // A tool boundary ends the sample series, not the turn. Keep the last
+    // measurement until its original expiry, never extending it for tool I/O.
+    private static let streamBoundaries: Set<String> = ["messageStarted", "replyUsage", "message", "toolCall", "toolResult"]
+    private static let resetsRate = endsAttempt.subtracting(streamBoundaries).union([
+        "messageDiscarded", "reconnecting", "waitingForNetwork",
     ])
+    private var measuredRate: (tokensPerSecond: Double, expires: Date)?
 
     func outputRate(at now: Date) -> (tokensPerSecond: Double, expires: Date)? {
-        guard isWorking, let first = rateSamples.first, let last = rateSamples.last else { return nil }
-        let elapsed = last.time.timeIntervalSince(first.time)
-        let expires = last.time.addingTimeInterval(Self.rateWindow)
-        guard elapsed >= 0.2, last.tokens > first.tokens, now < expires else { return nil }
-        return (Double(last.tokens - first.tokens) / elapsed, expires)
+        guard isWorking, let measuredRate, now < measuredRate.expires else { return nil }
+        return measuredRate
     }
 
     var approvalIDs: [UUID: String] = [:]
@@ -72,10 +73,22 @@ struct ChatTranscript {
     private var receivedTokens: Int?
     private var rateSamples: [(time: Date, tokens: Int)] = []
 
-    private mutating func sampleOutput(_ tokens: Int, from event: TaskEvent) {
+    private mutating func resetRate() {
+        rateSamples.removeAll(keepingCapacity: true)
+        measuredRate = nil
+    }
+
+    private mutating func sampleOutput(_ total: Int, from event: TaskEvent) {
         guard event.payload?["historical"]?.boolValue != true else {
-            rateSamples.removeAll(keepingCapacity: true)
+            resetRate()
             return
+        }
+        let tokens: Int
+        if let sample = event.payload?["sampleTokens"] {
+            guard let value = sample.doubleValue, let count = Int(exactly: value), count >= 0 else { return }
+            tokens = count
+        } else {
+            tokens = total
         }
         // TaskEvent.time is encoded to whole seconds. Keep the worker's
         // fractional timestamp even when several samples arrive in one batch.
@@ -90,9 +103,12 @@ struct ChatTranscript {
             if let last = rateSamples.last, time == last.time, tokens >= last.tokens,
                time.timeIntervalSince1970.rounded() == time.timeIntervalSince1970 { return }
         }
-        if let last = rateSamples.last,
-           time <= last.time || time.timeIntervalSince(last.time) >= Self.rateWindow || tokens < last.tokens {
-            rateSamples.removeAll(keepingCapacity: true)
+        if let last = rateSamples.last {
+            // Billing can repeat the final streamed sample. It is not a new delta.
+            if time == last.time, tokens == last.tokens { return }
+            if time <= last.time || time.timeIntervalSince(last.time) >= Self.rateWindow || tokens < last.tokens {
+                resetRate()
+            }
         }
         while let first = rateSamples.first, time.timeIntervalSince(first.time) > Self.rateWindow {
             rateSamples.removeFirst()
@@ -100,6 +116,10 @@ struct ChatTranscript {
         // Normally at most nine events (one every 250 ms); bound malformed replays too.
         if rateSamples.count == 16 { rateSamples.removeFirst() }
         rateSamples.append((time, tokens))
+        guard let first = rateSamples.first else { return }
+        let elapsed = time.timeIntervalSince(first.time)
+        guard elapsed >= 0.2, tokens > first.tokens else { return }
+        measuredRate = (Double(tokens - first.tokens) / elapsed, time.addingTimeInterval(Self.rateWindow))
     }
     private var turnStart: Date?
     private var turnUsage: ChatMessage.TurnUsage?
@@ -166,7 +186,11 @@ struct ChatTranscript {
             let previousEventTime = lastEventTime
             lastEventTime = event.time
             if Self.endsAttempt.contains(event.kind) { attempt = nil }
-            if Self.endsStream.contains(event.kind) { rateSamples.removeAll(keepingCapacity: true) }
+            if Self.resetsRate.contains(event.kind) || payload?["historical"]?.boolValue == true {
+                resetRate()
+            } else if Self.streamBoundaries.contains(event.kind) {
+                rateSamples.removeAll(keepingCapacity: true)
+            }
             recovery = Self.endsRecovery.contains(event.kind) ? nil : recovery
             switch event.kind {
             case "prompt", "steer":
@@ -366,7 +390,7 @@ struct ChatTranscript {
         turnStart = nil
         turnUsage = nil
         assistant = nil
-        rateSamples.removeAll(keepingCapacity: true)
+        resetRate()
         (isWorking, receivedTokens) = (false, nil)
     }
 

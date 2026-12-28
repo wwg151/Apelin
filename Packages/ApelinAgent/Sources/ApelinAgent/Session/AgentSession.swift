@@ -1488,7 +1488,7 @@ actor AgentSession {
 
     private func recordOutput(messageEnded: Bool = false) async {
         if let tokens = output.take(at: Date(), messageEnded: messageEnded) {
-            await record(.received(tokens: tokens))
+            await record(.received(tokens: tokens, sample: output.sample))
         }
     }
 

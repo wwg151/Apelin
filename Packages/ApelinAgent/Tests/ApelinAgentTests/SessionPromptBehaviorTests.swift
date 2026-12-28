@@ -322,6 +322,22 @@ struct SessionPromptBehaviorTests {
         ended.startMessage(); ended.add(String(repeating: "c", count: 400)); ended.startMessage()
         #expect(ended.total == 39)
 
+        // A short tool call can end before the second periodic sample.
+        var tool = OutputTally()
+        tool.startMessage()
+        tool.add("abcd", at: start)
+        #expect(tool.take(at: start) == 1)
+        let lastDelta = start.addingTimeInterval(0.22)
+        tool.add("efgh", at: lastDelta)
+        #expect(tool.take(at: lastDelta) == nil)
+        tool.endMessage(reported: 30)
+        #expect(tool.take(at: start.addingTimeInterval(0.3), messageEnded: true) == 30)
+        #expect(tool.sample == OutputSample(tokens: 2, seconds: lastDelta.timeIntervalSince1970))
+        tool.startMessage()
+        #expect(tool.sample == nil)
+        tool.add("ijkl", at: start.addingTimeInterval(0.31))
+        #expect(tool.take(at: start.addingTimeInterval(0.31)) == 31)
+
         try await Self.withFaux { home, faux in
             try home.write("README.md", "Hello\n")
             faux.setResponses([
@@ -342,7 +358,7 @@ struct SessionPromptBehaviorTests {
                 return events
             }
             let counts: ([AgentSessionEvent]) -> [Int] = { $0.compactMap {
-                if case let .received(t) = $0 {
+                if case let .received(t, _) = $0 {
                     t
                 } else {
                     nil

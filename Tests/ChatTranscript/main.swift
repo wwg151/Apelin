@@ -146,8 +146,31 @@ private func checkCoreTranscript() throws {
         check(transcript(legacy).outputRate(at: time(3))?.tokensPerSecond == 40)
         let later = live + [sample(4, 3, 50), sample(5, 4.5, 80)]
         check(transcript(later).outputRate(at: time(4.5))?.tokensPerSecond == 20)
-        for kind in ["messageStarted", "messageDiscarded", "replyUsage", "message", "toolCall", "toolResult",
-                     "approvalRequested", "approvalResolved", "reconnecting", "waitingForNetwork", "finished"] {
+        // A tool-only response: the last delta arrived before billing. Neither
+        // the corrected count nor a large result is model output at execution time.
+        let arguments = try [
+            event(1, "messageStarted"), event(2, "toolCallPreparing", at: time(2)),
+            wireSample(3, 2.125, 10),
+            event(4, "received", ["tokens": .number(120), "sampleTokens": .number(20), "sampledAt": .number(2.375)], at: time(2.5)),
+            event(5, "replyUsage", ["output": .number(120)], at: time(2.5)), event(6, "message", at: time(2.5)),
+        ]
+        for name in ["shell_run", "file_read"] {
+            let running = arguments + [toolCall(7, "cmd", name, at: time(2.5))]
+            var tools = transcript(running)
+            check(tools.outputRate(at: time(2.5))?.tokensPerSecond == 40, name)
+            let result = toolResult(8, "cmd", String(repeating: "x", count: 4096), at: time(3))
+            tools.append([result], attachment: { _ in nil })
+            check(tools.outputRate(at: time(3))?.expires == time(4.375), name)
+            check(tools.outputRate(at: time(4.375)) == nil, name)
+            let next = try [event(9, "messageStarted", at: time(3)), wireSample(10, 3.125, 130)]
+            tools.append(next, attachment: { _ in nil })
+            check(tools.outputRate(at: time(3.125))?.tokensPerSecond == 40, name)
+            try tools.append([wireSample(11, 3.375, 135)], attachment: { _ in nil })
+            check(tools.outputRate(at: time(3.375))?.tokensPerSecond == 20, name)
+        }
+        let correction = event(4, "received", ["tokens": .number(80), "sampleTokens": .number(20), "sampledAt": .number(2.5)], at: time(3))
+        check(transcript(batch + [correction]).outputRate(at: time(3))?.tokensPerSecond == 40)
+        for kind in ["messageDiscarded", "approvalRequested", "approvalResolved", "reconnecting", "waitingForNetwork", "finished"] {
             check(transcript(live + [event(4, kind)]).outputRate(at: time(4)) == nil, kind)
         }
         for reset in [sample(4, 2.5, 5), sample(4, 2, 30), sample(4, 2.25, 30), sample(4, 4.25, 30)] {

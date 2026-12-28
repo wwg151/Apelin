@@ -73,6 +73,11 @@ enum NativeCompactionFallback {
     }
 }
 
+struct OutputSample: Sendable, Hashable, Codable {
+    let tokens: Int
+    let seconds: Double
+}
+
 /// Throttled output-token counter for the app's `received` event.
 struct OutputTally {
     static let interval: TimeInterval = 0.25
@@ -80,6 +85,7 @@ struct OutputTally {
     private var streaming = 0.0
     private var recorded: Int?
     private var recordedAt = Date.distantPast
+    private(set) var sample: OutputSample?
 
     var total: Int {
         ended + Int(streaming.rounded())
@@ -87,10 +93,17 @@ struct OutputTally {
 
     mutating func startMessage() {
         streaming = 0
+        sample = nil
+        // A quick tool can finish before the previous message's throttle expires.
+        recordedAt = .distantPast
     }
 
-    mutating func add(_ delta: String) {
+    mutating func add(_ delta: String, at now: Date = Date()) {
+        guard !delta.isEmpty else { return }
         streaming += TokenEstimate.tokens(in: delta)
+        // Preserve the last delta even if endMessage reconciles the total
+        // before the next periodic sample is due.
+        sample = OutputSample(tokens: total, seconds: now.timeIntervalSince1970)
     }
 
     mutating func endMessage(reported: Int) {
