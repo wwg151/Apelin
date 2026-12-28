@@ -607,15 +607,27 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             return item
         }
         rateWork?.cancel()
-        if let rate = transcript.outputRate(at: Date()) {
-            composer.modelBar.setOutputRate(rate.tokensPerSecond)
-            let item = DispatchWorkItem { [weak self] in
-                self?.rateWork = nil
-                self?.composer.modelBar.setOutputRate(nil)
+        let isRunning = summary.isWorking || transcript.isWorking
+        if isRunning {
+            // The rate is a live status indicator, not a transient sample. Keep
+            // it visible for the whole run and use zero while no fresh samples
+            // are available, so expiry cannot make the bottom bar flicker.
+            let rate = transcript.outputRate(at: Date())
+            composer.modelBar.setOutputRate(rate?.tokensPerSecond ?? 0)
+            if let rate {
+                let item = DispatchWorkItem { [weak self] in
+                    self?.rateWork = nil
+                    // Re-evaluate the sample at expiry. The label remains
+                    // visible and becomes 0 until the next host sample arrives.
+                    self?.refreshRuntime()
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + max(0, rate.expires.timeIntervalSinceNow) + 0.05, execute: item)
+                rateWork = item
+            } else {
+                rateWork = nil
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, rate.expires.timeIntervalSinceNow) + 0.05, execute: item)
-            rateWork = item
         } else {
+            // Only a completed task hides the indicator.
             rateWork = nil
             composer.modelBar.setOutputRate(nil)
         }

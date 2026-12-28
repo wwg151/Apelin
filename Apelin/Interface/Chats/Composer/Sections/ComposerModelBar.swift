@@ -146,9 +146,19 @@ final class ComposerModelBar: ComposerSectionView {
     }
 
     func setOutputRate(_ rate: Double?) {
-        let value = rate.map { $0.formatted(.number.precision(.fractionLength($0 < 100 ? 1 : 0))) }
-        let text = value.map { "\($0) t/s" }
-        guard outputRateLabel.text != text else { return }
+        let value = rate.map { rate in
+            rate == 0 ? "0" : rate.formatted(.number.precision(.fractionLength(rate < 100 ? 1 : 0)))
+        }
+        let text = value.map { "\($0)t/s" }
+        guard outputRateLabel.text != text else {
+            // A zero rate can be installed before the first layout pass. Keep
+            // the indicator visible; layoutSubviews will decide only whether
+            // there is enough horizontal room for it.
+            if text != nil, outputRateLabel.isHidden, !outputRateLabel.bounds.isEmpty {
+                outputRateLabel.isHidden = false
+            }
+            return
+        }
         outputRateLabel.text = text
         outputRateLabel.accessibilityValue = value
         outputRateLabel.isHidden = text == nil || outputRateLabel.bounds.isEmpty
