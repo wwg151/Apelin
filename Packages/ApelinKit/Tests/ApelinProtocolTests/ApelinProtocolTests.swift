@@ -455,6 +455,17 @@ final class ProtocolDomainRuleTests: XCTestCase {
         let encoded = try JSONEncoder().encode(AgentPromptRequest(sessionID: "s", text: "hi", modelLimits: AgentModelLimits(contextWindow: 20000)))
         XCTAssertEqual(try JSONDecoder().decode(AgentPromptRequest.self, from: encoded).modelLimits, AgentModelLimits(contextWindow: 20000))
         XCTAssertNil(try JSONDecoder().decode(AgentModelListResponse.self, from: Data(#"{"models":["a"]}"#.utf8)).limits)
+        XCTAssertNil(try JSONDecoder().decode(AgentModelListResponse.self, from: Data(#"{"models":["a"]}"#.utf8)).capabilities)
+        let capabilities = AgentModelCapabilities(
+            contextWindow: 1_050_000, maxTokens: 128_000, acceptsImages: true, reasoning: true,
+            catalogName: "gpt-6.2-sol", catalogTitle: "GPT-6.2 Sol", catalogProvider: "azure", source: "catalog",
+            reasoningEfforts: [.off, .low, .medium, .high],
+        )
+        let listed = AgentModelListResponse(models: ["gpt-6.2-sol"], capabilities: ["gpt-6.2-sol": capabilities])
+        let decodedCapabilities = try JSONDecoder().decode(AgentModelListResponse.self, from: JSONEncoder().encode(listed)).capabilities
+        XCTAssertEqual(decodedCapabilities, ["gpt-6.2-sol": capabilities])
+        let legacy = try JSONDecoder().decode(AgentModelListResponse.self, from: Data(#"{"models":["a"],"capabilities":{"a":{"contextWindow":100000}}}"#.utf8))
+        XCTAssertNil(legacy.capabilities?["a"]?.reasoningEfforts)
 
         XCTAssertEqual(AgentModelLimits.automaticOutput(64000, window: 65000), 16250)
         XCTAssertEqual(AgentModelLimits.automaticOutput(32000, window: 1_000_000), 32000)

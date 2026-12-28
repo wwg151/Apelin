@@ -16,38 +16,72 @@ enum ProviderModels {
         DeepSeekProvider.isOfficial(credentials)
     }
 
-    /// DeepSeek's Anthropic endpoint accepts Claude aliases but runs DeepSeek models.
+    /// The kwwk model catalog the account's models come from.
     private static func catalogKey(_ provider: AgentProvider, credentials: OAuthCredentials) -> String? {
-        provider.kind == .deepSeek || isDeepSeek(credentials) ? "deepseek" : providerDescriptor(forStoreId: provider.kind.storeID)?.catalogKey
+        if provider.kind == .deepSeek || isDeepSeek(credentials) { return "deepseek" }
+        if provider.kind == .openAICompatible { return nil }
+        return providerDescriptor(forStoreId: provider.kind.storeID)?.catalogKey
     }
 
     /// The catalog key for a stored account, including numbered accounts and
-    /// relays that speak DeepSeek's models.
+    /// relays that speak DeepSeek's models. A custom OpenAI-compatible endpoint
+    /// is not a catalog key: its models are matched across every provider.
     static func snapshotCatalogKey(for storeID: String, credentials: OAuthCredentials) -> String? {
         let base = AgentAccountID.base(of: storeID)
         if base == CredentialProviderID.deepSeek || isDeepSeek(credentials) { return "deepseek" }
+        if CredentialProviderID.isOpenAICompatible(base) { return nil }
         return providerDescriptor(forStoreId: base)?.catalogKey
     }
 
-    /// Applies a models.dev row when kwwk's bundled catalog has no row for the
-    /// model. A bundled row always wins, so an updated snapshot only fills the
-    /// models kwwk cannot describe itself.
-    static func applyingSnapshot(to model: Model, catalogKey: String?) -> Model {
-        guard let entry = ModelCatalogIndex.entry(for: model.id, catalogKey: catalogKey), entry.fromSnapshot else {
-            return model
-        }
-        let limits = AgentModelLimits(
-            contextWindow: entry.contextWindow > 0 ? entry.contextWindow : nil,
-            maxOutputTokens: entry.maxTokens > 0 ? entry.maxTokens : nil,
-            reasoning: entry.reasoning,
-            images: entry.acceptsImages,
-        )
-        var next = limits.applied(to: model)
-        if !entry.name.isEmpty { next.name = entry.name }
-        return next
+    /// What the catalogs say about the models asked for: the entry each one is
+    /// read as, the levels it offers and the service tiers it lists. Each model
+    /// is read exactly as a session reads it, across providers when the account
+    /// is a custom OpenAI-compatible endpoint.
+    struct CatalogFacts: Sendable {
+        var reasoningEfforts: [String: [AgentReasoningEffort]]
+        var capabilities: [String: AgentModelCapabilities]
+        var serviceTiers: [String: [AgentServiceTier]] = [:]
     }
 
-    private static func snapshotLimits(_ entry: ModelCatalogIndex.Entry) -> AgentModelLimits {
+    static func catalogFacts(
+        _ provider: AgentProvider, credentials: OAuthCredentials, models: [String],
+    ) -> CatalogFacts {
+        let key = catalogKey(provider, credentials: credentials)
+        var efforts: [String: [AgentReasoningEffort]] = [:]
+        var tiers: [String: [AgentServiceTier]] = [:]
+        if let key {
+            for model in ModelsCatalog.models(for: key) {
+                if model.reasoning {
+                    efforts[model.id] = supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) }
+                }
+                let catalogTiers = (model.compat?.serviceTiers ?? []).compactMap { AgentServiceTier(rawValue: $0.rawValue) }
+                if !catalogTiers.isEmpty {
+                    tiers[model.id] = catalogTiers
+                }
+            }
+        }
+        let found: [String: ModelCatalogIndex.Entry] = models.isEmpty
+            ? [:]
+            : ModelCatalogIndex.entries(for: models, catalogKey: key)
+        for id in models where efforts[id] == nil {
+            guard let levels = found[id]?.reasoningEfforts, !levels.isEmpty else { continue }
+            efforts[id] = levels
+        }
+        var capabilities: [String: AgentModelCapabilities] = [:]
+        for id in models {
+            guard let entry = found[id] else { continue }
+            capabilities[id] = entry.capabilities
+        }
+        return CatalogFacts(reasoningEfforts: efforts, capabilities: capabilities, serviceTiers: tiers)
+    }
+
+    static func capabilities(
+        _ provider: AgentProvider, credentials: OAuthCredentials, models: [String],
+    ) -> [String: AgentModelCapabilities] {
+        catalogFacts(provider, credentials: credentials, models: models).capabilities
+    }
+
+    private static func entryLimits(_ entry: ModelCatalogIndex.Entry) -> AgentModelLimits {
         AgentModelLimits(
             contextWindow: entry.contextWindow > 0 ? entry.contextWindow : nil,
             maxOutputTokens: entry.maxTokens > 0 ? entry.maxTokens : nil,
@@ -64,10 +98,17 @@ enum ProviderModels {
 
     static func catalogSummary(_ provider: AgentProvider, credentials: OAuthCredentials) -> CatalogSummary {
         let catalogModels = catalogKey(provider, credentials: credentials).map { ModelsCatalog.models(for: $0) } ?? []
+        let models = list(catalogModels: catalogModels, credentials: credentials)
+        // Each listed model is read exactly as the model list reads it, so a
+        // custom endpoint's model or one only models.dev knows carries the
+        // levels and tiers its catalog entry names, not just the bundled
+        // catalog's rows.
+        let facts = catalogFacts(provider, credentials: credentials, models: models)
+        let live = WorkBuddyRoster.shared.kept(for: provider.storeID).map(reasoningEfforts(of:)) ?? [:]
         return CatalogSummary(
-            models: list(catalogModels: catalogModels, credentials: credentials),
-            reasoningEfforts: reasoningEfforts(provider, catalogModels: catalogModels),
-            serviceTiers: serviceTiers(catalogModels: catalogModels),
+            models: models,
+            reasoningEfforts: facts.reasoningEfforts.merging(live) { _, latest in latest },
+            serviceTiers: facts.serviceTiers,
         )
     }
 
@@ -117,16 +158,55 @@ enum ProviderModels {
     /// resolving primes the token, and a refresh against this copy of the sign-in would spend the saved one.
     static func signInListing(
         _ provider: AgentProvider, credentials: OAuthCredentials,
+        limitsFor asked: [String] = [],
         roster: @Sendable (AgentProvider, OAuthCredentials) async -> [Model]? = liveRoster,
     ) async -> AgentModelListResponse {
         let live = await roster(provider, credentials)
-        let rows = live ?? catalogKey(provider, credentials: credentials).map { ModelsCatalog.models(for: $0) } ?? []
         let key = catalogKey(provider, credentials: credentials)
+        let rows = live ?? key.map { ModelsCatalog.models(for: $0) } ?? []
+        let askedIDs = Array(asked.prefix(AgentModelListRequest.maximumLimitsAsked))
         var listed: Set<String> = []
+        let facts = catalogFacts(
+            provider, credentials: credentials,
+            models: rows.map(\.id) + askedIDs,
+        )
+        // A provider that answers with its own live list is the first catalog:
+        // its figures and levels win over every bundled or downloaded entry, as
+        // they do for a session in Luros. Catalog rows adopt the entry they match.
+        var limits = Dictionary(rows.map { row -> (String, AgentModelLimits) in
+            let model = live == nil ? ModelResolver.resolving(row, catalogKey: key) : row
+            return (row.id, AgentModelLimits.automatic(of: model))
+        }) { first, _ in first }
+        for id in askedIDs where limits[id] == nil {
+            if let entry = ModelCatalogIndex.entry(for: id, catalogKey: key) {
+                limits[id] = entryLimits(entry)
+            }
+        }
+        var capabilities = facts.capabilities
+        if let live {
+            for row in live {
+                let levels: [AgentReasoningEffort] = row.reasoning
+                    ? supportedThinkingLevels(row).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) }
+                    : []
+                capabilities[row.id] = AgentModelCapabilities(
+                    contextWindow: row.contextWindow > 0 ? row.contextWindow : nil,
+                    maxTokens: row.maxTokens > 0 ? row.maxTokens : nil,
+                    acceptsImages: row.input.contains(.image),
+                    reasoning: row.reasoning,
+                    catalogName: row.id,
+                    catalogTitle: row.name.isEmpty ? row.id : row.name,
+                    catalogProvider: key ?? provider.storeID,
+                    source: "live",
+                    wireAPI: row.api.isEmpty ? nil : row.api,
+                    reasoningEfforts: levels,
+                )
+            }
+        }
         return AgentModelListResponse(
             models: list(catalogModels: rows, credentials: credentials).filter { listed.insert($0).inserted },
-            limits: Dictionary(rows.map { ($0.id, AgentModelLimits.automatic(of: applyingSnapshot(to: $0, catalogKey: key))) }) { first, _ in first },
+            limits: limits,
             reasoningEfforts: live.map(reasoningEfforts(of:)),
+            capabilities: capabilities.isEmpty ? nil : capabilities,
         )
     }
 
@@ -150,9 +230,9 @@ enum ProviderModels {
         var limits: [String: AgentModelLimits] = [:]
         for model in models where limits[model] == nil && !model.isEmpty && model.count <= 256 {
             if let resolved = try? await ProviderRegistration.resolve(storeID: provider.storeID, manager: manager, modelOverride: model) {
-                limits[model] = AgentModelLimits.automatic(of: applyingSnapshot(to: resolved.model, catalogKey: key))
-            } else if let entry = ModelCatalogIndex.entry(for: model, catalogKey: key), entry.fromSnapshot {
-                limits[model] = snapshotLimits(entry)
+                limits[model] = AgentModelLimits.automatic(of: ModelResolver.resolving(resolved.model, catalogKey: key))
+            } else if let entry = ModelCatalogIndex.entry(for: model, catalogKey: key) {
+                limits[model] = entryLimits(entry)
             }
         }
         return limits

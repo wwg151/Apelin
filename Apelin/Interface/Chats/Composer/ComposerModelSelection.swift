@@ -28,11 +28,19 @@ struct ComposerModelSelection: Codable, Equatable {
     /// every level except Minimal, which many servers refuse.
     static let customReasoningEfforts: [AgentReasoningEffort] = [.off, .low, .medium, .high, .xhigh, .max]
 
+    /// The levels offered for a listed set, with Minimal left out when the
+    /// provider lists it: kwwk lists it for every model whose provider says
+    /// nothing of it, and many servers refuse it. An empty or off-only list is
+    /// no choice at all.
+    static func catalogEfforts(listed: [AgentReasoningEffort]) -> [AgentReasoningEffort] {
+        listed.contains { $0 != .off } ? listed.filter { $0 != .minimal } : []
+    }
+
     /// The levels the provider lists for `model`, empty when it lists none to choose. Minimal is left out: kwwk
     /// lists it for every model whose provider says nothing of it, and many servers refuse it.
     static func catalogEfforts(for model: String, in account: AgentAccount, in defaults: UserDefaults = .standard) -> [AgentReasoningEffort] {
         let listed = LiveModelLevels.efforts(for: account.provider, model: model, in: defaults) ?? account.reasoningEfforts?[model] ?? []
-        return listed.contains { $0 != .off } ? listed.filter { $0 != .minimal } : []
+        return catalogEfforts(listed: listed)
     }
 
     static func supportedEfforts(for model: String, in account: AgentAccount, limits: AgentModelLimits?, in defaults: UserDefaults = .standard) -> [AgentReasoningEffort] {

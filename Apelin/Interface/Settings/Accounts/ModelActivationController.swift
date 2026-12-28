@@ -8,6 +8,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
     @objc private dynamic var models: [String]
     @objc private dynamic var query = ""
     private var automaticLimits: [String: AgentModelLimits] = [:]
+    private var capabilities: [String: AgentModelCapabilities] = [:]
     private var loader: Task<Void, Never>?
     @objc private dynamic var saving = false
     private var verification: TaskHandle?
@@ -52,6 +53,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
                     try await ApelinService.app.agentModelList(provider: self.account.provider, limitsFor: self.custom.union(self.selected).sorted())
                 }
                 automaticLimits = fetched.limits ?? [:]
+                capabilities = fetched.capabilities ?? [:]
                 models = Array(Set(fetched.models).union(custom).union(selected).subtracting(hidden)).sorted()
                 updateRows()
             } catch { presentNotice(title: "Unable to Fetch Models", message: error.readableMessage) }
@@ -61,9 +63,11 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
     /// The bundled models are on screen already; this adds their automatic limits and, where the account lists
     /// its models live, their thinking levels.
     @objc private dynamic func loadSignInDetails() {
+        let output = models
         loader = Task { [weak self, provider = account.provider] in
-            guard let fetched = try? await ApelinService.app.agentModelList(provider: provider), let self else { return }
+            guard let fetched = try? await ApelinService.app.agentModelList(provider: provider, limitsFor: output), let self else { return }
             automaticLimits = fetched.limits ?? [:]
+            capabilities = fetched.capabilities ?? [:]
             if let efforts = fetched.reasoningEfforts {
                 LiveModelLevels.save(efforts, for: provider)
             }
@@ -146,12 +150,14 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
 
     @objc private dynamic func showLimits(of model: String) {
         guard !saving else { return }
-        let catalogSupportsReasoning = !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
+        let catalog = capabilities[model]
+        let catalogSupportsReasoning = catalog?.reasoning ?? !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
         let page = ModelLimitsController(
             account: account,
             model: model,
             automatic: automaticLimits[model],
             catalogSupportsReasoning: catalogSupportsReasoning,
+            capabilities: catalog,
         )
         page.onSave = { [weak self] in self?.updateRows() }
         navigationController?.pushViewController(page, animated: true)

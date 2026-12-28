@@ -197,9 +197,17 @@ actor AccountDesk {
 
     func models(for provider: AgentProvider, limitsFor asked: [String] = []) async throws -> AgentModelListResponse {
         guard let credentials = try await store.credentials(for: provider.storeID) else { throw ApelinError(.notFound, "Sign in to the provider first.") }
-        guard ProviderModels.usesAPIKey(provider, credentials: credentials) else { return await ProviderModels.signInListing(provider, credentials: credentials) }
+        guard ProviderModels.usesAPIKey(provider, credentials: credentials) else {
+            return await ProviderModels.signInListing(provider, credentials: credentials, limitsFor: asked)
+        }
         let models = try await ProviderModels.fetch(provider, credentials: credentials)
-        return await AgentModelListResponse(models: models, limits: ProviderModels.automaticLimits(provider, credentials: credentials, models: models + asked.prefix(AgentModelListRequest.maximumLimitsAsked)))
+        let wanted = models + Array(asked.prefix(AgentModelListRequest.maximumLimitsAsked))
+        let capabilities = ProviderModels.capabilities(provider, credentials: credentials, models: wanted)
+        return await AgentModelListResponse(
+            models: models,
+            limits: ProviderModels.automaticLimits(provider, credentials: credentials, models: wanted),
+            capabilities: capabilities.isEmpty ? nil : capabilities,
+        )
     }
 
     func activateModels(_ request: AgentModelActivateRequest, taskID: TaskID, reporter: SignInReporter) async throws {

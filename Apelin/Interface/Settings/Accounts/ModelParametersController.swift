@@ -8,6 +8,7 @@ final class ModelParametersController: FormTableController {
     private let account: AgentAccount
     private var models: [String]
     private var automaticLimits: [String: AgentModelLimits] = [:]
+    private var capabilities: [String: AgentModelCapabilities] = [:]
     private var liveEfforts: [String: [AgentReasoningEffort]] = [:]
     private var loader: Task<Void, Never>?
     @objc private dynamic var loaded = false
@@ -51,6 +52,9 @@ final class ModelParametersController: FormTableController {
             if let limits = response?.limits {
                 automaticLimits = limits
             }
+            if let caps = response?.capabilities {
+                capabilities = caps
+            }
             if let efforts = response?.reasoningEfforts {
                 liveEfforts = efforts
                 LiveModelLevels.save(efforts, for: provider)
@@ -71,7 +75,7 @@ final class ModelParametersController: FormTableController {
         let rows: [FormRow] = models.map { model in
             let saved = ModelLimitsStore.limits(for: provider, model: model)
             let automatic = automaticLimits[model]
-            let window = saved?.contextWindow ?? automatic?.contextWindow
+            let window = saved?.contextWindow ?? capabilities[model]?.contextWindow ?? automatic?.contextWindow
             return .value(
                 model, title: model, detail: window.map { String(localized: "\($0.formatted()) tokens") }, style: .value1,
                 detailColor: .secondaryLabel, textLines: 0, detailLines: 1,
@@ -88,13 +92,15 @@ final class ModelParametersController: FormTableController {
     }
 
     private func open(_ model: String) {
-        let catalogSupportsReasoning = !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
-            || !(liveEfforts[model] ?? []).isEmpty
+        let catalog = capabilities[model]
+        let catalogSupportsReasoning = catalog?.reasoning
+            ?? (!ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty || !(liveEfforts[model] ?? []).isEmpty)
         let page = ModelLimitsController(
             account: account,
             model: model,
             automatic: automaticLimits[model],
             catalogSupportsReasoning: catalogSupportsReasoning,
+            capabilities: catalog,
         )
         page.onSave = { [weak self] in self?.updateRows() }
         navigationController?.pushViewController(page, animated: true)

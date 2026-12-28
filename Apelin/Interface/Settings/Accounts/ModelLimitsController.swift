@@ -6,6 +6,7 @@ final class ModelLimitsController: FormTableController {
     private let provider: AgentProvider
     private let model: String
     private let automatic: AgentModelLimits?
+    private let modelCapabilities: AgentModelCapabilities?
     private let catalogSupportsReasoning: Bool
     private let efforts: [AgentReasoningEffort]
     private let tiers: [AgentServiceTier]
@@ -16,16 +17,22 @@ final class ModelLimitsController: FormTableController {
     private let outputField = UITextField()
     private let glyph = "slider.horizontal.3"
 
-    init(account: AgentAccount, model: String, automatic: AgentModelLimits?, catalogSupportsReasoning: Bool) {
+    init(account: AgentAccount, model: String, automatic: AgentModelLimits?, catalogSupportsReasoning: Bool, capabilities: AgentModelCapabilities? = nil) {
         provider = account.provider
         self.model = model
         self.automatic = automatic
-        self.catalogSupportsReasoning = catalogSupportsReasoning
-        efforts = ComposerModelSelection.catalogEfforts(for: model, in: account)
+        modelCapabilities = capabilities
+        let supportsReasoning = capabilities?.reasoning ?? catalogSupportsReasoning
+        self.catalogSupportsReasoning = supportsReasoning
+        if let listed = capabilities?.reasoningEfforts {
+            efforts = ComposerModelSelection.catalogEfforts(listed: listed)
+        } else {
+            efforts = ComposerModelSelection.catalogEfforts(for: model, in: account)
+        }
         tiers = account.serviceTiers?[model] ?? []
         options = ModelLimitsStore.options(for: account.provider, model: model)
         let saved = ModelLimitsStore.limits(for: account.provider, model: model)
-        reasoningEnabled = saved?.reasoning ?? catalogSupportsReasoning
+        reasoningEnabled = saved?.reasoning ?? supportsReasoning
         images = saved?.images
         super.init()
         windowField.text = saved?.contextWindow.map(String.init)
@@ -56,10 +63,52 @@ final class ModelLimitsController: FormTableController {
     }
 
     private var catalogLine: String {
-        guard let automatic else { return String(localized: "Not in Any Catalog") }
-        let figures = [automatic.contextWindow, automatic.maxOutputTokens].compactMap { $0 }.map { String(localized: "\($0.formatted()) tokens") }
-        let name = "\(provider.displayName): \(model)"
-        return figures.isEmpty ? name : name + "\n" + figures.joined(separator: " / ")
+        guard let catalog = modelCapabilities else { return String(localized: "Not in Any Catalog") }
+        let name = catalog.catalogName ?? model
+        let copy: String = switch catalog.source {
+        case "live":
+            String(localized: "Live Provider")
+        case "models.dev":
+            "models.dev"
+        case "family":
+            String(localized: "Inherited from \(name)")
+        default:
+            String(localized: "Built-in Catalog")
+        }
+        var line = copy
+        if catalog.source != "family" {
+            let address = catalog.catalogProvider.flatMap { $0.isEmpty ? nil : "\($0)/\(name)" } ?? name
+            line = String(localized: "\(line), \(address)")
+        }
+        var figures: [String] = []
+        if let window = catalog.contextWindow {
+            figures.append(String(localized: "\(window.formatted()) tokens"))
+        }
+        if let tokens = catalog.maxTokens {
+            figures.append(String(localized: "\(tokens.formatted()) tokens"))
+        }
+        if let wire = catalog.wireAPI, !wire.isEmpty {
+            figures.append(wire)
+        }
+        if !figures.isEmpty {
+            let joined = figures.joined(separator: " / ")
+            line = String(localized: "\(line), \(joined)")
+        }
+        return line
+    }
+
+    /// The catalog figures the fields fill with: what a session resolves the
+    /// model to, and the entry's own where the provider gave none.
+    private var catalogWindow: Int? {
+        automatic?.contextWindow ?? modelCapabilities?.contextWindow
+    }
+
+    private var catalogOutput: Int? {
+        automatic?.maxOutputTokens ?? modelCapabilities?.maxTokens
+    }
+
+    private var catalogImages: Bool {
+        modelCapabilities?.acceptsImages ?? automatic?.images ?? true
     }
 
     private func refreshFigures() {
@@ -67,7 +116,7 @@ final class ModelLimitsController: FormTableController {
             window.flatMap { AgentModelLimits.contextWindowRange.contains($0) ? $0 : nil }
         } else { nil }
         windowField.placeholder = String(localized: "Model's Own")
-        let output = AgentModelLimits.automaticOutput(automatic?.maxOutputTokens, window: typed)
+        let output = AgentModelLimits.automaticOutput(catalogOutput, window: typed)
         if let output, typed != nil {
             outputField.placeholder = String(localized: "Automatic (\(output.formatted()))")
         } else {
@@ -84,9 +133,9 @@ final class ModelLimitsController: FormTableController {
     private func updateSections() {
         var catalog: [FormRow] = [
             .value("entry", title: String(localized: "Catalog Entry"), detail: catalogLine, systemImage: "book",
-                   detailColor: automatic == nil ? .secondaryLabel : .label, textLines: 0, detailLines: 0),
+                   detailColor: modelCapabilities == nil ? .secondaryLabel : .label, textLines: 0, detailLines: 0),
         ]
-        let hasFigures = automatic?.contextWindow != nil || automatic?.maxOutputTokens != nil
+        let hasFigures = catalogWindow != nil || catalogOutput != nil
         catalog.append(.value("follow", title: String(localized: "Apply Catalog Figures"), systemImage: glyph, textLines: 0,
                               toggle: followsCatalog, onToggle: { [weak self] on in
             guard let self else { return }
@@ -94,18 +143,19 @@ final class ModelLimitsController: FormTableController {
                 windowField.text = nil
                 outputField.text = nil
             } else {
-                windowField.text = automatic?.contextWindow.map(String.init)
-                outputField.text = automatic?.maxOutputTokens.map(String.init)
+                windowField.text = catalogWindow.map(String.init)
+                outputField.text = catalogOutput.map(String.init)
                 windowField.becomeFirstResponder()
                 windowField.selectAll(nil)
             }
             refreshFigures()
         }, enabled: hasFigures || !followsCatalog))
         var capabilities: [FormRow] = []
+        let catalogImages = self.catalogImages
         if ![.trae, .traeIntl].contains(provider.kind) {
-            capabilities.append(.toggle("images", title: String(localized: "Takes Images"), systemImage: glyph, isOn: images ?? automatic?.images ?? true) { [weak self] on in
+            capabilities.append(.toggle("images", title: String(localized: "Takes Images"), systemImage: glyph, isOn: images ?? catalogImages) { [weak self] on in
                 guard let self else { return }
-                images = on == automatic?.images ? nil : on
+                images = on == catalogImages ? nil : on
                 updateSections()
             })
         }

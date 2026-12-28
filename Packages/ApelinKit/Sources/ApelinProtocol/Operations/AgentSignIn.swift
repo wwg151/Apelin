@@ -102,8 +102,16 @@ public struct AgentModelListResponse: Codable, Sendable {
     /// The levels of each model in a roster read live from the account, empty for a model that offers none;
     /// nil when `models` is the bundled list or an API key's.
     public var reasoningEfforts: [String: [AgentReasoningEffort]]?
-    public init(models: [String], limits: [String: AgentModelLimits]? = nil, reasoningEfforts: [String: [AgentReasoningEffort]]? = nil) {
+    /// The catalog entry each listed or asked model was read as; absent when
+    /// the worker answered before capabilities were carried.
+    public var capabilities: [String: AgentModelCapabilities]?
+    public init(
+        models: [String], limits: [String: AgentModelLimits]? = nil,
+        reasoningEfforts: [String: [AgentReasoningEffort]]? = nil,
+        capabilities: [String: AgentModelCapabilities]? = nil,
+    ) {
         self.models = models; self.limits = limits; self.reasoningEfforts = reasoningEfforts
+        self.capabilities = capabilities
     }
 }
 

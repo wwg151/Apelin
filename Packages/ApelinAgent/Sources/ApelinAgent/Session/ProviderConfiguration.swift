@@ -73,8 +73,8 @@ enum ProviderResolver {
         guard let resolved else { throw ProviderResolutionError.missingCredentials(storeID) }
         var model = resolved.model
         if let stored {
-            model = ProviderModels.applyingSnapshot(
-                to: model,
+            model = ModelResolver.resolving(
+                model,
                 catalogKey: ProviderModels.snapshotCatalogKey(for: storeID, credentials: stored),
             )
         }

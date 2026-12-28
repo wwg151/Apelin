@@ -85,16 +85,83 @@ struct ProviderSignInTests {
     }
 
     @Test
+    func `a catalog model reports its raw figures while its automatic output keeps the route ceiling`() async throws {
+        let credentials = Self.key()
+        let capabilities = try #require(ProviderModels.capabilities(.openCodeGo, credentials: credentials, models: ["deepseek-v4.1-flash"])["deepseek-v4.1-flash"])
+        #expect(capabilities.source == "catalog" && capabilities.catalogProvider == "opencode-go")
+        #expect(capabilities.catalogName == "deepseek-v4.1-flash" && capabilities.catalogTitle == "DeepSeek V4.1 Flash 1214")
+        #expect(capabilities.contextWindow == 1_000_000 && capabilities.maxTokens == 384_000)
+        #expect(capabilities.reasoning == true)
+        #expect(capabilities.reasoningEfforts?.contains(.off) == true && capabilities.reasoningEfforts?.contains(.high) == true)
+        let limits = await ProviderModels.automaticLimits(.openCodeGo, credentials: credentials, models: ["deepseek-v4.1-flash"])
+        #expect(limits["deepseek-v4.1-flash"]?.contextWindow == 1_000_000)
+        #expect(limits["deepseek-v4.1-flash"]?.maxOutputTokens == OutputTokenPolicy.openAIMaximumOutputTokens)
+        #expect(limits["deepseek-v4.1-flash"]?.maxOutputTokens == 64_000)
+    }
+
+    @Test
+    func `an OpenAI-compatible endpoint adopts gpt-6.2-sol from the built-in catalog and keeps unknown relays plain`() async throws {
+        let row = try #require(ModelsCatalog.model(provider: "azure", id: "gpt-6.2-sol"))
+        for format in AgentOpenAICompatibleAPI.allCases {
+            var extras: [String: KWWKAI.JSONValue] = [
+                "baseUrl": .string("https://relay.example/v1"),
+                "defaultModel": .string("gpt-6.2-sol"),
+            ]
+            if format == .responses {
+                extras["apiFormat"] = .string(AgentOpenAICompatibleAPI.responses.rawValue)
+            }
+            let credentials = Self.key(extras: extras)
+            let capabilities = try #require(ProviderModels.capabilities(.openAICompatible, credentials: credentials, models: ["gpt-6.2-sol"])["gpt-6.2-sol"])
+            #expect(capabilities.source == "catalog" && capabilities.catalogProvider == "azure" && capabilities.catalogName == "gpt-6.2-sol")
+            #expect(capabilities.catalogTitle == row.name && capabilities.contextWindow == 1_050_000 && capabilities.maxTokens == 128_000)
+            #expect(capabilities.acceptsImages == true && capabilities.reasoning == true && capabilities.wireAPI == nil)
+            #expect(capabilities.reasoningEfforts?.contains(.off) == true && capabilities.reasoningEfforts?.contains(.high) == true)
+
+            let limits = await ProviderModels.automaticLimits(.openAICompatible, credentials: credentials, models: ["gpt-6.2-sol"])
+            #expect(limits["gpt-6.2-sol"]?.contextWindow == 1_050_000)
+            let resolved = try await Self.resolve(.openAICompatible(model: "gpt-6.2-sol"), CredentialProviderID.openAICompatible, credentials)
+            #expect(resolved.model.id == "gpt-6.2-sol" && resolved.model.provider == "openai-compatible")
+            #expect(resolved.model.contextWindow == 1_050_000 && resolved.model.maxTokens == 128_000)
+            #expect(resolved.model.reasoning && resolved.model.input == [.text, .image])
+            #expect(resolved.model.thinkingLevelMap == row.thinkingLevelMap)
+            #expect(resolved.model.api == (format == .responses ? "openai-responses" : "openai-completions"))
+            #expect(limits["gpt-6.2-sol"]?.maxOutputTokens == OutputTokenPolicy.automaticLimit(for: resolved.model))
+            #expect(limits["gpt-6.2-sol"]?.images == true)
+        }
+
+        let relay = Self.key(extras: ["baseUrl": .string("https://relay.example/v1"), "defaultModel": .string("relay-model")])
+        #expect(ProviderModels.capabilities(.openAICompatible, credentials: relay, models: ["relay-model"])["relay-model"] == nil)
+        let relayLimits = await ProviderModels.automaticLimits(.openAICompatible, credentials: relay, models: ["relay-model"])
+        #expect(relayLimits["relay-model"] == AgentModelLimits(contextWindow: 131_072, maxOutputTokens: 32000, images: true))
+
+        let endpoint = Self.key(extras: ["baseUrl": .string("https://relay.example/v1"), "defaultModel": .string("gpt-6.2-sol")])
+        let summary = ProviderModels.catalogSummary(.openAICompatible, credentials: endpoint)
+        #expect(summary.models == ["gpt-6.2-sol"])
+        #expect(summary.reasoningEfforts["gpt-6.2-sol"]?.contains(.high) == true)
+        #expect(summary.serviceTiers.isEmpty)
+    }
+
+    @Test
     func `a browser sign-in lists its models with their limits, and live levels where the account has its own list`() async {
         let oauth = OAuthCredentials(access: "session", refresh: "refresh", expires: 0)
         let bundled = await ProviderModels.signInListing(.anthropicOAuth, credentials: oauth) { _, _ in nil }
         #expect(!bundled.models.isEmpty && bundled.models == ProviderModels.list(.anthropicOAuth, credentials: oauth) && bundled.reasoningEfforts == nil)
         #expect(bundled.models.allSatisfy { bundled.limits?[$0]?.images != nil && bundled.limits?[$0]?.contextWindow != nil })
+        #expect(bundled.models.allSatisfy { bundled.capabilities?[$0]?.catalogName != nil })
+        #expect(bundled.capabilities?.values.allSatisfy { $0.reasoningEfforts != nil } == true)
+        let requested = await ProviderModels.signInListing(.anthropicOAuth, credentials: oauth, limitsFor: ["gpt-6.2-sol"]) { _, _ in nil }
+        #expect(requested.capabilities?["gpt-6.2-sol"]?.catalogProvider == "azure" && requested.capabilities?["gpt-6.2-sol"]?.contextWindow == 1_050_000)
+        #expect(requested.capabilities?["gpt-6.2-sol"]?.reasoningEfforts?.contains(.high) == true && requested.limits?["gpt-6.2-sol"]?.contextWindow == 1_050_000)
 
         let live = await ProviderModels.signInListing(.workBuddyAI, credentials: oauth) { _, _ in [Self.liveReasoner, Self.liveReasoner, Self.livePlain] }
         #expect(live.models == ["deep-model", "minimax-m3"])
         #expect(live.reasoningEfforts == ["deep-model": [.off, .low, .high, .max], "minimax-m3": []])
         #expect(live.limits?["deep-model"]?.images == true && live.limits?["minimax-m3"]?.images == false)
+        #expect(live.capabilities?["deep-model"]?.source == "live" && live.capabilities?["deep-model"]?.acceptsImages == true)
+        #expect(live.capabilities?["minimax-m3"]?.source == "live" && live.capabilities?["minimax-m3"]?.acceptsImages == false)
+        #expect(live.capabilities?["deep-model"]?.catalogProvider == "workbuddy-ai" && live.capabilities?["deep-model"]?.wireAPI == "openai-completions")
+        #expect(live.capabilities?["deep-model"]?.reasoningEfforts == [.off, .low, .high, .max])
+        #expect(live.capabilities?["minimax-m3"]?.reasoningEfforts?.isEmpty == true)
     }
 
     private static let liveReasoner = Model(
@@ -200,9 +267,24 @@ struct ProviderSignInTests {
                     extras["imageInput"] = .bool(imageInput)
                 }
                 let got = try await Self.resolve(.openAICompatible(model: id), CredentialProviderID.openAICompatible, Self.key(extras: extras))
-                #expect(got.model.input == (imageInput == false ? [.text] : [.text, .image]) && !got.model.reasoning && got.model.compat?.thinkingFormat == nil && got.model.thinkingLevelMap == nil && got.model.baseURL == base)
+                if id == "deepseek-flash" {
+                    let row = try #require(ModelsCatalog.model(provider: "deepseek", id: "deepseek-flash"))
+                    // An unkeyed endpoint serving the catalog's exact name keeps
+                    // its own image input, and adopts the rest of the row.
+                    #expect(got.model.input == (imageInput == false ? [.text] : [.text, .image]))
+                    #expect(got.model.contextWindow == row.contextWindow && got.model.maxTokens == row.maxTokens)
+                    #expect(got.model.reasoning && got.model.thinkingLevelMap == row.thinkingLevelMap)
+                    #expect(got.model.compat?.thinkingFormat == nil && got.model.baseURL == base)
+                } else {
+                    #expect(got.model.input == (imageInput == false ? [.text] : [.text, .image]) && !got.model.reasoning && got.model.contextWindow == 131_072 && got.model.maxTokens == 32000 && got.model.compat?.thinkingFormat == nil && got.model.thinkingLevelMap == nil && got.model.baseURL == base)
+                }
             }
         }
+        // A name the endpoint composed itself denotes the catalog model, so it
+        // takes the row's images along with its figures.
+        let alias = try await Self.resolve(.openAICompatible(model: "cn:deepseek-flash"), CredentialProviderID.openAICompatible, Self.key(extras: ["baseUrl": .string("https://example.org/v1"), "imageInput": .bool(false)]))
+        let flash = try #require(ModelsCatalog.model(provider: "deepseek", id: "deepseek-flash"))
+        #expect(alias.model.input == [.text, .image] && alias.model.contextWindow == flash.contextWindow && alias.model.maxTokens == flash.maxTokens && alias.model.reasoning)
     }
 
     @Test(arguments: [CredentialProviderID.deepSeek, CredentialProviderID.openAICompatible])
