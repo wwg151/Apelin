@@ -1456,7 +1456,7 @@ actor WeChatChannel {
         guard peer.modelGroup == nil, let provider = peer.provider, let model = peer.model,
               let preferences = try? ModelCatalogPreferences.loadState(in: DataFolder(home: home).root)
         else { return nil }
-        return preferences?.entry(for: provider)?.limits?[model]?.sanitized
+        return preferences.entry(for: provider)?.limits?[model]?.sanitized
     }
 
     private func bind(_ peer: Peer) {

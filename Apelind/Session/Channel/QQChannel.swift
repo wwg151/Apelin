@@ -712,7 +712,7 @@ actor QQChannel {
                 guard model.modelGroup == nil,
                       let preferences = try? ModelCatalogPreferences.loadState(in: DataFolder(home: home).root)
                 else { return nil }
-                return preferences?.entry(for: model.provider)?.limits?[model.model]?.sanitized
+                return preferences.entry(for: model.provider)?.limits?[model.model]?.sanitized
             }()
             var open = AgentOpenRequest(
                 projectName: project, temporaryID: temporaryID, sessionID: sessionID,

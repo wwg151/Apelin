@@ -20,7 +20,7 @@ private final class LiveRosterCache: @unchecked Sendable {
     }
 
     func remove(for storeID: String) {
-        lock.withLock { entries.removeValue(forKey: storeID) }
+        _ = lock.withLock { entries.removeValue(forKey: storeID) }
     }
 }
 

@@ -205,7 +205,7 @@ actor AccountDesk {
             let models = detailsOnly ? [] : try await ProviderModels.fetch(provider, credentials: credentials)
             return await ProviderModels.listing(provider, credentials: credentials, models: models, asked: asked)
         }
-        var live: [Model]?
+        let live: [Model]?
         if detailsOnly, let cached = liveListings[provider], cached.credentials == credentials,
            Date().timeIntervalSince(cached.at) < ProviderModels.liveLifetime {
             live = cached.models
