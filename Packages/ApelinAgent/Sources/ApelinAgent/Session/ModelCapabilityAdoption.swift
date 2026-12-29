@@ -8,7 +8,7 @@ import KWWKAI
 /// them the same way — kwwk's OpenAI-compatible login writes `[.text]`,
 /// 131 072 tokens and 32 000 of reply into each — so `cn:deepseek-v4.1-flash`
 /// arrives as a text-only model with a 32k reply ceiling. The entry the
-/// catalogs hold for the same name knows better, and this is the one place it
+/// catalog holds for the same name knows better, and this is the one place it
 /// is written into the model.
 extension ModelCatalogIndex.Entry {
     /// The model with this entry's figures written into it. Its own name, API,
@@ -28,18 +28,6 @@ extension ModelCatalogIndex.Entry {
         if let reasoning { adopted.reasoning = reasoning }
         if let thinkingLevelMap, !thinkingLevelMap.isEmpty {
             adopted.thinkingLevelMap = thinkingLevelMap
-        } else if fromSnapshot, adopted.reasoning, let efforts, !efforts.isEmpty, model.thinkingLevelMap == nil {
-            // A missing key means allowed in kwwk, not unsupported. Close the
-            // map over the known levels so snapshot-only models cannot send a
-            // level the entry did not list. Keep any native wire mapping.
-            let levels = Set(efforts.map { $0.lowercased() })
-            var mapped: [String: String?] = [:]
-            for level in AgentReasoningEffort.allCases {
-                mapped.updateValue(levels.contains(level.rawValue) ? level.rawValue : nil, forKey: level.rawValue)
-            }
-            mapped.updateValue(levels.contains("none") ? "none" : levels.contains("off") ? "off" : nil, forKey: "off")
-            if !levels.contains("minimal"), levels.contains("low") { mapped["minimal"] = "low" }
-            adopted.thinkingLevelMap = mapped
         }
         return adopted
     }
@@ -55,7 +43,7 @@ extension ModelCatalogIndex.Entry {
             catalogName: id,
             catalogTitle: name,
             catalogProvider: provider,
-            source: source,
+            source: "catalog",
             reasoningEfforts: reasoningEfforts,
         )
     }
@@ -84,7 +72,7 @@ extension ModelCatalogIndex.Entry {
     }
 }
 
-/// Reads a model against the catalogs, then what the app's settings say over
+/// Reads a model against the catalog, then what the app's settings say over
 /// it.
 enum ModelResolver {
     /// The model a conversation talks to: the catalog entry its name finds.
@@ -96,18 +84,17 @@ enum ModelResolver {
         )
     }
 
-    /// The same lookup over explicit tables, so matching and adoption are
-    /// testable without a device's files behind them.
+    /// The same lookup over an explicit table, so matching and adoption are
+    /// testable without a device's catalog behind them.
     static func resolving(
         _ model: Model,
         catalogKey: String?,
         bundled: ModelCatalogIndex.Table,
-        snapshot: ModelCatalogIndex.Table,
     ) -> Model {
         resolving(
             model,
             catalogKey: catalogKey,
-            entry: ModelCatalogIndex.entry(for: model.id, catalogKey: catalogKey, bundled: bundled, snapshot: snapshot),
+            entry: ModelCatalogIndex.entry(for: model.id, catalogKey: catalogKey, bundled: bundled),
         )
     }
 
@@ -117,13 +104,13 @@ enum ModelResolver {
         // The registered route knows its own ceilings (e.g. Claude's OAuth
         // route). A matching bundled row describes the upstream model, not
         // a license to raise the limits of that already-resolved route.
-        if !entry.fromSnapshot, catalogKey?.lowercased() == entry.provider.lowercased(),
+        if catalogKey?.lowercased() == entry.provider.lowercased(),
            model.provider.lowercased() == entry.provider.lowercased(),
            entry.id.caseInsensitiveCompare(model.id) == .orderedSame {
             resolved.contextWindow = model.contextWindow
             resolved.maxTokens = model.maxTokens
         }
-        // An endpoint the catalogs do not key, serving a model under the
+        // An endpoint the catalog does not key, serving a model under the
         // catalog's own exact name, keeps what it says about images: a
         // stranger serving `deepseek-flash` is not DeepSeek, and an entry
         // found only by that name does not make it one. A name the endpoint

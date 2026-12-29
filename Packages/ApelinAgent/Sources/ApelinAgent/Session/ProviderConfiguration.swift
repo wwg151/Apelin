@@ -83,7 +83,7 @@ enum ProviderResolver {
         }
         guard let resolved else { throw ProviderResolutionError.missingCredentials(storeID) }
         let model = resolved.model
-        let key = stored.flatMap { ProviderModels.snapshotCatalogKey(for: storeID, credentials: $0) }
+        let key = stored.flatMap { ProviderModels.catalogKey(for: storeID, credentials: $0) }
         var live: Model?
         if let fresh = try? await manager.credentials(for: storeID) {
             let base = AgentAccountID.base(of: storeID)

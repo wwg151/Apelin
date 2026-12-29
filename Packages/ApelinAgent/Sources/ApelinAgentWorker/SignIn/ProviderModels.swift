@@ -41,23 +41,21 @@ enum ProviderModels {
     }
 
     /// The kwwk model catalog the account's models come from.
-    private static func catalogKey(_ provider: AgentProvider, credentials: OAuthCredentials) -> String? {
-        if provider.kind == .deepSeek || isDeepSeek(credentials) { return "deepseek" }
-        if provider.kind == .openAICompatible { return nil }
-        return providerDescriptor(forStoreId: provider.kind.storeID)?.catalogKey
+    static func catalogKey(_ provider: AgentProvider, credentials: OAuthCredentials) -> String? {
+        catalogKey(for: provider.storeID, credentials: credentials)
     }
 
     /// The catalog key for a stored account, including numbered accounts and
     /// relays that speak DeepSeek's models. A custom OpenAI-compatible endpoint
     /// is not a catalog key: its models are matched across every provider.
-    static func snapshotCatalogKey(for storeID: String, credentials: OAuthCredentials) -> String? {
+    static func catalogKey(for storeID: String, credentials: OAuthCredentials) -> String? {
         let base = AgentAccountID.base(of: storeID)
         if base == CredentialProviderID.deepSeek || isDeepSeek(credentials) { return "deepseek" }
         if CredentialProviderID.isOpenAICompatible(base) { return nil }
         return providerDescriptor(forStoreId: base)?.catalogKey
     }
 
-    /// What the catalogs say about the models asked for: the entry each one is
+    /// What the catalog says about the models asked for: the entry each one is
     /// read as, the levels it offers and the service tiers it lists. Each model
     /// is read exactly as a session reads it, across providers when the account
     /// is a custom OpenAI-compatible endpoint.
@@ -125,9 +123,8 @@ enum ProviderModels {
         let catalogModels = key.map { ModelsCatalog.models(for: $0) } ?? []
         let models = list(catalogModels: catalogModels, credentials: credentials)
         // Each listed model is read exactly as the model list reads it, so a
-        // custom endpoint's model or one only models.dev knows carries the
-        // levels and tiers its catalog entry names, not just the bundled
-        // catalog's rows.
+        // custom endpoint's model carries the levels and tiers its catalog
+        // entry names, not just the bundled catalog's own rows.
         let facts = catalogFacts(provider, credentials: credentials, models: models)
         let live = WorkBuddyRoster.shared.kept(for: provider.storeID)
         let liveEfforts = live.map(reasoningEfforts(of:)) ?? [:]
@@ -213,8 +210,8 @@ enum ProviderModels {
         var seen: Set<String> = []
         let models = listed.filter { !$0.isEmpty && seen.insert($0).inserted }
         // A provider that answers with its own live list is the first catalog:
-        // its figures and levels win over every bundled or downloaded entry, as
-        // they do for a session in Luros. Catalog rows adopt the entry they match.
+        // its figures and levels win over every catalog entry, as they do for
+        // a session in Luros. Catalog rows adopt the entry they match.
         var resolved: [String: Model] = [:]
         for row in rows {
             resolved[row.id] = live == nil ? ModelResolver.resolving(row, catalogKey: key) : row
@@ -318,7 +315,7 @@ enum ProviderModels {
 
     static func automaticLimits(_ provider: AgentProvider, credentials: OAuthCredentials, models: [String]) async -> [String: AgentModelLimits] {
         let manager = OAuthManager(source: DeliveredCredentialSource([provider.storeID: credentials]))
-        let key = snapshotCatalogKey(for: provider.storeID, credentials: credentials)
+        let key = catalogKey(provider, credentials: credentials)
         var limits: [String: AgentModelLimits] = [:]
         for model in models where limits[model] == nil && !model.isEmpty && model.count <= 256 {
             if let resolved = try? await ProviderRegistration.resolve(storeID: provider.storeID, manager: manager, modelOverride: model, primeToken: false) {

@@ -72,8 +72,6 @@ final class ModelLimitsController: FormTableController {
         let copy: String = switch catalog.source {
         case "live":
             String(localized: "Live Provider")
-        case "models.dev":
-            "models.dev"
         case "family":
             String(localized: "Inherited from \(name)")
         default:

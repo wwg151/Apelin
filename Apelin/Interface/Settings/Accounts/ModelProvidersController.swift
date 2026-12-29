@@ -34,8 +34,6 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
             name: .apelinAccountNamesChanged,
             object: nil,
         )
-        NotificationCenter.default.addObserver(self, selector: #selector(regroup), name: ModelCatalogUpdater.didChange, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(reloadAccounts), name: ModelCatalogUpdater.didInstall, object: nil)
         regroup()
     }
 
@@ -75,46 +73,7 @@ final class ModelProvidersController: FormTableController, UISearchResultsUpdati
     }
 
     @objc private dynamic func regroup() {
-        var sections = providerSections()
-        if query.isEmpty { sections.append(catalogSection()) }
-        apply(sections)
-    }
-
-    private func catalogSection() -> FormSection {
-        let updater = ModelCatalogUpdater.shared
-        let detail: String
-        if let catalog = updater.summary {
-            let date = catalog.generatedAt.formatted(date: .abbreviated, time: .shortened)
-            let count = String(localized: "Models: \(catalog.count.formatted())")
-            detail = "\(date)\n\(count)"
-        } else {
-            detail = updater.busy ? String(localized: "Loading…") : String(localized: "Unavailable")
-        }
-        let feedback: String? = switch updater.feedback {
-        case .updated: String(localized: "Model catalog updated.")
-        case .current: String(localized: "The model catalog is up to date.")
-        case .failed: String(localized: "Couldn’t update the model catalog. Try again later.")
-        case nil: nil
-        }
-        let action = updater.busy ? String(localized: "Checking…") : String(localized: "Update Now")
-        return FormSection(
-            "modelCatalog", header: String(localized: "Model Catalog"),
-            footer: String(localized: "Automatic updates check GitHub when you open or return to Apelin. After a successful check, Apelin waits 24 hours."),
-            rows: [
-                .value(
-                    "catalog.date", title: String(localized: "Catalog Date"), detail: detail,
-                    style: .stacked, detailColor: .secondaryLabel, detailLines: 0,
-                ),
-                .value(
-                    "catalog.update", title: action, detail: feedback, style: .subtitle,
-                    textColor: updater.busy ? .secondaryLabel : .tintColor, detailColor: .secondaryLabel,
-                    textLines: 0, detailLines: 0, spinner: updater.busy, enabled: !updater.busy,
-                    a11y: FormAccessibility(label: action, value: feedback, traits: updater.busy ? [.button, .notEnabled] : .button),
-                    onSelect: { updater.update(manual: true) },
-                ),
-                .toggle("catalog.automatic", title: String(localized: "Automatic Updates"), isOn: updater.automatic) { updater.automatic = $0 },
-            ],
-        )
+        apply(providerSections())
     }
 
     private func providerSections() -> [FormSection] {
