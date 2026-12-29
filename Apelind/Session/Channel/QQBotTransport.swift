@@ -4,7 +4,7 @@ import ApelinProtocol
 import Security
 
 /// Native subset of qqbot-connector 1.2.0 and qqbot-nodejs 1.0.4:
-/// QR binding, the official gateway, and passive C2C text replies.
+/// QR binding, the official gateway, and passive or proactive C2C messages.
 struct QQBotTransport: Sendable {
     struct Credential: Codable, Sendable {
         let appID: String
@@ -162,15 +162,36 @@ struct QQBotTransport: Sendable {
         return socket
     }
 
-    func send(_ text: String, owner: String, replyTo id: String, token: String) async throws {
+    func send(_ text: String, owner: String, replyTo id: String?, allowProactive: Bool, token: String) async throws {
         guard Self.validOwner(owner) else { throw Failure.response }
-        // QQ limits each passive reply to a small number of messages.
-        let parts = Self.replyChunks(text)
-        for part in parts {
+        let endpoint = api.appendingPathComponent("v2/users/\(owner)/messages")
+        try await Self.sendReply(text, replyTo: id, allowProactive: allowProactive) { payload in
+            _ = try await post(endpoint, token: token, json: payload)
+        }
+    }
+
+    static func sendReply(_ text: String, replyTo id: String?, allowProactive: Bool,
+                          post: ([String: Any]) async throws -> Void) async throws {
+        guard id != nil || allowProactive else { throw Failure.response }
+        var replyID = id
+        for part in replyChunks(text) {
             try Task.checkCancellation()
-            _ = try await request(api.appendingPathComponent("v2/users/\(owner)/messages"), token: token, post: [
-                "content": part, "msg_type": 0, "msg_id": id, "msg_seq": Int.random(in: 1...65535),
-            ])
+            let payload: [String: Any] = ["content": part, "msg_type": 0]
+            if let replyID {
+                var passive = payload
+                passive["msg_id"] = replyID
+                passive["msg_seq"] = Int.random(in: 1...65535)
+                do {
+                    try await post(passive)
+                    continue
+                } catch let error as APIError where allowProactive && error.isRejection {
+                    // Retry only this rejected chunk, never already-delivered text.
+                    // An ambiguous network timeout is not a refusal.
+                }
+            }
+            replyID = nil
+            try Task.checkCancellation()
+            try await post(payload)
         }
     }
 

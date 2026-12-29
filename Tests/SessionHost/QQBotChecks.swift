@@ -86,6 +86,16 @@ func qqBotChecks() throws {
           "opt-in permits a private sender before the bot has an owner")
     check(QQChannel.allowsDM(from: "guest", owner: "owner", unpaired: true),
           "opt-in also admits a separate sender when a paired owner exists")
+    check(QQChannel.turnWaitSeconds(isPaired: true) == 900 && QQChannel.turnWaitSeconds(isPaired: false) == 240,
+          "only paired chats wait longer than the passive reply window")
+    let expiry = Date(timeIntervalSince1970: 240)
+    check(QQChannel.passiveReplyID("original", expiresAt: expiry, maySendProactively: true,
+                                  now: expiry.addingTimeInterval(-1)) == "original",
+          "a quick paired reply uses its original message ID")
+    check(QQChannel.passiveReplyID("original", expiresAt: expiry, maySendProactively: true, now: expiry) == nil,
+          "a slow paired reply goes proactive at the original message deadline")
+    check(QQChannel.passiveReplyID("guest", expiresAt: nil, maySendProactively: false, now: expiry) == "guest",
+          "guests cannot use proactive replies")
     let help = try frame(#"{"op":0,"t":"C2C_MESSAGE_CREATE","d":{"id":"help","author":{"user_openid":"owner"},"content":"  ／HELP  "}}"#)
     let english = QQChannel.helpReply(to: "/help", language: "en")
     check(english?.contains("Show this guide") == true, "QQ has its own English help")
@@ -163,6 +173,47 @@ func qqPushChecks() async throws {
           "a title-only QQ notification has no Markdown body")
 
     var requests: [[String: Any]] = []
+    let longReply = String(repeating: "a", count: 1500) + String(repeating: "b", count: 1500) + "last"
+    let chunks = QQBotTransport.replyChunks(longReply)
+    let rejection = QQBotTransport.APIError(status: 400, code: 123, message: "Reply no longer available")
+    try await QQBotTransport.sendReply(longReply, replyTo: nil, allowProactive: true) { requests.append($0) }
+    check(requests.compactMap { $0["content"] as? String } == chunks
+          && requests.allSatisfy { $0["msg_id"] == nil && $0["msg_seq"] == nil },
+          "an expired paired reply sends all text chunks proactively without a message ID")
+
+    requests = []
+    try await QQBotTransport.sendReply(longReply, replyTo: "incoming", allowProactive: true) { payload in
+        requests.append(payload)
+        if requests.count == 2 { throw rejection }
+    }
+    check(requests.compactMap { $0["content"] as? String } == [chunks[0], chunks[1], chunks[1], chunks[2]]
+          && requests.prefix(2).allSatisfy { $0["msg_id"] as? String == "incoming" }
+          && requests.dropFirst(2).allSatisfy { $0["msg_id"] == nil && $0["msg_seq"] == nil },
+          "only the rejected chunk and later chunks use proactive delivery")
+
+    requests = []
+    do {
+        try await QQBotTransport.sendReply("guest", replyTo: "incoming", allowProactive: false) { payload in
+            requests.append(payload)
+            throw rejection
+        }
+        check(false, "a rejected guest reply must not go proactive")
+    } catch let error as QQBotTransport.APIError {
+        check(error == rejection && requests.count == 1, "a guest stays on the original passive route")
+    }
+
+    requests = []
+    do {
+        try await QQBotTransport.sendReply("paired", replyTo: "incoming", allowProactive: true) { payload in
+            requests.append(payload)
+            throw URLError(.timedOut)
+        }
+        check(false, "an ambiguous passive send must not go proactive")
+    } catch let error as URLError {
+        check(error.code == .timedOut && requests.count == 1, "a network timeout must not duplicate a reply")
+    }
+
+    requests = []
     let proactiveID = try await QQBotTransport.sendPush("摘要", markdown: markdown, replyTo: nil) { payload in
         requests.append(payload)
         return "proactive"

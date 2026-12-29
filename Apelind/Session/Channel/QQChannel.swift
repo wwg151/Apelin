@@ -39,10 +39,24 @@ actor QQChannel {
 
     private var approvalMode: ApprovalMode { record.approvalMode ?? .confirm }
 
+    static let passiveReplySeconds = 4 * 60
+    static let pairedTurnSeconds = 15 * 60
+
+    static func turnWaitSeconds(isPaired: Bool) -> Int {
+        isPaired ? pairedTurnSeconds : passiveReplySeconds
+    }
+
+    static func passiveReplyID(_ id: String, expiresAt: Date?, maySendProactively: Bool, now: Date) -> String? {
+        if maySendProactively, let expiresAt, now >= expiresAt { return nil }
+        return id
+    }
+
     private struct Turn {
         let messageID: UUID
         let replyID: String
         let sender: String
+        // A guest's original message never grants proactive delivery.
+        let pairedReplyExpiry: Date?
         var sessionID: String?
         var taskID: TaskID?
         var started = false
@@ -450,10 +464,13 @@ actor QQChannel {
         guard !recentIDs.contains(id) else { return }
         recentIDs.append(id)
         if recentIDs.count > 256 { recentIDs.removeFirst() }
-        lastMessageAt = Date()
+        let receivedAt = Date()
+        lastMessageAt = receivedAt
+        let isPaired = sender == record.credential?.owner
+        let pairedReplyExpiry = isPaired ? receivedAt.addingTimeInterval(TimeInterval(Self.passiveReplySeconds)) : nil
         // Guest chats may receive their own replies, never task results.
-        if sender == record.credential?.owner {
-            ownerInbox = (sender, id, Date().addingTimeInterval(240))
+        if let pairedReplyExpiry {
+            ownerInbox = (sender, id, pairedReplyExpiry)
         }
         if let help = Self.helpReply(to: text, language: record.language) {
             sendReply(help, to: id, sender: sender)
@@ -479,15 +496,25 @@ actor QQChannel {
             return
         }
         let messageID = UUID()
-        turn = Turn(messageID: messageID, replyID: id, sender: sender)
+        turn = Turn(messageID: messageID, replyID: id, sender: sender, pairedReplyExpiry: pairedReplyExpiry)
+        let wait = Self.turnWaitSeconds(isPaired: isPaired)
+        // sleep-cancellation: stop and finishTurn cancel the deadline task.
         turnTimeout = Task {
             do {
-                try await Task.sleep(nanoseconds: 240_000_000_000)
+                try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000_000)
                 try check(current)
-                guard turn?.messageID == messageID else { return }
+                guard let active = turn, active.messageID == messageID else { return }
                 submission?.cancel()
-                finishTurn(line("This turn is taking longer than QQ can wait. Continue in Apelin.",
-                                "这轮会话已超过 QQ 回复等待时间，请在 Apelin 中继续。"))
+                if active.pairedReplyExpiry != nil {
+                    let partial = active.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let notice = line("This turn has not finished after 15 minutes. See Apelin for the latest result.",
+                                      "这轮会话等待 15 分钟后仍未结束，请在 Apelin 中查看最新结果。")
+                    // Keep the notice inside the text that fits the QQ chunk limit.
+                    finishTurn(partial.isEmpty ? notice : notice + "\n\n" + partial)
+                } else {
+                    finishTurn(line("This turn is taking longer than QQ can wait. Continue in Apelin.",
+                                    "这轮会话已超过 QQ 回复等待时间，请在 Apelin 中继续。"))
+                }
             } catch { }
         }
         submission = Task { await submit(text, messageID: messageID, generation: current) }
@@ -782,7 +809,7 @@ actor QQChannel {
             if let text = payload?["text"]?.stringValue { active.text = String(text.prefix(6001)) }
         case "approvalRequested":
             let note = line("This turn needs your input in Apelin.", "这轮会话需要你在 Apelin 中确认。")
-            sendReply(note, to: active.replyID, sender: active.sender)
+            sendReply(note, to: active.replyID, sender: active.sender, pairedReplyExpiry: active.pairedReplyExpiry)
         default: break
         }
         turn = active
@@ -793,35 +820,34 @@ actor QQChannel {
         turn = nil
         turnTimeout?.cancel()
         turnTimeout = nil
-        sendReply(text, to: active.replyID, sender: active.sender)
+        sendReply(text, to: active.replyID, sender: active.sender, pairedReplyExpiry: active.pairedReplyExpiry)
     }
 
-    private func sendReply(_ text: String, to id: String, sender: String) {
+    private func sendReply(_ text: String, to id: String, sender: String, pairedReplyExpiry: Date? = nil) {
         guard deliveries.count < 8 else { return }
         let delivery = UUID()
         let current = generation
         deliveries[delivery] = Task {
-            await reply(text, to: id, sender: sender, generation: current)
-            deliveries[delivery] = nil
+            defer { deliveries[delivery] = nil }
+            do {
+                try check(current)
+                guard canReply(to: sender), let credential = record.credential else { return }
+                let token = try await accessToken(credential, generation: current)
+                try check(current)
+                guard canReply(to: sender) else { return }
+                let allowProactive = pairedReplyExpiry != nil && record.credential?.owner == sender
+                let replyID = Self.passiveReplyID(id, expiresAt: pairedReplyExpiry, maySendProactively: allowProactive, now: Date())
+                try await transport.send(text, owner: sender, replyTo: replyID, allowProactive: allowProactive, token: token)
+            } catch is CancellationError {
+                return
+            } catch let error as QQBotTransport.APIError {
+                if current == generation {
+                    NSLog("QQ ClawBot: unable to deliver a reply (HTTP %d, code %d)", error.status, error.code ?? 0)
+                }
+            } catch {
+                if current == generation { NSLog("QQ ClawBot: unable to deliver a reply") }
+            }
         }
-    }
-
-    private func reply(_ text: String, to id: String, sender: String, generation current: UUID) async {
-        guard current == generation, canReply(to: sender) else { return }
-        do {
-            try await deliver(text, to: id, sender: sender, generation: current)
-        } catch {
-            if current == generation { NSLog("QQ ClawBot: unable to deliver a reply") }
-        }
-    }
-
-    private func deliver(_ text: String, to id: String, sender: String, generation current: UUID) async throws {
-        try check(current)
-        guard canReply(to: sender), let credential = record.credential else { throw CancellationError() }
-        let token = try await accessToken(credential, generation: current)
-        try check(current)
-        guard canReply(to: sender) else { throw CancellationError() }
-        try await transport.send(text, owner: sender, replyTo: id, token: token)
     }
 
     static func pushMarkdown(title: String, text: String, content: String?) -> String? {
