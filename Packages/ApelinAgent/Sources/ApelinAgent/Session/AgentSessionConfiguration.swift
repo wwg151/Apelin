@@ -2,7 +2,10 @@ import enum ApelinProtocol.AgentContextBudget
 import struct ApelinProtocol.AgentModelDefaults
 import struct ApelinProtocol.AgentModelGroup
 import struct ApelinProtocol.AgentModelLimits
+import struct ApelinProtocol.AgentModelParameters
 import enum ApelinProtocol.AgentModelWireProtocol
+import enum ApelinProtocol.AgentReasoningEffort
+import enum ApelinProtocol.AgentServiceTier
 import enum ApelinProtocol.AgentProvider
 import enum ApelinProtocol.AgentToolName
 import struct ApelinToolCore.ToolManifestPolicy
@@ -88,6 +91,36 @@ extension AgentModelLimits {
             contextWindow: model.contextWindow > 0 ? model.contextWindow : nil,
             maxOutputTokens: OutputTokenPolicy.automaticLimit(for: model),
             images: model.input.contains(.image),
+        )
+    }
+}
+
+extension AgentModelParameters {
+    init(model: Model) {
+        var limits = AgentModelLimits.automatic(of: model)
+        limits.reasoning = model.reasoning
+        self.init(
+            limits: limits,
+            reasoningEfforts: model.reasoning ? supportedThinkingLevels(model).compactMap { AgentReasoningEffort(rawValue: $0.rawValue) } : [],
+            serviceTiers: (model.compat?.serviceTiers ?? []).compactMap { AgentServiceTier(rawValue: $0.rawValue) },
+            wireAPI: model.api.isEmpty ? nil : model.api,
+        )
+    }
+
+    /// Parameters of a catalog row no route resolved to a model: the row's own
+    /// figures, with the levels it names and no service tiers or wire protocol.
+    init(entry: ModelCatalogIndex.Entry) {
+        let limits = AgentModelLimits(
+            contextWindow: entry.contextWindow.flatMap { $0 > 0 ? $0 : nil },
+            maxOutputTokens: entry.maxTokens.flatMap { $0 > 0 ? $0 : nil },
+            reasoning: entry.reasoning,
+            images: entry.acceptsImages,
+        )
+        self.init(
+            limits: limits.isAutomatic ? nil : limits,
+            reasoningEfforts: entry.reasoningEfforts,
+            serviceTiers: nil,
+            wireAPI: nil,
         )
     }
 }

@@ -13,7 +13,7 @@ struct ComposerModelSelection: Codable, Equatable {
 
     var effort: AgentReasoningEffort? {
         ComposerModelPreferences.effort.flatMap { supportedEfforts.contains($0) ? $0 : nil }
-            ?? [.high, .medium].first(where: supportedEfforts.contains) ?? supportedEfforts.last
+            ?? AgentModelParameters.defaultEffort(in: supportedEfforts)
     }
 
     var tier: AgentServiceTier? {
@@ -26,34 +26,35 @@ struct ComposerModelSelection: Codable, Equatable {
 
     /// Levels offered when a model is set to reason but its catalog lists none:
     /// every level except Minimal, which many servers refuse.
-    static let customReasoningEfforts: [AgentReasoningEffort] = [.off, .low, .medium, .high, .xhigh, .max]
+    static let customReasoningEfforts = AgentModelParameters.customReasoningEfforts
 
     /// The levels offered for a listed set, with Minimal left out when the
     /// provider lists it: kwwk lists it for every model whose provider says
     /// nothing of it, and many servers refuse it. An empty or off-only list is
     /// no choice at all.
     static func catalogEfforts(listed: [AgentReasoningEffort]) -> [AgentReasoningEffort] {
-        listed.contains { $0 != .off } ? listed.filter { $0 != .minimal } : []
+        AgentModelParameters.catalogEfforts(listed)
     }
 
     /// The levels the provider lists for `model`, empty when it lists none to choose. Minimal is left out: kwwk
     /// lists it for every model whose provider says nothing of it, and many servers refuse it.
     static func catalogEfforts(for model: String, in account: AgentAccount, in defaults: UserDefaults = .standard) -> [AgentReasoningEffort] {
-        let listed = LiveModelLevels.efforts(for: account.provider, model: model, in: defaults) ?? account.reasoningEfforts?[model] ?? []
+        let listed = automaticEfforts(for: model, in: account, in: defaults)
         return catalogEfforts(listed: listed)
     }
 
     static func supportedEfforts(for model: String, in account: AgentAccount, limits: AgentModelLimits?, in defaults: UserDefaults = .standard) -> [AgentReasoningEffort] {
-        if limits?.reasoning == false {
-            return []
-        }
+        let automatic = automaticEfforts(for: model, in: account, in: defaults)
         let custom = ModelLimitsStore.options(for: account.provider, model: model, in: defaults).efforts
-        if !custom.isEmpty { return custom }
-        let catalog = catalogEfforts(for: model, in: account, in: defaults)
-        if !catalog.isEmpty {
-            return catalog
-        }
-        return limits?.reasoning == true ? customReasoningEfforts : []
+        return AgentModelParameters.supportedEfforts(reasoningOverride: limits?.reasoning, custom: custom, automatic: automatic)
+    }
+
+    /// Live levels read from the account win over bundled catalog parameters;
+    /// legacy effort maps remain the fallback for cached accounts.
+    private static func automaticEfforts(for model: String, in account: AgentAccount, in defaults: UserDefaults) -> [AgentReasoningEffort] {
+        LiveModelLevels.efforts(for: account.provider, model: model, in: defaults)
+            ?? account.modelParameters?[model]?.reasoningEfforts
+            ?? account.reasoningEfforts?[model] ?? []
     }
 
     static func selection(of model: String, in account: AgentAccount, in defaults: UserDefaults = .standard) -> Self {
@@ -63,7 +64,7 @@ struct ComposerModelSelection: Codable, Equatable {
             provider: account.provider,
             model: model,
             supportedEfforts: supportedEfforts(for: model, in: account, limits: limits, in: defaults),
-            supportedTiers: tiers.isEmpty ? (account.serviceTiers?[model] ?? []) : tiers,
+            supportedTiers: tiers.isEmpty ? (account.modelParameters?[model]?.serviceTiers ?? account.serviceTiers?[model] ?? []) : tiers,
         )
     }
 
@@ -74,16 +75,9 @@ struct ComposerModelSelection: Codable, Equatable {
         let limits = ModelLimitsStore.limits(for: provider, model: model, in: defaults)
         let options = ModelLimitsStore.options(for: provider, model: model, in: defaults)
         let listed = LiveModelLevels.efforts(for: provider, model: model, in: defaults) ?? []
-        let catalog = listed.contains { $0 != .off } ? listed.filter { $0 != .minimal } : []
-        let efforts: [AgentReasoningEffort] = if limits?.reasoning == false {
-            []
-        } else if !options.efforts.isEmpty {
-            options.efforts
-        } else if !catalog.isEmpty {
-            catalog
-        } else {
-            limits?.reasoning == true ? customReasoningEfforts : []
-        }
+        let efforts = AgentModelParameters.supportedEfforts(
+            reasoningOverride: limits?.reasoning, custom: options.efforts, automatic: listed,
+        )
         return Self(provider: provider, model: model, supportedEfforts: efforts, supportedTiers: options.tiers)
     }
 

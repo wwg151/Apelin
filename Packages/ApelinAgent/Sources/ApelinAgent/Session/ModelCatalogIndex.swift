@@ -14,11 +14,11 @@ enum ModelCatalogIndex {
         var id: String
         var provider: String
         var name: String
-        var contextWindow: Int
-        var maxTokens: Int
-        var acceptsImages: Bool
-        var reasoning: Bool
-        var efforts: [String]
+        var contextWindow: Int?
+        var maxTokens: Int?
+        var acceptsImages: Bool?
+        var reasoning: Bool?
+        var efforts: [String]?
         var thinkingLevelMap: [String: String?]?
         var fromSnapshot: Bool
 
@@ -51,22 +51,22 @@ enum ModelCatalogIndex {
         let key = catalogKey?.lowercased()
         // Match official aliases before the cross-provider search can pick a different Flash row.
         let catalogID = key == "deepseek" ? DeepSeekProvider.catalogID(for: id) : id
-        let candidates = ModelIdentity.candidates(catalogID)
-        guard !candidates.isEmpty else { return nil }
         if let key, !key.isEmpty {
-            if let entry = best(in: bundled.byProvider[key] ?? [:], for: candidates)
-                ?? bestByName(in: bundled.byProviderName[key] ?? [:], for: candidates)
-                ?? best(in: snapshot.byProvider[key] ?? [:], for: candidates)
-                ?? bestByName(in: snapshot.byProviderName[key] ?? [:], for: candidates) {
-                return entry
-            }
+            if let entry = exact(in: bundled, provider: key, for: catalogID)
+                ?? exact(in: snapshot, provider: key, for: catalogID) { return entry }
         }
-        if let entry = best(in: bundled.byID, for: candidates)
-            ?? bestByName(in: bundled.byName, for: candidates) {
-            return entry
+        if let entry = exact(in: bundled, provider: nil, for: catalogID)
+            ?? exact(in: snapshot, provider: nil, for: catalogID) { return entry }
+        // Strip only clearly delimited relay namespaces. A suffix such as
+        // '-mini' or '-preview' may name a different model, not an alias.
+        let aliases = ModelIdentity.candidates(catalogID)
+        for alias in aliases {
+            if let key, let entry = named(in: bundled, provider: key, for: alias)
+                ?? named(in: snapshot, provider: key, for: alias) { return entry }
+            if let entry = named(in: bundled, provider: nil, for: alias)
+                ?? named(in: snapshot, provider: nil, for: alias) { return entry }
         }
-        return best(in: snapshot.byID, for: candidates)
-            ?? bestByName(in: snapshot.byName, for: candidates)
+        return nil
     }
 
     static func entries(
@@ -86,40 +86,17 @@ enum ModelCatalogIndex {
 
     // MARK: - Lookup
 
-    private static func best(in rows: [String: Entry], for candidates: [String]) -> Entry? {
-        for candidate in candidates {
-            for stretch in ModelIdentity.stretches(candidate) {
-                if let entry = rows[stretch] { return entry }
-            }
-        }
-        return nil
+    private static func exact(in table: Table, provider: String?, for id: String) -> Entry? {
+        let key = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let provider { return table.byProvider[provider]?[key] }
+        return table.byID[key]?.first
     }
 
-    private static func best(in rows: [String: [Entry]], for candidates: [String]) -> Entry? {
-        for candidate in candidates {
-            for stretch in ModelIdentity.stretches(candidate) {
-                if let entries = rows[stretch], let entry = entries.first { return entry }
-            }
-        }
-        return nil
-    }
-
-    private static func bestByName(in rows: [String: Entry], for candidates: [String]) -> Entry? {
-        for candidate in candidates {
-            for stretch in ModelIdentity.stretches(ModelIdentity.normalized(candidate)) {
-                if let entry = rows[stretch] { return entry }
-            }
-        }
-        return nil
-    }
-
-    private static func bestByName(in rows: [String: [Entry]], for candidates: [String]) -> Entry? {
-        for candidate in candidates {
-            for stretch in ModelIdentity.stretches(ModelIdentity.normalized(candidate)) {
-                if let entries = rows[stretch], let entry = entries.first { return entry }
-            }
-        }
-        return nil
+    private static func named(in table: Table, provider: String?, for id: String) -> Entry? {
+        if let exact = exact(in: table, provider: provider, for: id) { return exact }
+        let key = ModelIdentity.normalized(id)
+        if let provider { return table.byProviderName[provider]?[key] }
+        return table.byName[key]?.first
     }
 
     // MARK: - Tables
@@ -225,11 +202,11 @@ enum ModelCatalogIndex {
                     id: id,
                     provider: provider,
                     name: model.name ?? id,
-                    contextWindow: model.context ?? 0,
-                    maxTokens: model.output ?? 0,
-                    acceptsImages: (model.input ?? []).contains { $0.lowercased() == "image" },
-                    reasoning: model.reasoning ?? false,
-                    efforts: model.efforts ?? [],
+                    contextWindow: model.context,
+                    maxTokens: model.output,
+                    acceptsImages: model.input.map { $0.contains { $0.lowercased() == "image" } },
+                    reasoning: model.reasoning,
+                    efforts: model.efforts,
                     thinkingLevelMap: nil,
                     fromSnapshot: true,
                 ))

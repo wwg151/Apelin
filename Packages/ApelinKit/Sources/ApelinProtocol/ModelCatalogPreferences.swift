@@ -13,7 +13,12 @@ public enum ModelCatalogPreferences {
     public struct ProviderState: Codable, Equatable, Sendable {
         public var enabledModels: [String]
         public var limits: [String: AgentModelLimits]?
+        /// Levels read automatically from the provider's own list, keyed by model;
+        /// an empty array means the model offers none.
         public var reasoningEfforts: [String: [AgentReasoningEffort]]?
+        /// The reader's own list of levels, kept apart from the automatic list so
+        /// none (and Minimal) survives every consumer.
+        public var customReasoningEfforts: [String: [AgentReasoningEffort]]?
         public var serviceTiers: [String: [AgentServiceTier]]?
 
         public init(
@@ -21,12 +26,15 @@ public enum ModelCatalogPreferences {
             limits: [String: AgentModelLimits]? = nil,
             reasoningEfforts: [String: [AgentReasoningEffort]]? = nil,
             serviceTiers: [String: [AgentServiceTier]]? = nil,
+            customReasoningEfforts: [String: [AgentReasoningEffort]]? = nil,
         ) {
             self.enabledModels = ModelCatalogPreferences.normalizedModels(enabledModels)
             let cleanedLimits = limits?.filter { !$0.key.isEmpty && !$0.value.isAutomatic }
             self.limits = cleanedLimits?.isEmpty == false ? cleanedLimits : nil
             let cleanedEfforts = reasoningEfforts?.filter { !$0.key.isEmpty }
             self.reasoningEfforts = cleanedEfforts?.isEmpty == false ? cleanedEfforts : nil
+            let cleanedCustom = customReasoningEfforts?.filter { !$0.key.isEmpty && !$0.value.isEmpty }
+            self.customReasoningEfforts = cleanedCustom?.isEmpty == false ? cleanedCustom : nil
             let cleanedTiers = serviceTiers?.filter { !$0.key.isEmpty && !$0.value.isEmpty }
             self.serviceTiers = cleanedTiers?.isEmpty == false ? cleanedTiers : nil
         }
@@ -72,7 +80,10 @@ public enum ModelCatalogPreferences {
             defer { close(directory) }
             try SafeFile.withLock(in: directory, named: lockFileName, checkMode: false, openFailureIsUnsafe: true) {
                 let normalized = State(providers: state.providers.mapValues {
-                    ProviderState(enabledModels: $0.enabledModels, limits: $0.limits, reasoningEfforts: $0.reasoningEfforts, serviceTiers: $0.serviceTiers)
+                    ProviderState(
+                        enabledModels: $0.enabledModels, limits: $0.limits, reasoningEfforts: $0.reasoningEfforts,
+                        serviceTiers: $0.serviceTiers, customReasoningEfforts: $0.customReasoningEfforts,
+                    )
                 })
                 let data = try JSONCoding.encoder(pretty: true).encode(normalized)
                 guard data.count <= maximumFileBytes else { throw SafeFile.Failure.unsafe }

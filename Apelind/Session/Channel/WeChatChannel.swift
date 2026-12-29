@@ -775,7 +775,7 @@ actor WeChatChannel {
         )
         replies[target.sessionID] = collect(reply, into: replies[target.sessionID])
         do {
-            var request = Self.prompt(for: target, text: Self.promptText(incoming))
+            var request = prompt(for: target, text: Self.promptText(incoming))
             request.attachments = incoming.attachments.isEmpty ? nil : incoming.attachments
             try await deliver(WireRequest(request), descriptors: incoming.descriptors)
         } catch let error as ApelinError where error.code == .notFound {
@@ -1370,6 +1370,7 @@ actor WeChatChannel {
             origin: origin
         )
         request.modelGroup = peer.modelGroup
+        request.modelLimits = modelLimits(for: peer)
         request.asksBeforeScreen = false
         // A phone cannot unlock the screen; the setting stays the app's.
         request.allowsUnlock = false
@@ -1443,10 +1444,19 @@ actor WeChatChannel {
             serviceTier: peer.tier
         )
         request.modelGroup = peer.modelGroup
+        request.modelLimits = modelLimits(for: peer)
         guard let wire = try? WireRequest(request) else { return }
         // A conversation nothing serves now takes its model from the next
         // open, which carries it; the host's refusal is not the phone's.
         _ = await route(wire, [])
+    }
+
+    /// The reader's saved overrides for the peer's own model; a group resolves each member itself.
+    private func modelLimits(for peer: Peer) -> AgentModelLimits? {
+        guard peer.modelGroup == nil, let provider = peer.provider, let model = peer.model,
+              let preferences = try? ModelCatalogPreferences.loadState(in: DataFolder(home: home).root)
+        else { return nil }
+        return preferences?.entry(for: provider)?.limits?[model]?.sanitized
     }
 
     private func bind(_ peer: Peer) {
@@ -1458,7 +1468,7 @@ actor WeChatChannel {
         savePeers()
     }
 
-    private static func prompt(for peer: Peer, text: String) -> AgentPromptRequest {
+    private func prompt(for peer: Peer, text: String) -> AgentPromptRequest {
         var request = AgentPromptRequest(
             sessionID: peer.sessionID,
             text: text,
@@ -1469,6 +1479,7 @@ actor WeChatChannel {
             source: ChatChannel.weChat
         )
         request.modelGroup = peer.modelGroup
+        request.modelLimits = modelLimits(for: peer)
         return request
     }
 

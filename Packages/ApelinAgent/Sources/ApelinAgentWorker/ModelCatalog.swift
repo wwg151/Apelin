@@ -15,8 +15,6 @@ struct ModelSelectionRequest: Sendable, Equatable {
 
 /// Resolves enabled, signed-in models and strictly validates requested model selections without silent fallback.
 enum ModelCatalog {
-    static let customReasoningEfforts: [AgentReasoningEffort] = [.off, .low, .medium, .high, .xhigh, .max]
-
     struct Entry: Sendable, Equatable {
         var provider: AgentProvider
         var account: String?
@@ -45,7 +43,9 @@ enum ModelCatalog {
             for model in models {
                 let limits = providerState?.limits?[model]?.sanitized
                 let efforts = supportedEfforts(for: model, in: account, providerState: providerState, limits: limits)
-                let tiers = providerState?.serviceTiers?[model] ?? account.serviceTiers?[model] ?? []
+                let tiers = providerState?.serviceTiers?[model]
+                    ?? account.modelParameters?[model]?.serviceTiers
+                    ?? account.serviceTiers?[model] ?? []
                 entries.append(Entry(
                     provider: account.provider,
                     account: account.account,
@@ -65,15 +65,11 @@ enum ModelCatalog {
         providerState: ModelCatalogPreferences.ProviderState?,
         limits: AgentModelLimits?,
     ) -> [AgentReasoningEffort] {
-        if limits?.reasoning == false {
-            return []
-        }
-        let listed = providerState?.reasoningEfforts?[model] ?? account.reasoningEfforts?[model] ?? []
-        let catalog = listed.contains { $0 != .off } ? listed.filter { $0 != .minimal } : []
-        if !catalog.isEmpty {
-            return catalog
-        }
-        return limits?.reasoning == true ? customReasoningEfforts : []
+        let custom = providerState?.customReasoningEfforts?[model] ?? []
+        let listed = providerState?.reasoningEfforts?[model]
+            ?? account.modelParameters?[model]?.reasoningEfforts
+            ?? account.reasoningEfforts?[model] ?? []
+        return AgentModelParameters.supportedEfforts(reasoningOverride: limits?.reasoning, custom: custom, automatic: listed)
     }
 
     static func resolveForCreate(
@@ -109,7 +105,7 @@ enum ModelCatalog {
         let defaultEffort: AgentReasoningEffort? = if sameAsCurrent {
             current.reasoningEffort
         } else {
-            [.high, .medium].first(where: entry.supportedEfforts.contains) ?? entry.supportedEfforts.last
+            AgentModelParameters.defaultEffort(in: entry.supportedEfforts)
         }
         let defaultTier: AgentServiceTier? = sameAsCurrent ? current.serviceTier : nil
         let effort = try resolveEffort(request.reasoningEffort, entry: entry, fallback: defaultEffort)
@@ -134,7 +130,7 @@ enum ModelCatalog {
         }
         let entries = available(accounts: accounts, preferences: preferences)
         let entry = try matchEntry(model: model, provider: request.provider, in: entries)
-        let defaultEffort = [.high, .medium].first(where: entry.supportedEfforts.contains) ?? entry.supportedEfforts.last
+        let defaultEffort = AgentModelParameters.defaultEffort(in: entry.supportedEfforts)
         let effort = try resolveEffort(request.reasoningEffort, entry: entry, fallback: defaultEffort)
         let tier = try resolveTier(request.serviceTier, entry: entry, fallback: nil)
         return SessionModelChoice.Choice(

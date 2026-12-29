@@ -528,12 +528,17 @@ actor AgentSession {
         guard let group = modelGroup else { return }
         let path = configuration.network
         let credentials = groupCredentials
+        let root = configuration.dataRoot.url
+        let preferences = try? ModelCatalogPreferences.loadState(in: root)
         agent.authResolver = nil // AgentLoop must not prime or retry a different account.
         groupRouter.install(GroupTurn(
-            group: group, schedule: ModelGroupSchedule(root: configuration.dataRoot.url), network: path,
+            group: group, schedule: ModelGroupSchedule(root: root), network: path,
             resolve: { member in
                 let provider = try AgentWorker.provider(AgentOpenRequest(provider: member.provider, model: member.model))
-                return try await ProviderResolver.resolve(provider, credentials: credentials, network: path)
+                let limits = preferences?.entry(for: member.provider)?.limits?[member.model]?.sanitized
+                var resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: path, wireAPI: limits?.wireAPI)
+                resolved.model = limits?.applied(to: resolved.model) ?? resolved.model
+                return resolved
             }, notify: { [log, journal] wait in
                 if wait == .route { journal.waitingForNetwork() }
                 _ = try? await log.append(wait == .route ? .waitingForNetwork : .reconnecting)
@@ -984,10 +989,15 @@ actor AgentSession {
         } else {
             provider = try AgentWorker.provider(AgentOpenRequest(provider: choice.provider, model: choice.model))
         }
-        let resolved = try await ProviderResolver.resolve(provider, credentials: credentials, network: configuration.network)
+        let preferred = try? ModelCatalogPreferences.loadState(in: configuration.dataRoot.url)
+        let userLimits = preferred?.entry(for: choice.provider)?.limits?[choice.model]?.sanitized
+        var resolved = try await ProviderResolver.resolve(
+            provider, credentials: credentials, network: configuration.network, wireAPI: userLimits?.wireAPI,
+        )
         guard !choice.model.isEmpty, resolved.model.id == choice.model else {
             throw ApelinError(.badRequest, "Model unavailable or changed / 模型不可用或已变化")
         }
+        if let userLimits { resolved.model = userLimits.applied(to: resolved.model) }
         let input = try state.input(batch: batch)
         await runner.setWorkflowStage(state.phase.rawValue, ids: state.steps.map { Set($0.map(\.id)) })
         var tools = runner.agentTools()

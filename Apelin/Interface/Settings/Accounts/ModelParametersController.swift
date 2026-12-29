@@ -9,7 +9,7 @@ final class ModelParametersController: FormTableController {
     private var models: [String]
     private var automaticLimits: [String: AgentModelLimits] = [:]
     private var capabilities: [String: AgentModelCapabilities] = [:]
-    private var liveEfforts: [String: [AgentReasoningEffort]] = [:]
+    private var parameters: [String: AgentModelParameters] = [:]
     private var loader: Task<Void, Never>?
     @objc private dynamic var loaded = false
 
@@ -47,7 +47,7 @@ final class ModelParametersController: FormTableController {
         }
         loader = Task { [weak self, provider = account.provider] in
             let asked = Array(wanted.prefix(AgentModelListRequest.maximumLimitsAsked))
-            let response = try? await ApelinService.app.agentModelList(provider: provider, limitsFor: asked)
+            let response = try? await ApelinService.app.agentModelList(provider: provider, limitsFor: asked, detailsOnly: true)
             guard !Task.isCancelled, let self else { return }
             if let limits = response?.limits {
                 automaticLimits = limits
@@ -55,8 +55,8 @@ final class ModelParametersController: FormTableController {
             if let caps = response?.capabilities {
                 capabilities = caps
             }
+            parameters = response?.modelParameters ?? [:]
             if let efforts = response?.reasoningEfforts {
-                liveEfforts = efforts
                 LiveModelLevels.save(efforts, for: provider)
             }
             loaded = true
@@ -74,8 +74,8 @@ final class ModelParametersController: FormTableController {
         }
         let rows: [FormRow] = models.map { model in
             let saved = ModelLimitsStore.limits(for: provider, model: model)
-            let automatic = automaticLimits[model]
-            let window = saved?.contextWindow ?? capabilities[model]?.contextWindow ?? automatic?.contextWindow
+            let automatic = parameters[model]?.limits ?? automaticLimits[model]
+            let window = saved?.contextWindow ?? automatic?.contextWindow ?? capabilities[model]?.contextWindow
             return .value(
                 model, title: model, detail: window.map { String(localized: "\($0.formatted()) tokens") }, style: .value1,
                 detailColor: .secondaryLabel, textLines: 0, detailLines: 1,
@@ -93,14 +93,17 @@ final class ModelParametersController: FormTableController {
 
     private func open(_ model: String) {
         let catalog = capabilities[model]
-        let catalogSupportsReasoning = catalog?.reasoning
-            ?? (!ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty || !(liveEfforts[model] ?? []).isEmpty)
+        let modelParameters = parameters[model]
+        let catalogSupportsReasoning = modelParameters?.limits?.reasoning
+            ?? catalog?.reasoning
+            ?? !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
         let page = ModelLimitsController(
             account: account,
             model: model,
-            automatic: automaticLimits[model],
+            automatic: modelParameters?.limits ?? automaticLimits[model],
             catalogSupportsReasoning: catalogSupportsReasoning,
             capabilities: catalog,
+            parameters: modelParameters,
         )
         page.onSave = { [weak self] in self?.updateRows() }
         navigationController?.pushViewController(page, animated: true)

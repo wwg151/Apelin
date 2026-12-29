@@ -82,19 +82,21 @@ enum ProviderResolver {
             throw ProviderResolutionError.unresolved(message: ErrorDescription.localized(error.localizedDescription), reason: FailureReason.of(error, hasRoute: network.isSatisfied()))
         }
         guard let resolved else { throw ProviderResolutionError.missingCredentials(storeID) }
-        var model = resolved.model
-        if let stored {
-            model = ModelResolver.resolving(
-                model,
-                catalogKey: ProviderModels.snapshotCatalogKey(for: storeID, credentials: stored),
-            )
+        let model = resolved.model
+        let key = stored.flatMap { ProviderModels.snapshotCatalogKey(for: storeID, credentials: $0) }
+        var live: Model?
+        if let fresh = try? await manager.credentials(for: storeID) {
+            let base = AgentAccountID.base(of: storeID)
+            if let site = WorkBuddySite.site(id: base) {
+                live = await roster.model(model.id, site: site, credentials: fresh, storeID: storeID)
+            } else if let provider = AgentProvider.allCases.first(where: { $0.storeID == base }),
+                      [.trae, .traeIntl, .raccoon].contains(provider) {
+                live = await ProviderModels.liveRoster(provider, credentials: fresh)?.first { $0.id == model.id }
+            }
         }
-        if let site = WorkBuddySite.site(id: AgentAccountID.base(of: storeID)), let fresh = try? await manager.credentials(for: storeID),
-           let live = await roster.model(model.id, site: site, credentials: fresh, storeID: storeID)
-        {
-            model = live
-        }
-        return ResolvedProvider(model: applying(wireAPI: wireAPI, to: model), authResolver: resolved.authResolver, credentials: stored)
+        let effective = live ?? ModelResolver.resolving(model, catalogKey: key)
+        try Task.checkCancellation()
+        return ResolvedProvider(model: applying(wireAPI: wireAPI, to: effective), authResolver: resolved.authResolver, credentials: stored)
     }
 
     static func storedCredentials(_ configuration: ProviderConfiguration, in credentials: any CredentialSource) async throws -> OAuthCredentials? {
@@ -148,7 +150,7 @@ final class WorkBuddyRoster: @unchecked Sendable {
 
 /// Shared provider registration for account verification and sessions (adds DeepSeek & numbered OpenAI-compatible endpoints).
 enum ProviderRegistration {
-    static func resolve(storeID: String, manager: OAuthManager, modelOverride: String? = nil, wireAPI: String? = nil) async throws -> ResolvedAuth? {
+    static func resolve(storeID: String, manager: OAuthManager, modelOverride: String? = nil, wireAPI: String? = nil, primeToken: Bool = true) async throws -> ResolvedAuth? {
         guard let credentials = try await manager.credentials(for: storeID) else { return nil }
         let baseID = AgentAccountID.base(of: storeID)
         if baseID != storeID {
@@ -156,13 +158,13 @@ enum ProviderRegistration {
                 source: AccountAliasedCredentialSource(manager: manager, alias: baseID, target: storeID),
                 providers: KimiIdentity.refreshers(for: baseID, recordedIn: credentials),
             )
-            return try await register(baseID, credentials: credentials, manager: scoped, modelOverride: modelOverride, wireAPI: wireAPI)
+            return try await register(baseID, credentials: credentials, manager: scoped, modelOverride: modelOverride, wireAPI: wireAPI, primeToken: primeToken)
         }
-        return try await register(baseID, credentials: credentials, manager: manager, modelOverride: modelOverride, wireAPI: wireAPI)
+        return try await register(baseID, credentials: credentials, manager: manager, modelOverride: modelOverride, wireAPI: wireAPI, primeToken: primeToken)
     }
 
     /// Strip only the account suffix before routing; numbered endpoints remain distinct.
-    private static func register(_ storeID: String, credentials: OAuthCredentials, manager: OAuthManager, modelOverride: String?, wireAPI: String?) async throws -> ResolvedAuth? {
+    private static func register(_ storeID: String, credentials: OAuthCredentials, manager: OAuthManager, modelOverride: String?, wireAPI: String?, primeToken: Bool) async throws -> ResolvedAuth? {
         if storeID == CredentialProviderID.deepSeek {
             let id = modelOverride ?? DeepSeekProvider.extra("defaultModel", in: credentials) ?? DeepSeekProvider.defaultModel
             let base = DeepSeekProvider.extra("baseUrl", in: credentials) ?? DeepSeekProvider.baseURL
@@ -190,10 +192,10 @@ enum ProviderRegistration {
             try await registerStored(
                 storeId: CredentialProviderID.openAICompatible,
                 manager: OAuthManager(source: DeliveredCredentialSource([CredentialProviderID.openAICompatible: credentials])),
-                modelOverride: modelOverride,
+                modelOverride: modelOverride, primeToken: primeToken,
             )
         } else {
-            try await registerStored(storeId: storeID, manager: manager, modelOverride: modelOverride)
+            try await registerStored(storeId: storeID, manager: manager, modelOverride: modelOverride, primeToken: primeToken)
         }
         guard let resolved = registered else { return nil }
         let compatible = CredentialProviderID.isOpenAICompatible(storeID)

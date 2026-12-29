@@ -16,33 +16,30 @@ extension ModelCatalogIndex.Entry {
     /// entry knows better changes.
     func adopting(into model: Model) -> Model {
         var adopted = model
-        if contextWindow > 0 {
+        if let contextWindow, contextWindow > 0 {
             adopted.contextWindow = contextWindow
         }
-        if model.api != "chatgpt-codex", maxTokens > 0 {
+        if model.api != "chatgpt-codex", let maxTokens, maxTokens > 0 {
             adopted.maxTokens = maxTokens
         }
-        var input: [InputModality] = [.text]
-        if acceptsImages {
-            input.append(.image)
+        if let acceptsImages, acceptsImages != model.input.contains(.image) {
+            adopted.input = acceptsImages ? model.input + [.image] : model.input.filter { $0 != .image }
         }
-        adopted.input = input
-        adopted.reasoning = reasoning
+        if let reasoning { adopted.reasoning = reasoning }
         if let thinkingLevelMap, !thinkingLevelMap.isEmpty {
             adopted.thinkingLevelMap = thinkingLevelMap
-        } else if fromSnapshot, reasoning, !efforts.isEmpty {
-            let normalized = Set(efforts.map { $0.lowercased() })
-            if !normalized.contains("none"), !normalized.contains("off") {
-                var synthesized: [String: String?] = ["off": nil]
-                for effort in efforts {
-                    let key = effort.lowercased()
-                    synthesized[key] = key
-                }
-                if !normalized.contains("minimal"), normalized.contains("low") {
-                    synthesized["minimal"] = "low"
-                }
-                adopted.thinkingLevelMap = synthesized
+        } else if fromSnapshot, adopted.reasoning, let efforts, !efforts.isEmpty, model.thinkingLevelMap == nil {
+            // A missing key means allowed in kwwk, not unsupported. Close the
+            // map over the known levels so snapshot-only models cannot send a
+            // level the entry did not list. Keep any native wire mapping.
+            let levels = Set(efforts.map { $0.lowercased() })
+            var mapped: [String: String?] = [:]
+            for level in AgentReasoningEffort.allCases {
+                mapped.updateValue(levels.contains(level.rawValue) ? level.rawValue : nil, forKey: level.rawValue)
             }
+            mapped.updateValue(levels.contains("none") ? "none" : levels.contains("off") ? "off" : nil, forKey: "off")
+            if !levels.contains("minimal"), levels.contains("low") { mapped["minimal"] = "low" }
+            adopted.thinkingLevelMap = mapped
         }
         return adopted
     }
@@ -51,8 +48,8 @@ extension ModelCatalogIndex.Entry {
     /// figures.
     var capabilities: AgentModelCapabilities {
         AgentModelCapabilities(
-            contextWindow: contextWindow > 0 ? contextWindow : nil,
-            maxTokens: maxTokens > 0 ? maxTokens : nil,
+            contextWindow: contextWindow.flatMap { $0 > 0 ? $0 : nil },
+            maxTokens: maxTokens.flatMap { $0 > 0 ? $0 : nil },
             acceptsImages: acceptsImages,
             reasoning: reasoning,
             catalogName: id,
@@ -66,8 +63,9 @@ extension ModelCatalogIndex.Entry {
     /// The levels Apelin offers for the model this entry describes: those the
     /// catalog lists, and `off` for a model that thinks before it answers. A
     /// model that does not reason is offered none.
-    var reasoningEfforts: [AgentReasoningEffort] {
-        guard reasoning else { return [] }
+    var reasoningEfforts: [AgentReasoningEffort]? {
+        if reasoning == false { return [] }
+        guard let efforts else { return nil }
         var levels: [AgentReasoningEffort] = []
         for effort in efforts {
             switch effort.lowercased() {
@@ -113,9 +111,18 @@ enum ModelResolver {
         )
     }
 
-    private static func resolving(_ model: Model, catalogKey: String?, entry: ModelCatalogIndex.Entry?) -> Model {
+    static func resolving(_ model: Model, catalogKey: String?, entry: ModelCatalogIndex.Entry?) -> Model {
         guard let entry else { return model }
         var resolved = entry.adopting(into: model)
+        // The registered route knows its own ceilings (e.g. Claude's OAuth
+        // route). A matching bundled row describes the upstream model, not
+        // a license to raise the limits of that already-resolved route.
+        if !entry.fromSnapshot, catalogKey?.lowercased() == entry.provider.lowercased(),
+           model.provider.lowercased() == entry.provider.lowercased(),
+           entry.id.caseInsensitiveCompare(model.id) == .orderedSame {
+            resolved.contextWindow = model.contextWindow
+            resolved.maxTokens = model.maxTokens
+        }
         // An endpoint the catalogs do not key, serving a model under the
         // catalog's own exact name, keeps what it says about images: a
         // stranger serving `deepseek-flash` is not DeepSeek, and an entry

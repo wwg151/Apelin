@@ -22,6 +22,7 @@ actor AccountDesk {
     private let timeoutSeconds: Double
     private let verifyKey: @Sendable (AgentProvider, OAuthCredentials, String?) async throws -> Void
     private var keyVerification: (run: SignInRun, task: Task<Void, Error>)?, running: SignInRun?, retiredSignInsLookedFor = false
+    private var liveListings: [AgentProvider: (credentials: OAuthCredentials, models: [Model], at: Date)] = [:]
 
     init(
         store: any CredentialSource, login: @escaping SignInLogin = KWWKSignIn.login,
@@ -54,6 +55,7 @@ actor AccountDesk {
                     account.models = summary.models
                     account.reasoningEfforts = summary.reasoningEfforts
                     account.serviceTiers = summary.serviceTiers
+                    account.modelParameters = summary.modelParameters.isEmpty ? nil : summary.modelParameters
                     account.usesAPIKey = ProviderModels.usesAPIKey(provider, credentials: credentials) ? true : nil
                 }
                 accounts.append(account)
@@ -129,6 +131,8 @@ actor AccountDesk {
 
     func signOut(_ provider: AgentProvider) async throws {
         if running?.provider == provider { await stopRunning() }
+        liveListings.removeValue(forKey: provider)
+        ProviderModels.forgetLiveRoster(for: provider)
         do { try await store.remove(provider.storeID) }
         catch { throw ApelinError(.internal, "Unable to remove the saved sign-in: \(error.localizedDescription). Try again.") }
     }
@@ -195,19 +199,24 @@ actor AccountDesk {
         }
     }
 
-    func models(for provider: AgentProvider, limitsFor asked: [String] = []) async throws -> AgentModelListResponse {
+    func models(for provider: AgentProvider, limitsFor asked: [String] = [], detailsOnly: Bool = false) async throws -> AgentModelListResponse {
         guard let credentials = try await store.credentials(for: provider.storeID) else { throw ApelinError(.notFound, "Sign in to the provider first.") }
-        guard ProviderModels.usesAPIKey(provider, credentials: credentials) else {
-            return await ProviderModels.signInListing(provider, credentials: credentials, limitsFor: asked)
+        if ProviderModels.usesAPIKey(provider, credentials: credentials) {
+            let models = detailsOnly ? [] : try await ProviderModels.fetch(provider, credentials: credentials)
+            return await ProviderModels.listing(provider, credentials: credentials, models: models, asked: asked)
         }
-        let models = try await ProviderModels.fetch(provider, credentials: credentials)
-        let wanted = models + Array(asked.prefix(AgentModelListRequest.maximumLimitsAsked))
-        let capabilities = ProviderModels.capabilities(provider, credentials: credentials, models: wanted)
-        return await AgentModelListResponse(
-            models: models,
-            limits: ProviderModels.automaticLimits(provider, credentials: credentials, models: wanted),
-            capabilities: capabilities.isEmpty ? nil : capabilities,
-        )
+        var live: [Model]?
+        if detailsOnly, let cached = liveListings[provider], cached.credentials == credentials,
+           Date().timeIntervalSince(cached.at) < ProviderModels.liveLifetime {
+            live = cached.models
+        } else {
+            let fetched = await ProviderModels.liveRoster(provider, credentials: credentials)
+            if let fetched, (try? await store.credentials(for: provider.storeID)) == credentials {
+                liveListings[provider] = (credentials, fetched, Date())
+            }
+            live = fetched
+        }
+        return await ProviderModels.signInListing(provider, credentials: credentials, limitsFor: asked) { _, _ in live }
     }
 
     func activateModels(_ request: AgentModelActivateRequest, taskID: TaskID, reporter: SignInReporter) async throws {
@@ -332,6 +341,8 @@ actor AccountDesk {
             try Task.checkCancellation()
             do { try await store.store(signedIn, for: run.provider.storeID) }
             catch { throw ApelinError(.internal, "Unable to save your sign-in: \(error.localizedDescription). Try again.") }
+            liveListings.removeValue(forKey: run.provider)
+            ProviderModels.forgetLiveRoster(for: run.provider)
             reporter.finish(taskID, .succeeded, "You are signed in.")
         } catch {
             reporter.finish(taskID, run.isCancelled ? .cancelled : Self.state(of: error), Self.message(error))

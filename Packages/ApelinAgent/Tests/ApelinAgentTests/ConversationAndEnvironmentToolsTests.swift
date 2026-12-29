@@ -198,6 +198,37 @@ struct ConversationAndEnvironmentToolsTests {
     }
 
     @Test
+    func `model catalog applies custom reasoning levels apart from automatic ones`() {
+        let account = AgentAccount(
+            provider: .openAI, method: .apiKey, signedIn: true, models: ["gpt-custom"], usesAPIKey: true,
+        )
+        let automatic = ModelCatalogPreferences.State(providers: [
+            AgentProvider.openAI.rawValue: .init(
+                enabledModels: ["gpt-custom"],
+                reasoningEfforts: ["gpt-custom": [.off, .low, .minimal, .high]],
+            ),
+        ])
+        #expect(ModelCatalog.available(accounts: [account], preferences: automatic).first?.supportedEfforts == [.off, .low, .high])
+
+        let custom = ModelCatalogPreferences.State(providers: [
+            AgentProvider.openAI.rawValue: .init(
+                enabledModels: ["gpt-custom"],
+                reasoningEfforts: ["gpt-custom": [.low, .high]],
+                customReasoningEfforts: ["gpt-custom": [.off, .minimal]],
+            ),
+        ])
+        #expect(ModelCatalog.available(accounts: [account], preferences: custom).first?.supportedEfforts == [.off, .minimal])
+
+        let disabled = ModelCatalogPreferences.State(providers: [
+            AgentProvider.openAI.rawValue: .init(
+                enabledModels: ["gpt-custom"], limits: ["gpt-custom": AgentModelLimits(reasoning: false)],
+                customReasoningEfforts: ["gpt-custom": [.off, .minimal]],
+            ),
+        ])
+        #expect(ModelCatalog.available(accounts: [account], preferences: disabled).first?.supportedEfforts == [])
+    }
+
+    @Test
     func `toolchain setup, SDK import, self-test, and project_set_environment validation & rebinding`() async throws {
         let h = try ToolHarness(mode: .confirm, decision: .approve(.once))
         defer { h.remove() }

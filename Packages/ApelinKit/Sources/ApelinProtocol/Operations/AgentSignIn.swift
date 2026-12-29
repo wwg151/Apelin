@@ -40,6 +40,7 @@ public struct AgentAccount: Codable, Sendable, Equatable {
     public var usesAPIKey: Bool?
     public var reasoningEfforts: [String: [AgentReasoningEffort]]?
     public var serviceTiers: [String: [AgentServiceTier]]?
+    public var modelParameters: [String: AgentModelParameters]?
     public var isAPIKeyAccount: Bool {
         usesAPIKey ?? (method == .apiKey)
     }
@@ -48,11 +49,12 @@ public struct AgentAccount: Codable, Sendable, Equatable {
         provider: AgentProvider, method: AgentSignInMethod, alternativeMethods: [AgentSignInMethod]? = nil,
         signedIn: Bool, account: String? = nil, expiresAt: Date? = nil, models: [String]? = nil,
         usesAPIKey: Bool? = nil, reasoningEfforts: [String: [AgentReasoningEffort]]? = nil,
-        serviceTiers: [String: [AgentServiceTier]]? = nil,
+        serviceTiers: [String: [AgentServiceTier]]? = nil, modelParameters: [String: AgentModelParameters]? = nil,
     ) {
         self.provider = provider; self.method = method; self.alternativeMethods = alternativeMethods
         self.signedIn = signedIn; self.account = account; self.expiresAt = expiresAt; self.models = models
         self.usesAPIKey = usesAPIKey; self.reasoningEfforts = reasoningEfforts; self.serviceTiers = serviceTiers
+        self.modelParameters = modelParameters
     }
 }
 
@@ -91,8 +93,10 @@ public struct AgentModelListRequest: OperationRequest {
     public static let maximumLimitsAsked = 256
     public var provider: AgentProvider
     public var limitsFor: [String]?
-    public init(provider: AgentProvider, limitsFor: [String]? = nil) {
-        self.provider = provider; self.limitsFor = limitsFor
+    /// When true, resolve only the named models; no API-key roster request is needed.
+    public var detailsOnly: Bool?
+    public init(provider: AgentProvider, limitsFor: [String]? = nil, detailsOnly: Bool? = nil) {
+        self.provider = provider; self.limitsFor = limitsFor; self.detailsOnly = detailsOnly
     }
 }
 
@@ -105,13 +109,15 @@ public struct AgentModelListResponse: Codable, Sendable {
     /// The catalog entry each listed or asked model was read as; absent when
     /// the worker answered before capabilities were carried.
     public var capabilities: [String: AgentModelCapabilities]?
+    public var modelParameters: [String: AgentModelParameters]?
     public init(
         models: [String], limits: [String: AgentModelLimits]? = nil,
         reasoningEfforts: [String: [AgentReasoningEffort]]? = nil,
         capabilities: [String: AgentModelCapabilities]? = nil,
+        modelParameters: [String: AgentModelParameters]? = nil,
     ) {
         self.models = models; self.limits = limits; self.reasoningEfforts = reasoningEfforts
-        self.capabilities = capabilities
+        self.capabilities = capabilities; self.modelParameters = modelParameters
     }
 }
 
@@ -173,8 +179,8 @@ public extension ApelinService {
         try await send(AgentAPIConfigurationRequest(provider: provider))
     }
 
-    func agentModelList(provider: AgentProvider, limitsFor: [String]? = nil) async throws -> AgentModelListResponse {
-        try await send(AgentModelListRequest(provider: provider, limitsFor: limitsFor))
+    func agentModelList(provider: AgentProvider, limitsFor: [String]? = nil, detailsOnly: Bool? = nil) async throws -> AgentModelListResponse {
+        try await send(AgentModelListRequest(provider: provider, limitsFor: limitsFor, detailsOnly: detailsOnly))
     }
 
     func agentModelActivate(provider: AgentProvider, models: [String]) async throws -> TaskHandle {

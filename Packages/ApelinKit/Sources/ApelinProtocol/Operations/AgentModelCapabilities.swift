@@ -1,5 +1,44 @@
 import Foundation
 
+/// Parameters of the automatic request model, not the raw catalog row or a
+/// user override. Some fields may still be unknown or omitted by a transport.
+public struct AgentModelParameters: Codable, Sendable, Equatable, Hashable {
+    public var limits: AgentModelLimits?
+    public var reasoningEfforts: [AgentReasoningEffort]?
+    public var serviceTiers: [AgentServiceTier]?
+    public var wireAPI: String?
+
+    public init(
+        limits: AgentModelLimits? = nil, reasoningEfforts: [AgentReasoningEffort]? = nil,
+        serviceTiers: [AgentServiceTier]? = nil, wireAPI: String? = nil,
+    ) {
+        self.limits = limits
+        self.reasoningEfforts = reasoningEfforts
+        self.serviceTiers = serviceTiers
+        self.wireAPI = wireAPI
+    }
+
+    public static let customReasoningEfforts: [AgentReasoningEffort] = [.off, .low, .medium, .high, .xhigh, .max]
+
+    public static func catalogEfforts(_ listed: [AgentReasoningEffort]) -> [AgentReasoningEffort] {
+        let levels = listed.filter { $0 != .minimal }
+        return levels.contains { $0 != .off } ? levels : []
+    }
+
+    public static func supportedEfforts(
+        reasoningOverride: Bool?, custom: [AgentReasoningEffort] = [], automatic: [AgentReasoningEffort],
+    ) -> [AgentReasoningEffort] {
+        if reasoningOverride == false { return [] }
+        if !custom.isEmpty { return custom }
+        let levels = catalogEfforts(automatic)
+        return !levels.isEmpty ? levels : reasoningOverride == true ? customReasoningEfforts : []
+    }
+
+    public static func defaultEffort(in efforts: [AgentReasoningEffort]) -> AgentReasoningEffort? {
+        [.high, .medium].first(where: efforts.contains) ?? efforts.last
+    }
+}
+
 /// What a model was read as: the catalog entry a conversation found for it,
 /// and the figures that entry gave, so the settings page can show them beside
 /// the app's own.

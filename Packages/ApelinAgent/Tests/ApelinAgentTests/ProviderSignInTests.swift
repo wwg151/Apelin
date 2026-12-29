@@ -97,6 +97,14 @@ struct ProviderSignInTests {
         #expect(limits["deepseek-v4.1-flash"]?.contextWindow == 1_000_000)
         #expect(limits["deepseek-v4.1-flash"]?.maxOutputTokens == OutputTokenPolicy.openAIMaximumOutputTokens)
         #expect(limits["deepseek-v4.1-flash"]?.maxOutputTokens == 64_000)
+        let listed = await ProviderModels.listing(.openCodeGo, credentials: credentials, models: ["deepseek-v4.1-flash"])
+        let parameters = try #require(listed.modelParameters?["deepseek-v4.1-flash"])
+        #expect(listed.models == ["deepseek-v4.1-flash"] && listed.limits?["deepseek-v4.1-flash"] == limits["deepseek-v4.1-flash"])
+        #expect(parameters.limits?.contextWindow == 1_000_000 && parameters.limits?.maxOutputTokens == 64_000)
+        #expect(parameters.limits?.reasoning == true && parameters.reasoningEfforts?.contains(.high) == true)
+        #expect(parameters.wireAPI?.isEmpty == false)
+        let details = await ProviderModels.listing(.openCodeGo, credentials: credentials, models: [], asked: ["deepseek-v4.1-flash"])
+        #expect(details.models.isEmpty && details.modelParameters?["deepseek-v4.1-flash"] == parameters)
     }
 
     @Test
@@ -152,10 +160,15 @@ struct ProviderSignInTests {
         let requested = await ProviderModels.signInListing(.anthropicOAuth, credentials: oauth, limitsFor: ["gpt-6.2-sol"]) { _, _ in nil }
         #expect(requested.capabilities?["gpt-6.2-sol"]?.catalogProvider == "azure" && requested.capabilities?["gpt-6.2-sol"]?.contextWindow == 1_050_000)
         #expect(requested.capabilities?["gpt-6.2-sol"]?.reasoningEfforts?.contains(.high) == true && requested.limits?["gpt-6.2-sol"]?.contextWindow == 1_050_000)
+        #expect(requested.modelParameters?["gpt-6.2-sol"]?.limits?.contextWindow == 1_050_000 && requested.modelParameters?["gpt-6.2-sol"]?.reasoningEfforts?.contains(.high) == true)
+        #expect(bundled.modelParameters?.count == bundled.models.count && bundled.modelParameters?.values.allSatisfy { $0.limits?.contextWindow != nil && $0.reasoningEfforts != nil } == true)
 
         let live = await ProviderModels.signInListing(.workBuddyAI, credentials: oauth) { _, _ in [Self.liveReasoner, Self.liveReasoner, Self.livePlain] }
         #expect(live.models == ["deep-model", "minimax-m3"])
         #expect(live.reasoningEfforts == ["deep-model": [.off, .low, .high, .max], "minimax-m3": []])
+        #expect(live.modelParameters?["deep-model"]?.limits?.reasoning == true && live.modelParameters?["deep-model"]?.reasoningEfforts == [.off, .low, .high, .max])
+        #expect(live.modelParameters?["deep-model"]?.wireAPI == "openai-completions" && live.modelParameters?["deep-model"]?.limits?.images == true)
+        #expect(live.modelParameters?["minimax-m3"]?.limits?.reasoning == false && live.modelParameters?["minimax-m3"]?.reasoningEfforts == [])
         #expect(live.limits?["deep-model"]?.images == true && live.limits?["minimax-m3"]?.images == false)
         #expect(live.capabilities?["deep-model"]?.source == "live" && live.capabilities?["deep-model"]?.acceptsImages == true)
         #expect(live.capabilities?["minimax-m3"]?.source == "live" && live.capabilities?["minimax-m3"]?.acceptsImages == false)

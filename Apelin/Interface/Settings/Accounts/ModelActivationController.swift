@@ -9,6 +9,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
     @objc private dynamic var query = ""
     private var automaticLimits: [String: AgentModelLimits] = [:]
     private var capabilities: [String: AgentModelCapabilities] = [:]
+    private var parameters: [String: AgentModelParameters] = [:]
     private var loader: Task<Void, Never>?
     @objc private dynamic var saving = false
     private var verification: TaskHandle?
@@ -54,6 +55,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
                 }
                 automaticLimits = fetched.limits ?? [:]
                 capabilities = fetched.capabilities ?? [:]
+                parameters = fetched.modelParameters ?? [:]
                 models = Array(Set(fetched.models).union(custom).union(selected).subtracting(hidden)).sorted()
                 updateRows()
             } catch { presentNotice(title: "Unable to Fetch Models", message: error.readableMessage) }
@@ -68,6 +70,7 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
             guard let fetched = try? await ApelinService.app.agentModelList(provider: provider, limitsFor: output), let self else { return }
             automaticLimits = fetched.limits ?? [:]
             capabilities = fetched.capabilities ?? [:]
+            parameters = fetched.modelParameters ?? [:]
             if let efforts = fetched.reasoningEfforts {
                 LiveModelLevels.save(efforts, for: provider)
             }
@@ -151,13 +154,16 @@ final class ModelActivationController: FormTableController, UISearchResultsUpdat
     @objc private dynamic func showLimits(of model: String) {
         guard !saving else { return }
         let catalog = capabilities[model]
-        let catalogSupportsReasoning = catalog?.reasoning ?? !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
+        let modelParameters = parameters[model]
+        let catalogSupportsReasoning = modelParameters?.limits?.reasoning
+            ?? catalog?.reasoning ?? !ComposerModelSelection.catalogEfforts(for: model, in: account).isEmpty
         let page = ModelLimitsController(
             account: account,
             model: model,
-            automatic: automaticLimits[model],
+            automatic: modelParameters?.limits ?? automaticLimits[model],
             catalogSupportsReasoning: catalogSupportsReasoning,
             capabilities: catalog,
+            parameters: modelParameters,
         )
         page.onSave = { [weak self] in self?.updateRows() }
         navigationController?.pushViewController(page, animated: true)

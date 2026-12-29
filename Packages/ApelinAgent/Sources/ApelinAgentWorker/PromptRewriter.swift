@@ -20,14 +20,30 @@ enum PromptRewriter {
         let given = request.instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let prompt = given.isEmpty ? try instructions(home: home, installRoot: installRoot) : given
         let configuration = try AgentWorker.provider(AgentOpenRequest(provider: request.provider, model: request.model))
+        let preferences = try? ModelCatalogPreferences.loadState(in: ApelinDataRoot(home: home).url)
+        let initial = request.model.flatMap { Self.savedLimits(for: request.provider, model: $0, in: preferences) }
         let cancellation = CancellationHandle()
         return try await Deadline.within(.seconds(45)) {
             try await withTaskCancellationHandler {
-                let resolved = try await ProviderResolver.resolve(configuration, credentials: credentials)
-                let auth = try await resolved.authResolver?(resolved.model, nil)
+                var resolved = try await ProviderResolver.resolve(
+                    configuration, credentials: credentials, wireAPI: initial?.wireAPI,
+                )
+                let saved: AgentModelLimits?
+                if request.model == nil {
+                    saved = Self.savedLimits(for: request.provider, model: resolved.model.id, in: preferences)
+                    if let wire = saved?.wireAPI, wire != initial?.wireAPI {
+                        resolved = try await ProviderResolver.resolve(
+                            configuration, credentials: credentials, wireAPI: wire,
+                        )
+                    }
+                } else {
+                    saved = initial
+                }
+                let model = saved?.applied(to: resolved.model) ?? resolved.model
+                let auth = try await resolved.authResolver?(model, nil)
                 try Task.checkCancellation()
                 let answer = try await complete(
-                    model: resolved.model,
+                    model: model,
                     context: Context(systemPrompt: prompt, messages: [.user(UserMessage(text: String(draft.prefix(12000))))]),
                     options: StreamOptions(maxTokens: 2048, maxRetryDelayMs: 0, resolvedAuth: auth, cancellation: cancellation, verbose: false),
                 )
@@ -46,6 +62,12 @@ enum PromptRewriter {
                 cancellation.cancel()
             }
         }
+    }
+
+    private static func savedLimits(
+        for provider: AgentProvider, model: String, in preferences: ModelCatalogPreferences.State?,
+    ) -> AgentModelLimits? {
+        preferences?.entry(for: provider)?.limits?[model]?.sanitized
     }
 
     private static func unfenced(_ text: String) -> String {

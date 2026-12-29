@@ -105,7 +105,7 @@ public enum AgentWorker {
                         provider: AgentWorker.provider(AgentOpenRequest(provider: change.modelGroup?.members.first?.provider ?? change.provider, model: change.modelGroup?.members.first?.model ?? change.model)),
                         agentProvider: change.modelGroup?.members.first?.provider ?? change.provider,
                         thinking: .init(rawValue: change.reasoningEffort?.rawValue ?? "off") ?? .off,
-                        serviceTier: AgentWorker.serviceTier(change.serviceTier), modelLimits: nil, credentials: AgentWorker.keychain, modelGroup: change.modelGroup,
+                        serviceTier: AgentWorker.serviceTier(change.serviceTier), modelLimits: change.modelLimits, credentials: AgentWorker.keychain, modelGroup: change.modelGroup,
                     )
                     guard applied else { return AgentConfigureResponse(applied: false) }
                 } catch let error as ProviderResolutionError { throw AgentWorker.signInError(error) }
@@ -139,7 +139,7 @@ public enum AgentWorker {
                 )
             }
         case .agentAPIConfiguration: await WorkerMain.serve(AgentAPIConfigurationRequest.self, request) { try await accounts.apiConfiguration(for: $0.provider) }
-        case .agentModelList: await WorkerMain.serve(AgentModelListRequest.self, request) { try await accounts.models(for: $0.provider, limitsFor: $0.limitsFor ?? []) }
+        case .agentModelList: await WorkerMain.serve(AgentModelListRequest.self, request) { try await accounts.models(for: $0.provider, limitsFor: $0.limitsFor ?? [], detailsOnly: $0.detailsOnly == true) }
         case .agentModelActivate:
             await serveSignInTask(AgentModelActivateRequest.self, request, missing: "model verification requires a task") {
                 try await accounts.activateModels($0, taskID: $1, reporter: SignInReporter(context: context))

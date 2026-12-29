@@ -708,6 +708,12 @@ actor QQChannel {
                 try folder.makeLevels(to: folder.root.appendingPathComponent("Temporary/" + temporaryID, isDirectory: true))
             }
             stage = "open conversation"
+            let savedLimits: AgentModelLimits? = {
+                guard model.modelGroup == nil,
+                      let preferences = try? ModelCatalogPreferences.loadState(in: DataFolder(home: home).root)
+                else { return nil }
+                return preferences?.entry(for: model.provider)?.limits?[model.model]?.sanitized
+            }()
             var open = AgentOpenRequest(
                 projectName: project, temporaryID: temporaryID, sessionID: sessionID,
                 provider: model.provider, model: model.model, approvalMode: approvalMode,
@@ -715,6 +721,7 @@ actor QQChannel {
                 title: AgentConversationRules.title(text), origin: ChatChannel.qq, allowsUnlock: false
             )
             open.modelGroup = model.modelGroup
+            open.modelLimits = savedLimits
             let opened: AgentOpenResponse = try await send(open)
             try check(current)
             if isOwner, project == record.projectName {
@@ -734,6 +741,7 @@ actor QQChannel {
                 source: ChatChannel.qq, allowsUnlock: false
             )
             prompt.modelGroup = model.modelGroup
+            prompt.modelLimits = savedLimits
             _ = try await send(prompt)
         } catch {
             guard current == generation, turn?.messageID == messageID else { return }

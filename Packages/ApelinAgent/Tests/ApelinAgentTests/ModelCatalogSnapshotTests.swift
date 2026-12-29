@@ -59,5 +59,12 @@ struct ModelCatalogSnapshotTests {
         let preferredCapabilities = try #require(preferred?.capabilities)
         #expect(preferredCapabilities.source == "catalog" && preferredCapabilities.contextWindow == 128000 && preferredCapabilities.maxTokens == 16000)
         #expect(preferredCapabilities.reasoningEfforts?.isEmpty == true)
+
+        let adoptedParameters = AgentModelParameters(model: adopted)
+        #expect(adoptedParameters.limits?.contextWindow == 256000 && adoptedParameters.limits?.maxOutputTokens == 64000)
+        #expect(adoptedParameters.limits?.reasoning == true && adoptedParameters.reasoningEfforts?.contains(.high) == true)
+        #expect(adoptedParameters.wireAPI == "openai-completions")
+        let fromEntry = AgentModelParameters(entry: try #require(entry))
+        #expect(fromEntry.limits?.contextWindow == 256000 && fromEntry.reasoningEfforts == capabilities.reasoningEfforts)
     }
 }

@@ -114,7 +114,17 @@ final class GroupTurn: @unchecked Sendable {
         options.apiKey = auth?.token
         options.metadata = auth?.metadata
         options.headers = nil
-        if !model.reasoning { options.reasoning = nil; options.thinkingBudgets = nil }
+        // The Agent's placeholder model is not the model that makes this
+        // request. Recompute its output reserve and validate the member's options.
+        options.maxTokens = OutputTokenPolicy.automaticLimit(for: model)
+        if let level = options.reasoning, !supportedThinkingLevels(model).contains(where: { $0.rawValue == level.rawValue }) {
+            options.reasoning = nil
+        }
+        if !model.reasoning { options.reasoning = nil }
+        if options.reasoning == nil { options.thinkingBudgets = nil }
+        if let tier = options.serviceTier, model.compat?.serviceTiers?.contains(tier) != true {
+            options.serviceTier = nil
+        }
         let token = UUID()
         lock.withLock { active = token }
         defer { lock.withLock { active = nil } }

@@ -7,6 +7,7 @@ final class ModelLimitsController: FormTableController {
     private let model: String
     private let automatic: AgentModelLimits?
     private let modelCapabilities: AgentModelCapabilities?
+    private let parameters: AgentModelParameters?
     private let catalogSupportsReasoning: Bool
     private let efforts: [AgentReasoningEffort]
     private let tiers: [AgentServiceTier]
@@ -18,19 +19,20 @@ final class ModelLimitsController: FormTableController {
     private let outputField = UITextField()
     private let glyph = "slider.horizontal.3"
 
-    init(account: AgentAccount, model: String, automatic: AgentModelLimits?, catalogSupportsReasoning: Bool, capabilities: AgentModelCapabilities? = nil) {
+    init(account: AgentAccount, model: String, automatic: AgentModelLimits?, catalogSupportsReasoning: Bool, capabilities: AgentModelCapabilities? = nil, parameters: AgentModelParameters? = nil) {
         provider = account.provider
         self.model = model
         self.automatic = automatic
         modelCapabilities = capabilities
-        let supportsReasoning = capabilities?.reasoning ?? catalogSupportsReasoning
+        self.parameters = parameters
+        let supportsReasoning = parameters?.limits?.reasoning ?? capabilities?.reasoning ?? catalogSupportsReasoning
         self.catalogSupportsReasoning = supportsReasoning
-        if let listed = capabilities?.reasoningEfforts {
+        if let listed = parameters?.reasoningEfforts ?? capabilities?.reasoningEfforts {
             efforts = ComposerModelSelection.catalogEfforts(listed: listed)
         } else {
             efforts = ComposerModelSelection.catalogEfforts(for: model, in: account)
         }
-        tiers = account.serviceTiers?[model] ?? []
+        tiers = parameters?.serviceTiers ?? account.serviceTiers?[model] ?? []
         options = ModelLimitsStore.options(for: account.provider, model: model)
         let saved = ModelLimitsStore.limits(for: account.provider, model: model)
         reasoningEnabled = saved?.reasoning ?? supportsReasoning
@@ -110,7 +112,7 @@ final class ModelLimitsController: FormTableController {
     }
 
     private var catalogImages: Bool {
-        modelCapabilities?.acceptsImages ?? automatic?.images ?? true
+        automatic?.images ?? modelCapabilities?.acceptsImages ?? true
     }
 
     private func refreshFigures() {
@@ -196,7 +198,7 @@ final class ModelLimitsController: FormTableController {
         if let wireAPI, let wire = AgentModelWireProtocol(rawValue: wireAPI) {
             return wire.title
         }
-        if let detected = modelCapabilities?.wireAPI, !detected.isEmpty {
+        if let detected = parameters?.wireAPI ?? modelCapabilities?.wireAPI, !detected.isEmpty {
             return String(localized: "Automatic (\(detected))")
         }
         return String(localized: "Automatic")

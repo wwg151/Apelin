@@ -1096,7 +1096,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         let choice = runtime.modelChoice(for: chat.id)
         guard let provider = choice.provider, let model = choice.model else { return }
         var request = AgentConfigureRequest(sessionID: sessionID, provider: provider, model: model,
-                                            reasoningEffort: choice.single?.effort, serviceTier: choice.single?.tier)
+                                            reasoningEffort: choice.single?.effort, serviceTier: choice.single?.tier, modelLimits: choice.single?.limits)
         request.modelGroup = choice.group
         // A busy or closed session takes the same selection on the next prompt.
         Task { _ = try? await ApelinService.app.agentConfigure(request) }

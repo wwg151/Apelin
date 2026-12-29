@@ -407,8 +407,15 @@ func checkAppPolicies() throws {
     let refreshed = ComposerModelSelection.selection(of: "deep-model", in: gateAccount, in: limitsDefaults)
     check(refreshed != chosen && refreshed.supportedEfforts == [.off, .high])
     check(ComposerModelSelection.selection(of: "glm-5.3", in: gateAccount, in: limitsDefaults).supportedEfforts == [])
+    let parameterAccount = AgentAccount(
+        provider: .workBuddyAI, method: .browser, signedIn: true, models: ["deep-model"],
+        reasoningEfforts: ["deep-model": [.low]],
+        modelParameters: ["deep-model": AgentModelParameters(reasoningEfforts: [.off, .medium])],
+    )
+    check(ComposerModelSelection.selection(of: "deep-model", in: parameterAccount, in: limitsDefaults).supportedEfforts == [.off, .high])
     LiveModelLevels.remove(forName: AgentProvider.workBuddyAI.rawValue, in: limitsDefaults)
     check(ComposerModelSelection.selection(of: "deep-model", in: gateAccount, in: limitsDefaults) == chosen)
+    check(ComposerModelSelection.selection(of: "deep-model", in: parameterAccount, in: limitsDefaults).supportedEfforts == [.off, .medium])
 
     ModelLimitsStore.save(AgentModelLimits(images: false), for: .deepSeek, model: "deepseek-flash", in: limitsDefaults)
     check(ModelLimitsStore.limits(for: .deepSeek, model: "deepseek-flash", in: limitsDefaults) == AgentModelLimits(images: false))

@@ -73,6 +73,7 @@ enum EnabledModels {
             let enabled = ids(for: provider, in: defaults).subtracting(hiddenIDs(for: provider, in: defaults)).sorted()
             var limits: [String: AgentModelLimits] = [:]
             var efforts: [String: [AgentReasoningEffort]] = [:]
+            var customEfforts: [String: [AgentReasoningEffort]] = [:]
             var tiers: [String: [AgentServiceTier]] = [:]
             for model in enabled {
                 if let customLimits = ModelLimitsStore.limits(for: provider, model: model, in: defaults) {
@@ -80,18 +81,18 @@ enum EnabledModels {
                 }
                 let options = ModelLimitsStore.options(for: provider, model: model, in: defaults)
                 if !options.tiers.isEmpty { tiers[model] = options.tiers }
-                if !options.efforts.isEmpty {
-                    efforts[model] = options.efforts
-                } else if let live = LiveModelLevels.efforts(for: provider, model: model, in: defaults) {
+                if !options.efforts.isEmpty { customEfforts[model] = options.efforts }
+                if let live = LiveModelLevels.efforts(for: provider, model: model, in: defaults) {
                     efforts[model] = live
                 }
             }
-            if !enabled.isEmpty || !limits.isEmpty || !efforts.isEmpty {
+            if !enabled.isEmpty || !limits.isEmpty || !efforts.isEmpty || !customEfforts.isEmpty {
                 providers[provider.rawValue] = ModelCatalogPreferences.ProviderState(
                     enabledModels: enabled,
                     limits: limits.isEmpty ? nil : limits,
                     reasoningEfforts: efforts.isEmpty ? nil : efforts,
                     serviceTiers: tiers.isEmpty ? nil : tiers,
+                    customReasoningEfforts: customEfforts.isEmpty ? nil : customEfforts,
                 )
             }
         }

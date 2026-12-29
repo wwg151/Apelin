@@ -618,13 +618,15 @@ public struct AgentConfigureRequest: OperationRequest {
     public var model: String
     public var reasoningEffort: AgentReasoningEffort?
     public var serviceTier: AgentServiceTier?
+    public var modelLimits: AgentModelLimits?
 
     public init(
         sessionID: String, provider: AgentProvider, model: String,
         reasoningEffort: AgentReasoningEffort? = nil, serviceTier: AgentServiceTier? = nil,
+        modelLimits: AgentModelLimits? = nil,
     ) {
         self.sessionID = sessionID; self.provider = provider; self.model = model
-        self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier
+        self.reasoningEffort = reasoningEffort; self.serviceTier = serviceTier; self.modelLimits = modelLimits
     }
 }
 

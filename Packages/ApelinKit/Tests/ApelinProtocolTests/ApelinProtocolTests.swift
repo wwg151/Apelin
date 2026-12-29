@@ -466,6 +466,24 @@ final class ProtocolDomainRuleTests: XCTestCase {
         XCTAssertEqual(decodedCapabilities, ["gpt-6.2-sol": capabilities])
         let legacy = try JSONDecoder().decode(AgentModelListResponse.self, from: Data(#"{"models":["a"],"capabilities":{"a":{"contextWindow":100000}}}"#.utf8))
         XCTAssertNil(legacy.capabilities?["a"]?.reasoningEfforts)
+        XCTAssertNil(legacy.modelParameters)
+
+        let parameters = AgentModelParameters(
+            limits: AgentModelLimits(contextWindow: 1_050_000, maxOutputTokens: 64_000, reasoning: true, images: true),
+            reasoningEfforts: [.off, .low, .high], serviceTiers: [.priority], wireAPI: "openai-responses",
+        )
+        let parameterListing = AgentModelListResponse(models: ["m"], modelParameters: ["m": parameters])
+        XCTAssertEqual(try JSONDecoder().decode(AgentModelListResponse.self, from: JSONEncoder().encode(parameterListing)).modelParameters?["m"], parameters)
+        XCTAssertNil(try JSONDecoder().decode(AgentAccount.self, from: JSONEncoder().encode(AgentAccount(provider: .openAI, method: .apiKey, signedIn: true))).modelParameters)
+        XCTAssertEqual(AgentModelParameters.catalogEfforts([.off, .minimal, .high]), [.off, .high])
+        XCTAssertEqual(AgentModelParameters.catalogEfforts([.off]), [])
+        XCTAssertEqual(AgentModelParameters.supportedEfforts(reasoningOverride: false, custom: [.low], automatic: [.high]), [])
+        XCTAssertEqual(AgentModelParameters.supportedEfforts(reasoningOverride: nil, custom: [.low], automatic: [.high]), [.low])
+        XCTAssertEqual(AgentModelParameters.supportedEfforts(reasoningOverride: nil, custom: [], automatic: [.off, .low, .high]), [.off, .low, .high])
+        XCTAssertEqual(AgentModelParameters.supportedEfforts(reasoningOverride: true, custom: [], automatic: []), AgentModelParameters.customReasoningEfforts)
+        XCTAssertEqual(AgentModelParameters.defaultEffort(in: [.off, .low, .medium, .high]), .high)
+        XCTAssertEqual(AgentModelParameters.defaultEffort(in: [.off, .low, .medium]), .medium)
+        XCTAssertEqual(AgentModelParameters.defaultEffort(in: [.off, .low]), .low)
 
         XCTAssertEqual(AgentModelLimits.automaticOutput(64000, window: 65000), 16250)
         XCTAssertEqual(AgentModelLimits.automaticOutput(32000, window: 1_000_000), 32000)
@@ -579,6 +597,7 @@ final class ProtocolDomainRuleTests: XCTestCase {
                 limits: ["claude-opus-4-6": limits, "automatic": AgentModelLimits()],
                 reasoningEfforts: ["claude-opus-4-6": [.low, .high]],
                 serviceTiers: ["claude-opus-4-6": [.priority, .ultrafast]],
+                customReasoningEfforts: ["claude-opus-4-6": [.off, .minimal]],
             ),
             "retiredProvider": .init(enabledModels: ["ignored"]),
         ])
@@ -590,6 +609,7 @@ final class ProtocolDomainRuleTests: XCTestCase {
         XCTAssertEqual(entry.limits, ["claude-opus-4-6": limits])
         XCTAssertEqual(entry.reasoningEfforts, ["claude-opus-4-6": [.low, .high]])
         XCTAssertEqual(entry.serviceTiers, ["claude-opus-4-6": [.priority, .ultrafast]])
+        XCTAssertEqual(entry.customReasoningEfforts, ["claude-opus-4-6": [.off, .minimal]])
 
         let summary = AgentSessionSummary(
             sessionID: "s1", task: TaskHandle(taskID: TaskID("t1"), kind: .agent),
