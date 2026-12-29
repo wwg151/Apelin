@@ -2,7 +2,9 @@ import Foundation
 
 /// Smoothly climbs the displayed received-token figure toward the latest count.
 struct TokenClimb: Equatable {
-    static let running: TimeInterval = 5
+    // Follow the host's quarter-second samples without continuing to climb
+    // long after the stream pauses or a command starts.
+    static let running: TimeInterval = 0.75
     static let settling: TimeInterval = 0.5
 
     private(set) var target: Int

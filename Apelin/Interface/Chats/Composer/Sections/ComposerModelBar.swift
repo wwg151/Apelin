@@ -158,9 +158,13 @@ final class ComposerModelBar: ComposerSectionView {
         }
         let text = value.map { "\($0) t/s" }
         guard outputRateLabel.text != text else { return }
+        let visibilityChanged = (outputRateLabel.text == nil) != (text == nil)
         outputRateLabel.text = text
         outputRateLabel.accessibilityValue = value
-        outputRatePill.isHidden = text == nil || outputRatePill.bounds.isEmpty
+        if visibilityChanged {
+            outputRatePill.isHidden = text == nil || outputRatePill.bounds.isEmpty
+            setNeedsLayout()
+        }
     }
 
     func setContextUsage(_ usage: ChatContextUsage?) {
@@ -282,10 +286,20 @@ final class ComposerModelBar: ComposerSectionView {
         let iconCount: CGFloat = efforts.isEmpty ? 1 : 2
         let requiredSpace = gap + workflowSize + iconCount * spacing
         let minimum = pillMinimum + requiredSpace + 24 * iconCount
-        let showsUsage = !usageButton.isHidden && maxRight >= minimum + step + ringSize
-        let ringSpace = showsUsage ? ringSize + step : 0
-        let rateWidth = min(56, maxRight - minimum - ringSpace - step)
-        let showsRate = rateWidth >= 44
+        let availableForStatus = maxRight - minimum
+        let wantsRate = outputRateLabel.text != nil
+        let minimumRateWidth: CGFloat = 44
+        let minimumRateSpace = minimumRateWidth + step
+        let usageSpace = ringSize + step
+        // Keep both indicators where possible. On narrow rows an active rate
+        // takes precedence; context usage gets its slot back when the run ends.
+        let bothFit = availableForStatus >= minimumRateSpace + usageSpace
+        let rateFits = availableForStatus >= minimumRateSpace
+        let showsUsage = !usageButton.isHidden && availableForStatus >= usageSpace
+            && (!wantsRate || !rateFits || bothFit)
+        let ringSpace = showsUsage ? usageSpace : 0
+        let rateWidth = min(56, availableForStatus - ringSpace - step)
+        let showsRate = rateWidth >= minimumRateWidth
         let rateHeight: CGFloat = 24
         outputRatePill.frame = showsRate ? directionalFrame(CGRect(
             x: maxRight - rateWidth, y: (bounds.height - rateHeight) / 2, width: rateWidth, height: rateHeight,
@@ -329,7 +343,8 @@ final class ComposerModelBar: ComposerSectionView {
         let iconY = (bounds.height - iconSize) / 2
         place(modelButton, desired: true, width: iconSize, height: iconSize, inset: (iconSize - markSize) / 2, y: iconY)
         place(effortButton, desired: !efforts.isEmpty, width: iconSize, height: iconSize, inset: 4, y: iconY)
-        limit = maxRight
+        x = min(x, beforeRate - ringSize)
+        limit = beforeRate
         place(usageButton, desired: showsUsage, width: ringSize, height: ringSize, inset: 0, y: (bounds.height - ringSize) / 2)
     }
 }

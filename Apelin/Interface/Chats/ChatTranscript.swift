@@ -78,7 +78,7 @@ struct ChatTranscript {
         measuredRate = nil
     }
 
-    private mutating func sampleOutput(_ total: Int, from event: TaskEvent) {
+    private mutating func sampleOutput(_ total: Int, after previousTotal: Int, from event: TaskEvent) {
         guard event.payload?["historical"]?.boolValue != true else {
             resetRate()
             return
@@ -117,6 +117,13 @@ struct ChatTranscript {
         if rateSamples.count == 16 { rateSamples.removeFirst() }
         rateSamples.append((time, tokens))
         guard let first = rateSamples.first else { return }
+        // A short reply or tool call may fit in a single host sample. Estimate
+        // that burst over one 250 ms reporting interval until we can measure it
+        // against a second timestamp. Never use a billing-only correction here.
+        if rateSamples.count == 1, event.payload?["sampleTokens"] != nil,
+           tokens > previousTotal, outputRate(at: time) == nil {
+            measuredRate = (Double(tokens - previousTotal) / 0.25, time.addingTimeInterval(Self.rateWindow))
+        }
         let elapsed = time.timeIntervalSince(first.time)
         guard elapsed >= 0.2, tokens > first.tokens else { return }
         measuredRate = (Double(tokens - first.tokens) / elapsed, time.addingTimeInterval(Self.rateWindow))
@@ -336,8 +343,8 @@ struct ChatTranscript {
                 turnUsage = total
             case "received":
                 if let value = payload?["tokens"]?.doubleValue, let tokens = Int(exactly: value), tokens >= 0 {
+                    sampleOutput(tokens, after: receivedTokens ?? 0, from: event)
                     receivedTokens = tokens
-                    sampleOutput(tokens, from: event)
                 }
             case "contextUsage":
                 // Outlives the run it was recorded in: it describes the

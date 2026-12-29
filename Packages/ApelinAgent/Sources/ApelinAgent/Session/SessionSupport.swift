@@ -84,6 +84,7 @@ struct OutputTally {
     private var ended = 0
     private var streaming = 0.0
     private var recorded: Int?
+    private var recordedSampleTokens: Int?
     private var recordedAt = Date.distantPast
     private(set) var sample: OutputSample?
 
@@ -113,8 +114,13 @@ struct OutputTally {
 
     mutating func take(at now: Date, messageEnded: Bool = false) -> Int? {
         let total = total
-        guard total > 0, total != recorded, messageEnded || now.timeIntervalSince(recordedAt) >= Self.interval else { return nil }
+        // At message end the bill can equal the last displayed total even
+        // though more streamed tokens arrived inside the throttle interval.
+        let hasUnsentSample = sample.map { $0.tokens != recordedSampleTokens } ?? false
+        guard total > 0, total != recorded || (messageEnded && hasUnsentSample),
+              messageEnded || now.timeIntervalSince(recordedAt) >= Self.interval else { return nil }
         recorded = total
+        recordedSampleTokens = sample?.tokens
         recordedAt = now
         return total
     }

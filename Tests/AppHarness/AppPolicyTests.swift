@@ -109,28 +109,33 @@ func runMessageImageLayoutTests() {
 func runTokenClimbTests() {
     var climb = TokenClimb(at: 0)
     require(climb.figure(at: 0) == 0 && climb.hasArrived(at: 0))
-    climb.aim(at: 1000, within: TokenClimb.running, at: 10)
-    require(climb.figure(at: 10) == 0 && climb.figure(at: 12.5) == 500 && !climb.hasArrived(at: 14.9) && climb.figure(at: 15) == 1000 && climb.hasArrived(at: 15) && climb.figure(at: 99) == 1000)
-    climb.aim(at: 1000, within: TokenClimb.running, at: 12.5)
-    require(climb.figure(at: 15) == 1000)
+    let running = TokenClimb.running
+    climb.aim(at: 1000, within: running, at: 0)
+    require(running <= 1 && climb.figure(at: 0) == 0 && climb.figure(at: running / 2) == 500
+        && !climb.hasArrived(at: running * 0.9) && climb.figure(at: running) == 1000 && climb.hasArrived(at: running))
+    climb.aim(at: 1000, within: running, at: running / 2)
+    require(climb.figure(at: running) == 1000)
 
     var rising = TokenClimb(at: 0)
-    rising.aim(at: 1000, within: TokenClimb.running, at: 0)
-    rising.aim(at: 2000, within: TokenClimb.running, at: 2.5)
-    let samples = (0 ... 100).map { rising.figure(at: 2.5 + Double($0) * 0.05) }
-    require(rising.figure(at: 2.5) == 500 && rising.figure(at: 7.5) == 2000 && zip(samples, samples.dropFirst()).allSatisfy { $0 <= $1 })
+    rising.aim(at: 1000, within: running, at: 0)
+    let middle = running / 2
+    rising.aim(at: 2000, within: running, at: middle)
+    let samples = (0 ... 100).map { rising.figure(at: middle + Double($0) * running / 100) }
+    require(rising.figure(at: middle) == 500 && rising.figure(at: middle + running) == 2000
+        && zip(samples, samples.dropFirst()).allSatisfy { $0 <= $1 })
 
     var settling = TokenClimb(at: 0)
-    settling.aim(at: 800, within: TokenClimb.running, at: 0)
-    settling.aim(at: 800, within: TokenClimb.settling, at: 1)
-    require(settling.figure(at: 1) == 160 && settling.figure(at: 1.5) == 800 && settling.hasArrived(at: 1.5))
+    settling.aim(at: 800, within: running, at: 0)
+    settling.aim(at: 800, within: TokenClimb.settling, at: middle)
+    require(settling.figure(at: middle) == 400 && settling.figure(at: middle + 0.5) == 800
+        && settling.hasArrived(at: middle + 0.5))
     settling.aim(at: 900, within: TokenClimb.settling, at: 2)
     require(settling.figure(at: 2.25) == 850 && settling.figure(at: 2.5) == 900)
 
     var lower = TokenClimb(at: 0)
-    lower.aim(at: 500, within: TokenClimb.running, at: 0)
-    lower.aim(at: 50, within: TokenClimb.running, at: 1)
-    require(lower.figure(at: 1) == 50 && lower.hasArrived(at: 1))
+    lower.aim(at: 500, within: running, at: 0)
+    lower.aim(at: 50, within: running, at: middle)
+    require(lower.figure(at: middle) == 50 && lower.hasArrived(at: middle))
     print("ok: TokenClimb")
 }
 

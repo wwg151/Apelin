@@ -338,6 +338,17 @@ struct SessionPromptBehaviorTests {
         tool.add("ijkl", at: start.addingTimeInterval(0.31))
         #expect(tool.take(at: start.addingTimeInterval(0.31)) == 31)
 
+        var sameBill = OutputTally()
+        sameBill.startMessage()
+        sameBill.add("abcd", at: start)
+        #expect(sameBill.take(at: start) == 1)
+        sameBill.add("efgh", at: lastDelta)
+        #expect(sameBill.take(at: lastDelta) == nil)
+        sameBill.endMessage(reported: 1)
+        #expect(sameBill.take(at: start.addingTimeInterval(0.3), messageEnded: true) == 1)
+        #expect(sameBill.sample?.tokens == 2)
+        #expect(sameBill.take(at: start.addingTimeInterval(0.31), messageEnded: true) == nil)
+
         try await Self.withFaux { home, faux in
             try home.write("README.md", "Hello\n")
             faux.setResponses([

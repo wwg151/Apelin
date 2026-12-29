@@ -168,6 +168,16 @@ private func checkCoreTranscript() throws {
             try tools.append([wireSample(11, 3.375, 135)], attachment: { _ in nil })
             check(tools.outputRate(at: time(3.375))?.tokensPerSecond == 20, name)
         }
+        let shortSample: [String: JSONValue?] = [
+            "tokens": .number(80), "sampleTokens": .number(12), "sampledAt": .number(2.25),
+        ]
+        let singleToolSample = event(2, "received", shortSample, at: time(2.5))
+        let tinyTool = [event(1, "messageStarted"), singleToolSample, toolCall(3, "cmd", "shell_run", at: time(2.5))]
+        check(transcript(tinyTool).outputRate(at: time(2.5))?.tokensPerSecond == 48)
+        check(transcript(tinyTool).outputRate(at: time(4.25)) == nil)
+        let replyText = [event(1, "messageStarted"), textEvent(2, "text", "Reply", at: time(2)),
+                         event(3, "received", shortSample, at: time(2.5))]
+        check(transcript(replyText).outputRate(at: time(2.5))?.tokensPerSecond == 48)
         let correction = event(4, "received", ["tokens": .number(80), "sampleTokens": .number(20), "sampledAt": .number(2.5)], at: time(3))
         check(transcript(batch + [correction]).outputRate(at: time(3))?.tokensPerSecond == 40)
         for kind in ["messageDiscarded", "approvalRequested", "approvalResolved", "reconnecting", "waitingForNetwork", "finished"] {
