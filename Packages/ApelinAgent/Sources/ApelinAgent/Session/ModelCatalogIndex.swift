@@ -2,18 +2,19 @@ import ApelinProtocol
 import Foundation
 import KWWKAI
 
-/// The catalogs a model is read against: kwwk's bundled catalog first, then
-/// the models.dev snapshot the app installs in the data folder.
+/// The catalogs a model is read against: kwwk's bundled catalog and the
+/// models.dev snapshot the app installs in the data folder.
 ///
 /// A provider's own catalog entry is preferred; when it has none, names and
 /// vendor-prefixed ids are matched through `ModelIdentity` so a relay model can
 /// inherit the figures of the model it names. A missing or unreadable snapshot
 /// leaves kwwk's catalog as the answer, never fails a conversation.
 ///
-/// An endpoint the catalogs do not key has no provider of its own. When the
-/// bundled table's deterministic pick and the same provider's models.dev entry
-/// disagree on the token limits, the snapshot's figures correct them. Keyed
-/// accounts keep their provider's bundled row first.
+/// Every bundled row is refreshed from models.dev's entry for the same
+/// provider and model, keyed accounts included. Fields that kwwk's own
+/// overrides explicitly pin keep the bundled value. Other capabilities stay
+/// with the bundled row, so a provider's thinking levels and image policy are
+/// not replaced by the snapshot.
 enum ModelCatalogIndex {
     struct Entry: Sendable, Hashable {
         var id: String
@@ -57,21 +58,25 @@ enum ModelCatalogIndex {
         // Match official aliases before the cross-provider search can pick a different Flash row.
         let catalogID = key == "deepseek" ? DeepSeekProvider.catalogID(for: id) : id
         if let key, !key.isEmpty {
-            if let entry = exact(in: bundled, provider: key, for: catalogID)
-                ?? exact(in: snapshot, provider: key, for: catalogID) { return entry }
+            if let entry = exact(in: bundled, provider: key, for: catalogID) {
+                return correcting(entry, in: snapshot, requestedID: catalogID)
+            }
+            if let entry = exact(in: snapshot, provider: key, for: catalogID) { return entry }
         }
         if let entry = exact(in: bundled, provider: nil, for: catalogID) {
-            return preferringSnapshot(entry, in: snapshot, catalogKey: key, for: catalogID)
+            return correcting(entry, in: snapshot, requestedID: catalogID)
         }
         if let entry = exact(in: snapshot, provider: nil, for: catalogID) { return entry }
         // Strip only clearly delimited relay namespaces. A suffix such as
         // '-mini' or '-preview' may name a different model, not an alias.
         let aliases = ModelIdentity.candidates(catalogID)
         for alias in aliases {
-            if let key, let entry = named(in: bundled, provider: key, for: alias)
-                ?? named(in: snapshot, provider: key, for: alias) { return entry }
+            if let key, let entry = named(in: bundled, provider: key, for: alias) {
+                return correcting(entry, in: snapshot, requestedID: alias)
+            }
+            if let key, let entry = named(in: snapshot, provider: key, for: alias) { return entry }
             if let entry = named(in: bundled, provider: nil, for: alias) {
-                return preferringSnapshot(entry, in: snapshot, catalogKey: key, for: alias)
+                return correcting(entry, in: snapshot, requestedID: alias)
             }
             if let entry = named(in: snapshot, provider: nil, for: alias) { return entry }
         }
@@ -117,40 +122,38 @@ enum ModelCatalogIndex {
         return table.byName[key]?.first
     }
 
-    /// An unkeyed endpoint has no own provider row, so the bundled table's
-    /// alphabetical pick for a shared model id can carry one provider's cap.
-    /// When models.dev describes that same provider and model differently,
-    /// its entry corrects the figures while keeping the same provider name.
-    private static func preferringSnapshot(
-        _ bundled: Entry,
-        in snapshot: Table,
-        catalogKey: String?,
-        for id: String,
-    ) -> Entry {
-        guard catalogKey == nil || catalogKey?.isEmpty == true else { return bundled }
+    /// Refresh a bundled row's token limits from models.dev's entry for the
+    /// same provider and model. This applies to keyed providers as well as
+    /// endpoints matched across every provider: the bundled catalog's base
+    /// figures can lag behind models.dev, while its explicitly pinned
+    /// overrides stay authoritative field by field.
+    private static func correcting(_ bundled: Entry, in snapshot: Table, requestedID: String) -> Entry {
         let provider = bundled.provider.lowercased()
-        guard let candidate = named(in: snapshot, provider: provider, for: id),
-              candidate.fromSnapshot,
-              corrects(candidate, over: bundled)
+        guard let candidate = named(in: snapshot, provider: provider, for: bundled.id)
+            ?? named(in: snapshot, provider: provider, for: requestedID),
+            candidate.fromSnapshot
         else { return bundled }
         return corrected(bundled, from: candidate)
     }
 
-    /// Whether the snapshot carries a positive token limit that differs from
-    /// the bundled row. Other fields stay with the bundled catalog so a
-    /// provider's thinking levels and image policy are not replaced.
-    private static func corrects(_ snapshot: Entry, over bundled: Entry) -> Bool {
-        if let value = snapshot.contextWindow, value > 0, value != bundled.contextWindow { return true }
-        if let value = snapshot.maxTokens, value > 0, value != bundled.maxTokens { return true }
-        return false
-    }
-
-    /// Replaces only the token limits with the snapshot's figures, keeping
-    /// the bundled row's other capabilities and naming its source honestly.
+    /// Replaces each unpinned token limit with a positive snapshot figure,
+    /// keeping the bundled row's other capabilities. Marks the row as coming
+    /// from models.dev only when at least one figure actually changed.
     private static func corrected(_ bundled: Entry, from snapshot: Entry) -> Entry {
+        let pins = ModelCatalogPins.fields(provider: bundled.provider, model: bundled.id)
         var entry = bundled
-        if let value = snapshot.contextWindow, value > 0 { entry.contextWindow = value }
-        if let value = snapshot.maxTokens, value > 0 { entry.maxTokens = value }
+        var changed = false
+        if !pins.contains(.contextWindow), let value = snapshot.contextWindow,
+           value > 0, value != bundled.contextWindow {
+            entry.contextWindow = value
+            changed = true
+        }
+        if !pins.contains(.maxTokens), let value = snapshot.maxTokens,
+           value > 0, value != bundled.maxTokens {
+            entry.maxTokens = value
+            changed = true
+        }
+        guard changed else { return bundled }
         entry.fromSnapshot = true
         return entry
     }
