@@ -58,9 +58,9 @@ public struct AgentModelCapabilities: Codable, Sendable, Equatable, Hashable {
     /// conversation sends.
     public var catalogTitle: String?
     /// The catalog it came from: a provider key of the one kwwk bundles
-    /// (`deepseek`).
+    /// (`deepseek`), or `models.dev`'s (`anthropic`).
     public var catalogProvider: String?
-    /// `catalog`, `live`, or `family`: which copy the entry was
+    /// `models.dev`, `catalog`, `live`, or `family`: which copy the entry was
     /// read from.
     public var source: String?
     /// The wire API the model routes through (`openai-responses`,

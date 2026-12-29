@@ -15,6 +15,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         let recovered = DataFolder.container.flatMap { ContainerDataFolder.recover(from: $0, into: .app) }
         AppJournal.start()
         recovered.map(AppJournal.note)
+        ModelCatalogSeed.installBundled()
         NetworkAccess.start()
         EnabledModels.forgetRetiredProviders()
         EnabledModels.startSyncing(dataRoot: DataFolder.app.root)
