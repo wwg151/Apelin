@@ -21,7 +21,10 @@ struct ComposerModelSelection: Codable, Equatable {
     }
 
     var limits: AgentModelLimits? {
-        ModelLimitsStore.limits(for: provider, model: model)
+        var limits = ModelLimitsStore.limits(for: provider, model: model) ?? AgentModelLimits()
+        let efforts = ModelLimitsStore.options(for: provider, model: model).efforts
+        if !efforts.isEmpty { limits.reasoningEfforts = efforts }
+        return limits.isAutomatic ? nil : limits
     }
 
     /// Levels offered when a model is set to reason but its catalog lists none:

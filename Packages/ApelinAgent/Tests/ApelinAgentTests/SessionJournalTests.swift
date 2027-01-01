@@ -215,6 +215,7 @@ struct SessionJournalTests {
             #expect(ended.contains(" status=succeeded started=") && ended.contains(" duration=") && ended.contains(#"result=""#) && ended.contains(" bytes in ") && !ended.contains("hello"))
             #expect(text.contains("[Session]\n") && text.contains("| Opened session=\(session.id) ") && text.contains(" host=local-endpoint "))
             #expect(text.contains(" api=\(faux.getModel().api) ") && text.contains("| Run 1 started ") && text.contains("| Run 1 ended reason=completed ") && text.contains(" tools=1"))
+            #expect(text.contains(" thinking=off "))
             #expect(text.contains("| Closed session=\(session.id)") && SessionJournal.unfinishedCalls(in: text, session: session.id).isEmpty)
         }
     }

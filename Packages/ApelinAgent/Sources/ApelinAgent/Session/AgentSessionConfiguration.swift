@@ -80,6 +80,35 @@ extension AgentModelLimits {
                 model.thinkingLevelMap = nil
             }
         }
+        // Settings ▸ Models ▸ Model Parameters may choose the levels this
+        // model offers. They were only read by the composer and the model
+        // list; narrow the runtime model's map so its requests use them too:
+        // allowed levels map to the provider's own string (or their name when
+        // the catalog had none), every other level is marked unsupported, and
+        // kwwk clamps a request to the nearest chosen level.
+        if reasoning != false, let requestedEfforts = reasoningEfforts, !requestedEfforts.isEmpty {
+            if requestedEfforts.contains(where: { $0 != .off }) {
+                model.reasoning = true
+                if model.api == "openai-completions", model.compat?.supportsReasoningEffort != true {
+                    var compat = model.compat ?? ModelCompat()
+                    compat.supportsReasoningEffort = true
+                    model.compat = compat
+                }
+            }
+            if model.reasoning {
+                let allowed = Set(requestedEfforts)
+                var mapped = model.thinkingLevelMap ?? [:]
+                for level in AgentReasoningEffort.allCases {
+                    let key = level.rawValue
+                    let existing: String? = mapped[key] ?? nil
+                    let wire: String? = allowed.contains(level)
+                        ? existing ?? (level == .off ? "none" : key)
+                        : nil
+                    mapped.updateValue(wire, forKey: key)
+                }
+                model.thinkingLevelMap = mapped
+            }
+        }
         if let images, images != model.input.contains(.image) {
             model.input = images ? model.input + [.image] : model.input.filter { $0 != .image }
         }

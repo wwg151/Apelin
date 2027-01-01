@@ -41,7 +41,13 @@ enum ModelCatalog {
                 models = account.models ?? []
             }
             for model in models {
-                let limits = providerState?.limits?[model]?.sanitized
+                var limits = providerState?.limits?[model]?.sanitized
+                let customEfforts = providerState?.customReasoningEfforts?[model] ?? []
+                if !customEfforts.isEmpty {
+                    var merged = limits ?? AgentModelLimits()
+                    merged.reasoningEfforts = customEfforts
+                    limits = merged.sanitized
+                }
                 let efforts = supportedEfforts(for: model, in: account, providerState: providerState, limits: limits)
                 let tiers = providerState?.serviceTiers?[model]
                     ?? account.modelParameters?[model]?.serviceTiers

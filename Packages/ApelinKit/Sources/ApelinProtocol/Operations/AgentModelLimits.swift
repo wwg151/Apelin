@@ -18,6 +18,9 @@ public struct AgentModelLimits: Codable, Sendable, Hashable {
     /// The wire API the model is sent over; nil follows what the provider
     /// resolves the model to. `AgentModelWireProtocol` names the choices.
     public var wireAPI: String?
+    /// Model Parameters narrows the levels sent to a model; nil follows the
+    /// catalog.
+    public var reasoningEfforts: [AgentReasoningEffort]?
 
     public static let contextWindowRange = 1024 ... 10_000_000
     public static let maxOutputRange = 1 ... 1_000_000
@@ -25,13 +28,14 @@ public struct AgentModelLimits: Codable, Sendable, Hashable {
     public static let smallMaxOutput = 1024
     public static let automaticOutputShare = 4
 
-    public init(contextWindow: Int? = nil, maxOutputTokens: Int? = nil, reasoning: Bool? = nil, images: Bool? = nil, wireAPI: String? = nil) {
+    public init(contextWindow: Int? = nil, maxOutputTokens: Int? = nil, reasoning: Bool? = nil, images: Bool? = nil, wireAPI: String? = nil, reasoningEfforts: [AgentReasoningEffort]? = nil) {
         self.contextWindow = contextWindow; self.maxOutputTokens = maxOutputTokens; self.reasoning = reasoning; self.images = images
         self.wireAPI = wireAPI
+        self.reasoningEfforts = reasoningEfforts
     }
 
     public var isAutomatic: Bool {
-        contextWindow == nil && maxOutputTokens == nil && reasoning == nil && images == nil && wireAPI == nil
+        contextWindow == nil && maxOutputTokens == nil && reasoning == nil && images == nil && wireAPI == nil && reasoningEfforts == nil
     }
 
     public static func automaticOutput(_ automatic: Int?, window: Int?) -> Int? {
@@ -83,6 +87,10 @@ public struct AgentModelLimits: Codable, Sendable, Hashable {
         }
         if let wireAPI = limits.wireAPI, AgentModelWireProtocol(rawValue: wireAPI) == nil {
             limits.wireAPI = nil
+        }
+        if let efforts = limits.reasoningEfforts {
+            let cleaned = AgentReasoningEffort.allCases.filter { efforts.contains($0) }
+            limits.reasoningEfforts = cleaned.isEmpty ? nil : cleaned
         }
         return limits.isAutomatic ? nil : limits
     }

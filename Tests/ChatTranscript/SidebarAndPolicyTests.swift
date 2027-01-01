@@ -428,5 +428,22 @@ func checkAppPolicies() throws {
     ModelLimitsStore.remove(forName: AgentProvider.openAI.rawValue, in: limitsDefaults)
     check(ModelLimitsStore.limits(for: .openAI, model: "gpt-5.4", in: limitsDefaults) == nil)
     check(notifications == 4)
+
+    // Model Parameters levels are carried to the worker with the model limits.
+    ModelLimitsStore.save(
+        AgentModelLimits(reasoning: true), for: .openAICompatible, model: "my-reasoner",
+        options: ModelLimitsStore.Options(efforts: [.low, .max], tiers: []), in: limitsDefaults,
+    )
+    let configured = ComposerModelSelection.selection(of: "my-reasoner", in: compatAccount, in: limitsDefaults)
+    check(configured.supportedEfforts == [.low, .max] && configured.limits?.reasoningEfforts == [.low, .max])
+    let savedEffort = ComposerModelPreferences.effort
+    ComposerModelPreferences.effort = .off
+    check(ComposerModelSelection.selection(of: "my-reasoner", in: compatAccount, in: limitsDefaults).effort == .max)
+    ComposerModelPreferences.effort = savedEffort
+    ModelLimitsStore.save(
+        AgentModelLimits(contextWindow: 128_000, maxOutputTokens: 16384, reasoning: true),
+        for: .openAICompatible, model: "my-reasoner", in: limitsDefaults,
+    )
+    check(ModelLimitsStore.options(for: .openAICompatible, model: "my-reasoner", in: limitsDefaults).efforts.isEmpty)
     print("ok: completed builds, star prompt, sign-in elsewhere, web address, linked package and retired-provider cleanup")
 }

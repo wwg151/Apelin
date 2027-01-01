@@ -217,7 +217,7 @@ final class SessionJournal: @unchecked Sendable {
             }
             let tier = configuration.serviceTier?.rawValue ?? "default"
             let limits = Self.limits(model, userLimits: configuration.modelLimits?.sanitized != nil)
-            return "\(reopened ? "Reopened" : "Opened") session=\(journal.sessionID) project=\"\(configuration.project.name.rawValue)\" (\(configuration.project.id)) provider=\(provider) \(Self.describe(model)) \(limits) mode=\(configuration.approval.mode.rawValue) thinking=\(configuration.thinking.rawValue) tier=\(tier) history=\(historyMessages) messages"
+            return "\(reopened ? "Reopened" : "Opened") session=\(journal.sessionID) project=\"\(configuration.project.name.rawValue)\" (\(configuration.project.id)) provider=\(provider) \(Self.describe(model)) \(limits) mode=\(configuration.approval.mode.rawValue) \(Self.thinking(model, configuration.thinking)) tier=\(tier) history=\(historyMessages) messages"
         }
     }
 
@@ -230,8 +230,16 @@ final class SessionJournal: @unchecked Sendable {
         emit(.model) { _ in "Group member: \(provider) / \(model.id.prefix(160))" }
     }
 
-    func modelChanged(to model: Model, userLimits: Bool = false) {
-        emit(.session) { _ in "Model is now \(Self.describe(model)) \(Self.limits(model, userLimits: userLimits))" }
+    func modelChanged(to model: Model, userLimits: Bool = false, thinking: ThinkingLevel? = nil) {
+        emit(.session) { _ in
+            var line = "Model is now \(Self.describe(model)) \(Self.limits(model, userLimits: userLimits))"
+            if let thinking { line += " \(Self.thinking(model, thinking))" }
+            return line
+        }
+    }
+
+    func thinkingChanged(to model: Model, thinking: ThinkingLevel) {
+        emit(.session) { _ in "Thinking is now \(Self.thinking(model, thinking))" }
     }
 
     func modeChanged(to mode: ApprovalMode) {
@@ -256,11 +264,11 @@ final class SessionJournal: @unchecked Sendable {
         }
     }
 
-    func runStarted(model: Model, messages: Int) {
+    func runStarted(model: Model, messages: Int, thinking: ThinkingLevel) {
         perform { journal, now in
             journal.runs += 1
             journal.run = (journal.runs, now, 0)
-            journal.write(.model, "Run \(journal.runs) started \(Self.describe(model)) messages=\(messages)", at: now)
+            journal.write(.model, "Run \(journal.runs) started \(Self.describe(model)) \(Self.thinking(model, thinking)) messages=\(messages)", at: now)
         }
     }
 
@@ -498,6 +506,16 @@ final class SessionJournal: @unchecked Sendable {
 
     static func describe(_ model: Model) -> String {
         "model=\(token(model.id)) api=\(token(model.api)) host=\(token(JournalRedaction.endpoint(URL(string: model.baseURL)?.host)))"
+    }
+
+    /// The level the run was asked for and the value the provider's wire will
+    /// carry after the model's own map and clamping. A model that does not
+    /// reason has no wire value.
+    static func thinking(_ model: Model, _ thinking: ThinkingLevel) -> String {
+        guard model.reasoning, thinking != .off else { return "thinking=\(thinking.rawValue)" }
+        let level = ModelThinkingLevel(rawValue: thinking.rawValue) ?? .off
+        let wire = resolveThinkingLevel(model, level) ?? "none"
+        return "thinking=\(thinking.rawValue) wire=\(token(wire))"
     }
 
     static func limits(_ model: Model, userLimits: Bool) -> String {

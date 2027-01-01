@@ -543,6 +543,20 @@ final class ProtocolDomainRuleTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(AgentModelLimits.self, from: Data(#"{"contextWindow":20000,"reasoning":true}"#.utf8)).images)
         XCTAssertFalse(try String(decoding: JSONEncoder().encode(AgentModelLimits(reasoning: true)), as: UTF8.self).contains("images"))
         XCTAssertNil(try JSONDecoder().decode(AgentModelListResponse.self, from: Data(#"{"models":["a"]}"#.utf8)).reasoningEfforts)
+
+        let narrowed = AgentModelLimits(contextWindow: 64000, reasoningEfforts: [.low, .max])
+        XCTAssertFalse(narrowed.isAutomatic)
+        XCTAssertEqual(narrowed.sanitized, narrowed)
+        XCTAssertEqual(AgentModelLimits(reasoningEfforts: []).sanitized, nil)
+        XCTAssertEqual(AgentModelLimits(reasoningEfforts: [.max, .low, .low]).sanitized?.reasoningEfforts, [.low, .max])
+        for limits in [narrowed, AgentModelLimits(reasoningEfforts: [.off])] {
+            let data = try JSONEncoder().encode(limits)
+            XCTAssertEqual(try JSONDecoder().decode(AgentModelLimits.self, from: data), limits)
+            let prompt = try JSONEncoder().encode(AgentPromptRequest(sessionID: "s", text: "hi", modelLimits: limits))
+            XCTAssertEqual(try JSONDecoder().decode(AgentPromptRequest.self, from: prompt).modelLimits, limits)
+        }
+        XCTAssertNil(try JSONDecoder().decode(AgentModelLimits.self, from: Data(#"{"contextWindow":20000}"#.utf8)).reasoningEfforts)
+        XCTAssertFalse(try String(decoding: JSONEncoder().encode(AgentModelLimits(contextWindow: 20000)), as: UTF8.self).contains("reasoning"))
     }
 
     func testAgentModelLimitsWireProtocol() throws {

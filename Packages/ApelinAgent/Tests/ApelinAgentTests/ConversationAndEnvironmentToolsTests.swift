@@ -217,7 +217,9 @@ struct ConversationAndEnvironmentToolsTests {
                 customReasoningEfforts: ["gpt-custom": [.off, .minimal]],
             ),
         ])
-        #expect(ModelCatalog.available(accounts: [account], preferences: custom).first?.supportedEfforts == [.off, .minimal])
+        let customCatalog = ModelCatalog.available(accounts: [account], preferences: custom)
+        #expect(customCatalog.first?.supportedEfforts == [.off, .minimal])
+        #expect(customCatalog.first?.limits?.reasoningEfforts == [.off, .minimal])
 
         let disabled = ModelCatalogPreferences.State(providers: [
             AgentProvider.openAI.rawValue: .init(

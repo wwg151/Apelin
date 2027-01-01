@@ -1159,8 +1159,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             ComposerChoiceSheet.Choice(
                 title: ComposerModelBar.title(for: effort),
                 isSelected: effort == current,
-            ) {
+            ) { [weak self] in
                 ComposerModelPreferences.effort = effort
+                self?.configureModelChoice()
             }
         }
         ComposerChoiceSheet.present(

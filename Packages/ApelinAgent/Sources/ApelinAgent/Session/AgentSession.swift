@@ -283,6 +283,7 @@ actor AgentSession {
         let wire = group?.members.first?.provider ?? agentProvider ?? next.wireProvider
         let modelID = group?.members.first?.model ?? model.id
         let changed = next != selection || resolvedModel.id != model.id
+        let thinkingChanged = selection.thinking != next.thinking
         try await log.updateSelection(provider: provider, agentProvider: wire, modelID: modelID, group: group)
         if let replacement {
             agent.authResolver = replacement.authResolver
@@ -295,19 +296,23 @@ actor AgentSession {
         groupRouter.install(nil)
         agent.state.thinkingLevel = thinking
         agent.state.serviceTier = serviceTier
-        useModel(model, limits: modelLimits)
+        useModel(model, limits: modelLimits, thinkingChanged: thinkingChanged)
         await publishSelection(next, provider: wire, model: modelID, changed: changed)
         await recordContextUsageIfChanged()
         return true
     }
 
-    private func useModel(_ model: Model, limits: AgentModelLimits?) {
+    private func useModel(_ model: Model, limits: AgentModelLimits?, thinkingChanged: Bool = false) {
         let limits = limits?.sanitized
         let limited = limits?.applied(to: model) ?? model
+        let thinking = agent.state.thinkingLevel
         resolvedModel = model
-        guard limited != agent.state.model else { return }
+        guard limited != agent.state.model else {
+            if thinkingChanged { journal.thinkingChanged(to: limited, thinking: thinking) }
+            return
+        }
         agent.state.model = limited
-        journal.modelChanged(to: limited, userLimits: limits != nil)
+        journal.modelChanged(to: limited, userLimits: limits != nil, thinking: thinking)
         applyCompactionSettings()
     }
 
@@ -744,6 +749,7 @@ actor AgentSession {
             modelID: choice.group?.members.first?.model ?? choice.provider.modelID,
             group: choice.group,
         )
+        let thinkingChanged = selection.thinking != choice.thinking
         modelGroup = choice.group
         groupRouter.install(nil)
         agent.authResolver = resolved.authResolver
@@ -751,7 +757,7 @@ actor AgentSession {
         resolvedWire = choice.limits?.sanitized?.wireAPI
         agent.state.thinkingLevel = ThinkingLevel(rawValue: choice.thinking) ?? .off
         agent.state.serviceTier = choice.tier.flatMap { ServiceTier(rawValue: $0) }
-        useModel(resolved.model, limits: choice.limits)
+        useModel(resolved.model, limits: choice.limits, thinkingChanged: thinkingChanged)
         selection = choice
         // Child sessions must inherit the admitted turn, not the worker's
         // opening selection or a model still waiting behind this one.
@@ -1412,7 +1418,7 @@ actor AgentSession {
         switch event {
         case .agentStart:
             output = OutputTally()
-            journal.runStarted(model: agent.state.model, messages: agent.state.messages.count)
+            journal.runStarted(model: agent.state.model, messages: agent.state.messages.count, thinking: agent.state.thinkingLevel)
         case let .messageStart(message):
             switch message {
             case .assistant: output.startMessage(); await record(.messageStarted)
