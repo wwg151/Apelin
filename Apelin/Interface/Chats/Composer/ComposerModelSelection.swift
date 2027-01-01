@@ -20,9 +20,11 @@ struct ComposerModelSelection: Codable, Equatable {
         ComposerModelPreferences.tier.flatMap { (supportedTiers ?? []).contains($0) ? $0 : nil }
     }
 
-    var limits: AgentModelLimits? {
-        var limits = ModelLimitsStore.limits(for: provider, model: model) ?? AgentModelLimits()
-        let efforts = ModelLimitsStore.options(for: provider, model: model).efforts
+    var limits: AgentModelLimits? { limits(in: .standard) }
+
+    func limits(in defaults: UserDefaults) -> AgentModelLimits? {
+        var limits = ModelLimitsStore.limits(for: provider, model: model, in: defaults) ?? AgentModelLimits()
+        let efforts = ModelLimitsStore.options(for: provider, model: model, in: defaults).efforts
         if !efforts.isEmpty { limits.reasoningEfforts = efforts }
         return limits.isAutomatic ? nil : limits
     }

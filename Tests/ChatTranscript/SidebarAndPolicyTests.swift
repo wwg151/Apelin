@@ -435,7 +435,7 @@ func checkAppPolicies() throws {
         options: ModelLimitsStore.Options(efforts: [.low, .max], tiers: []), in: limitsDefaults,
     )
     let configured = ComposerModelSelection.selection(of: "my-reasoner", in: compatAccount, in: limitsDefaults)
-    check(configured.supportedEfforts == [.low, .max] && configured.limits?.reasoningEfforts == [.low, .max])
+    check(configured.supportedEfforts == [.low, .max] && configured.limits(in: limitsDefaults)?.reasoningEfforts == [.low, .max])
     let savedEffort = ComposerModelPreferences.effort
     ComposerModelPreferences.effort = .off
     check(ComposerModelSelection.selection(of: "my-reasoner", in: compatAccount, in: limitsDefaults).effort == .max)
