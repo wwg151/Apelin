@@ -113,7 +113,8 @@ struct WorkflowStateTests {
         let id = UUID()
         let approved = try WorkflowState.decide(state, request: request, text: "Approve Plan", id: id)
         #expect(approved.phase == .implementation && approved.approvalNotes == "Keep tests unchanged.")
-        #expect(approved.input().contains("User notes on approved plan:\nKeep tests unchanged."))
+        let approvedPrompt = try approved.input()
+        #expect(approvedPrompt.contains("User notes on approved plan:\nKeep tests unchanged."))
         #expect(approved.decisions[id] == "approve: Approve Plan\n\nKeep tests unchanged.")
         let restored = try JSONDecoder().decode(WorkflowState.self, from: JSONEncoder().encode(approved))
         #expect(restored.approvalNotes == "Keep tests unchanged.")
@@ -124,10 +125,12 @@ struct WorkflowStateTests {
         repairRequest.revision = repair.revision
         let repaired = try WorkflowState.decide(repair, request: repairRequest, text: "Fix [R1-1]", id: UUID())
         #expect(repaired.approvalNotes == "Keep tests unchanged.")
-        #expect(repaired.input().contains("User notes on approved plan:\nKeep tests unchanged."))
+        let repairedPrompt = try repaired.input()
+        #expect(repairedPrompt.contains("User notes on approved plan:\nKeep tests unchanged."))
         request.approvalNotes = "   "
         let blank = try WorkflowState.decide(state, request: request, text: "Approve Plan", id: UUID())
-        #expect(blank.approvalNotes == nil && !blank.input().contains("User notes on approved plan:"))
+        let blankPrompt = try blank.input()
+        #expect(blank.approvalNotes == nil && !blankPrompt.contains("User notes on approved plan:"))
     }
 
     @Test func revisionAndFrozenModels() throws {
