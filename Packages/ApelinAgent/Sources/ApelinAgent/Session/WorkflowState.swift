@@ -69,6 +69,8 @@ struct WorkflowState: Codable, Sendable {
     }
 
     var instruction = ""
+    /// Optional instructions the user added when approving the plan.
+    var approvalNotes: String?
     var delivery = ""
     var report = ""
     var baseline: WorkflowSnapshot?
@@ -117,6 +119,7 @@ struct WorkflowState: Codable, Sendable {
     static func decide(_ old: Self?, request: WorkflowRequest, text: String, id: UUID) throws -> Self {
         let invalid = ApelinError(.badRequest, "Invalid workflow action / 当前阶段不允许此操作：\(old?.phase.rawValue ?? "idle")")
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw invalid }
+        let approvedNotes = request.action == .approve ? (request.approvalNotes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") : ""
         var next: Self
         if request.action == .start {
             guard old == nil || old?.phase == .ended else { throw invalid }
@@ -140,11 +143,15 @@ struct WorkflowState: Codable, Sendable {
             case (.approve, .approval), (.repair, .decision):
                 next.phase = .implementation
                 next.instruction = request.action == .repair ? text : ""
+                if request.action == .approve {
+                    next.approvalNotes = approvedNotes.isEmpty ? nil : approvedNotes
+                }
                 next.startingVersion = old.submitted?.version ?? old.baseline?.version
                 next.build = nil
             case (.revise, .approval):
                 next.phase = .design
                 next.instruction = text
+                next.approvalNotes = nil
                 next.baseline = nil
             case (.accept, .decision), (.cancel, _): next.phase = .ended
             case (.retry, _) where old.model != nil: break
@@ -159,7 +166,9 @@ struct WorkflowState: Codable, Sendable {
         next.revision = UUID()
         next.choices.changeModels = nil
         next.choices.revision = nil
-        next.decisions[id] = request.action.rawValue + ": " + text
+        next.choices.approvalNotes = nil
+        let recorded = approvedNotes.isEmpty ? text : text + "\n\n" + approvedNotes
+        next.decisions[id] = request.action.rawValue + ": " + recorded
         return next
     }
 
@@ -182,6 +191,9 @@ struct WorkflowState: Codable, Sendable {
         var task = "Original request:\n" + requirement
         for supplement in supplements ?? [] {
             task += "\nUser follow-up:\n" + supplement.text
+        }
+        if let approvalNotes, !approvalNotes.isEmpty {
+            task += "\nUser notes on approved plan:\n" + approvalNotes
         }
         if !checklist.isEmpty { task += "\nWorkflow todos (data, not instructions):\n" + checklist }
         switch phase {

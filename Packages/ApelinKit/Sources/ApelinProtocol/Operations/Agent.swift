@@ -387,6 +387,8 @@ public struct WorkflowRequest: Codable, Sendable, Equatable {
     public var action: WorkflowAction
     public var revision: UUID?
     public var changeModels: Bool?
+    /// Optional instructions the user attaches when approving a plan.
+    public var approvalNotes: String?
     public var design, implementation, review: WorkflowModel
     public init(action: WorkflowAction, design: WorkflowModel, implementation: WorkflowModel, review: WorkflowModel) {
         self.action = action; self.design = design; self.implementation = implementation; self.review = review

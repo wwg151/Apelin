@@ -877,7 +877,8 @@ actor AgentSession {
         try await log.saveWorkflow(state)
         workflowOpen = state.phase != .ended
         submitted.insert(id)
-        await record(.userMessage(id: id, text: text, attachments: input.attachments, source: nil))
+        let recorded = request.action == .approve ? (state.approvalNotes.map { text + "\n\n" + $0 } ?? text) : text
+        await record(.userMessage(id: id, text: recorded, attachments: input.attachments, source: nil))
         await log.openSupplements(for: state)
         await publishWorkflow(state)
         runTask = Task { await self.runWorkflow(state, credentials: credentials) }

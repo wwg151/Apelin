@@ -172,9 +172,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         composerBackground.backgroundColor = .clear
 
         composer.delegate = self
-        composer.approvalSection.onDecision = { [weak self] request, decision, alwaysAllowScreen, answer in
+        composer.approvalSection.onDecision = { [weak self] request, decision, alwaysAllowScreen, answer, notes in
             guard let self, let chat else { return }
-            Task { await self.decide(request, decision, in: chat.id, alwaysAllowScreen: alwaysAllowScreen, answer: answer) }
+            Task { await self.decide(request, decision, in: chat.id, alwaysAllowScreen: alwaysAllowScreen, answer: answer, notes: notes) }
         }
         composer.reviewSection.onDraftChanged = { [weak self] draft in
             guard let self, let chat = self.chat, self.runtime.workflowStatus(chat.id)?.revision == draft.revision else { return }
@@ -688,7 +688,7 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
         }
     }
 
-    private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID, alwaysAllowScreen: Bool = false, answer: AgentQuestionAnswer? = nil) async {
+    private func decide(_ request: ChatMessage, _ decision: ApprovalDecision, in chatID: UUID, alwaysAllowScreen: Bool = false, answer: AgentQuestionAnswer? = nil, notes: String? = nil) async {
         if let status = runtime.workflowStatus(chatID), status.phase == "approval", status.revision == request.id {
             guard chat?.id == chatID, shownApproval == request, runtime.records[chatID]?.summary.isWorking == false else { return }
             shownApproval = nil
@@ -700,6 +700,8 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
             let models = status.choices
             var action = WorkflowRequest(action: .approve, design: models.design, implementation: models.implementation, review: models.review)
             action.revision = status.revision
+            let note = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+            action.approvalNotes = note?.isEmpty == false ? note : nil
             submitMessage(ComposerDraft(text: String(localized: "Approve") + " " + ComposerMode.plan.pillTitle), workflow: action) {}
             return
         }
@@ -730,7 +732,9 @@ final class ChatController: UIViewController, ComposerView.Delegate, UIScrollVie
                           ComposerMode.build.pillTitle + ": " + models.implementation.provider.displayName + " / " + models.implementation.model,
                           String(localized: "Review") + ": " + models.review.provider.displayName + " / " + models.review.model,
                           String(localized: "Providers may receive chat, attachments, project context and long-term memory. Automatic batches may incur extra charges.")].joined(separator: "\n")
-            request = ChatMessage(id: status.revision, role: .approval(nil), text: String(format: String(localized: "Switch to %@?"), ComposerMode.build.pillTitle) + "\n\n" + detail)
+            var approval = ChatMessage(id: status.revision, role: .approval(nil), text: String(format: String(localized: "Switch to %@?"), ComposerMode.build.pillTitle) + "\n\n" + detail)
+            approval.allowsApprovalNotes = true
+            request = approval
         }
         guard request != shownApproval else { return }
         shownApproval = request

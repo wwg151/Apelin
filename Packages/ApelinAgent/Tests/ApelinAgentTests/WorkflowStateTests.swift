@@ -102,6 +102,34 @@ struct WorkflowStateTests {
         _ = try await harness.run(.fileList)
     }
 
+    @Test func approvalNotesCarryIntoBuildPrompt() throws {
+        var state = try step(nil, .start)
+        state.phase = .approval
+        state.plan = "approved plan"
+        var request = state.choices
+        request.action = .approve
+        request.revision = state.revision
+        request.approvalNotes = "  Keep tests unchanged.  "
+        let id = UUID()
+        let approved = try WorkflowState.decide(state, request: request, text: "Approve Plan", id: id)
+        #expect(approved.phase == .implementation && approved.approvalNotes == "Keep tests unchanged.")
+        #expect(approved.input().contains("User notes on approved plan:\nKeep tests unchanged."))
+        #expect(approved.decisions[id] == "approve: Approve Plan\n\nKeep tests unchanged.")
+        let restored = try JSONDecoder().decode(WorkflowState.self, from: JSONEncoder().encode(approved))
+        #expect(restored.approvalNotes == "Keep tests unchanged.")
+        var repair = restored
+        repair.phase = .decision
+        var repairRequest = repair.choices
+        repairRequest.action = .repair
+        repairRequest.revision = repair.revision
+        let repaired = try WorkflowState.decide(repair, request: repairRequest, text: "Fix [R1-1]", id: UUID())
+        #expect(repaired.approvalNotes == "Keep tests unchanged.")
+        #expect(repaired.input().contains("User notes on approved plan:\nKeep tests unchanged."))
+        request.approvalNotes = "   "
+        let blank = try WorkflowState.decide(state, request: request, text: "Approve Plan", id: UUID())
+        #expect(blank.approvalNotes == nil && !blank.input().contains("User notes on approved plan:"))
+    }
+
     @Test func revisionAndFrozenModels() throws {
         var state = try step(nil, .start)
         state.phase = .approval

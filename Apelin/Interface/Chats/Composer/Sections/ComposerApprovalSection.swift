@@ -2,7 +2,7 @@ import ApelinProtocol
 import UIKit
 
 final class ComposerApprovalSection: ComposerSectionView {
-    var onDecision: ((ChatMessage, ApprovalDecision, _ alwaysAllowScreen: Bool, AgentQuestionAnswer?) -> Void)?
+    var onDecision: ((ChatMessage, ApprovalDecision, _ alwaysAllowScreen: Bool, AgentQuestionAnswer?, _ notes: String?) -> Void)?
     private var answer = AgentQuestionAnswer()
     private var request: ChatMessage?
     @objc dynamic var isPresentingRequest: Bool {
@@ -13,6 +13,7 @@ final class ComposerApprovalSection: ComposerSectionView {
     private let rootLabel = ComposerApprovalSection.makeLabel(String(localized: "Runs as root, with full control of this device"), font: UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .boldSystemFont(ofSize: 15)), color: .systemRed)
     @objc private dynamic var detailViews: [UIView] = []
     private let textScroll = UIScrollView()
+    private let notesField = UITextField()
     @objc private dynamic lazy var approveButton = makeActionButton(title: String(localized: "Approve"), filled: true, decision: .approve)
     @objc private dynamic lazy var denyButton = makeActionButton(title: String(localized: "Deny"), filled: false, decision: .deny)
     @objc private dynamic lazy var alwaysAllowScreenButton = makeAlwaysAllowScreenButton()
@@ -41,8 +42,16 @@ final class ComposerApprovalSection: ComposerSectionView {
             label.contentMode = .topLeft
             textScroll.addSubview(label)
         }
+        notesField.borderStyle = .roundedRect
+        notesField.font = .preferredFont(forTextStyle: .body)
+        notesField.adjustsFontForContentSizeCategory = true
+        notesField.placeholder = String(localized: "Additional Notes")
+        notesField.accessibilityLabel = notesField.placeholder
+        notesField.returnKeyType = .done
+        notesField.isHidden = true
+        notesField.addAction(UIAction { [weak self] _ in self?.notesField.resignFirstResponder() }, for: .editingDidEndOnExit)
         alwaysAllowScreenButton.isHidden = true
-        [textScroll, denyButton, approveButton, alwaysAllowScreenButton].forEach(addSubview)
+        [textScroll, notesField, denyButton, approveButton, alwaysAllowScreenButton].forEach(addSubview)
         alpha = 0
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
@@ -117,8 +126,10 @@ final class ComposerApprovalSection: ComposerSectionView {
         let button = UIButton(configuration: config)
         button.addAction(UIAction { [weak self] _ in
             guard let self, let request else { return }
+            endEditing(true)
             let response = decision == .approve ? request.question.map { AgentQuestionRules.fitting(self.answer, to: $0) } : nil
-            onDecision?(request, decision, false, response)
+            let notes: String? = notesField.isHidden ? nil : notesField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            onDecision?(request, decision, false, response, notes?.isEmpty == true ? nil : notes)
         }, for: .touchUpInside)
         return button
     }
@@ -136,7 +147,7 @@ final class ComposerApprovalSection: ComposerSectionView {
         let button = UIButton(configuration: config)
         button.addAction(UIAction { [weak self] _ in
             guard let self, let request, showsAlwaysAllowScreen else { return }
-            onDecision?(request, .approve, true, nil)
+            onDecision?(request, .approve, true, nil, nil)
         }, for: .touchUpInside)
         return button
     }
@@ -205,6 +216,8 @@ final class ComposerApprovalSection: ComposerSectionView {
         detailViews.forEach { $0.removeFromSuperview() }
         detailViews = []
         answer = AgentQuestionAnswer()
+        notesField.text = ""
+        notesField.isHidden = !message.allowsApprovalNotes
         approveButton.configuration?.title = message.question == nil ? String(localized: "Approve") : String(localized: "Send")
         denyButton.configuration?.title = message.question == nil ? String(localized: "Deny") : String(localized: "Skip")
         approveButton.isEnabled = message.question == nil
@@ -269,8 +282,17 @@ final class ComposerApprovalSection: ComposerSectionView {
         textScroll.contentSize = CGSize(width: width, height: bottom)
         textScroll.frame = CGRect(x: 0, y: 0, width: width, height: min(bottom, (window?.bounds.height ?? .greatestFiniteMagnitude) / 2))
 
+        var contentBottom = textScroll.frame.maxY
+        if notesField.isHidden {
+            notesField.frame = .zero
+        } else {
+            let fieldHeight = max(40, ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight + 18))
+            notesField.frame = CGRect(x: 0, y: contentBottom + 12, width: width, height: fieldHeight)
+            contentBottom = notesField.frame.maxY
+        }
+
         let buttonWidth = (width - spacing) / 2
-        let actionY = textScroll.frame.maxY + spacing
+        let actionY = contentBottom + spacing
         let buttonHeight = max(44, ceil(UIFont.preferredFont(forTextStyle: .headline).lineHeight + 22))
         let row = CGRect(x: 0, y: actionY, width: width, height: buttonHeight)
         denyButton.frame = directionalFrame(CGRect(x: 0, y: actionY, width: buttonWidth, height: buttonHeight), across: row)

@@ -83,6 +83,8 @@ struct ChatMessage: Identifiable, Hashable {
     var runsAsRoot = false
     var isScreenControl = false
     var question: AgentQuestion?
+    /// Local workflow approval card only: offers the optional notes field.
+    var allowsApprovalNotes = false
     /// Local workflow card only. Its message ID is the report revision.
     struct Review: Hashable {
         let chatID: UUID

@@ -118,11 +118,12 @@ func checkWorkflowComposer() throws {
     let stages = settings("one").resolvedStages(single: c)!
     var request = WorkflowRequest(action: .start, design: stages[0], implementation: stages[1], review: stages[2])
     request.revision = revision
+    request.approvalNotes = "Keep tests unchanged"
     for action in WorkflowAction.allCases {
         request.action = action
         let prompt = AgentPromptRequest(sessionID: "chat", text: draft.text, messageID: draft.id, workflow: request)
         let decoded = try JSONDecoder().decode(AgentPromptRequest.self, from: JSONEncoder().encode(prompt))
-        check(decoded.workflow == request && decoded.messageID == draft.id)
+        check(decoded.workflow == request && decoded.workflow?.approvalNotes == "Keep tests unchanged" && decoded.messageID == draft.id)
         switch action {
         case .start, .revise: check(request.openingModel(phase: nil) == a)
         case .approve, .repair: check(request.openingModel(phase: nil) == b)
